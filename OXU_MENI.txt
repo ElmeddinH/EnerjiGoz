@@ -1,0 +1,12 @@
+EnerjiGöz — işə salma
+=====================
+1) Bu qovluğu (EnerjiGoz) istədiyiniz yerə, məsələn Desktop-a çıxarın.
+2) EnerjiGoz_BASLAT.bat faylına iki dəfə klikləyin.
+   - İlk dəfə: quraşdırma özü gedir (1-3 dəq, internetsiz - wheels\ qovluğundan), sonra tətbiq brauzerdə açılır.
+   - Sonrakı dəfələr: tətbiq birbaşa açılır (http://localhost:8501).
+3) Masaüstündə qısa yol üçün: EnerjiGoz_BASLAT.bat üzərində sağ klik -> "Show more options" -> "Send to" -> "Desktop (create shortcut)".
+
+Yeni data (11 dekabr):  .venv\Scripts\python.exe run.py yeni_data.xlsx --out outputs\yeni
+Tam yoxlama:            QURULUM.bat   (testlər daxil, ~5 dəq)   |   QURULUM.bat -KorTest
+Telegram:               .env.example faylını .env adı ilə kopyalayıb YENİ tokeni yazın.
+Tələb: Windows, Python 3.12 (python.org). wheels\ qovluğu Python 3.12 üçündür.

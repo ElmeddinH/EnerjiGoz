@@ -2,8 +2,9 @@
 # İşə salmaq: QURULUM.bat faylına iki dəfə klik, və ya:
 #   powershell -ExecutionPolicy Bypass -File scripts\qurulum_ve_yoxlama.ps1 [-Suretli] [-KorTest]
 #   -Suretli : testləri ötür (yalnız quraşdırma + run.py)
+#   -Fasilesiz : sonda Enter gözləmir (masaüstü başladıcısı üçün)
 #   -KorTest : əlavə olaraq kor test (30 ssenari, ≈8–15 dəq) — slayd üçün rəqəmlər outputs\bench_summary.csv-yə yazılır
-param([switch]$Suretli, [switch]$KorTest)
+param([switch]$Suretli, [switch]$KorTest, [switch]$Fasilesiz)
 $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $env:PYTHONIOENCODING = 'utf-8'
@@ -43,7 +44,7 @@ Step 'Python 3.10+' {
     Write-Host 'Python 3.10+ tapılmadı: python.org-dan quraşdırın ("Add to PATH" seçin).'
     return $false
 }
-if (-not $Py) { $Results.GetEnumerator() | ForEach-Object { Write-Host "$($_.Key): $($_.Value)" }; Read-Host 'Enter'; exit 1 }
+if (-not $Py) { $Results.GetEnumerator() | ForEach-Object { Write-Host "$($_.Key): $($_.Value)" }; if (-not $Fasilesiz) { Read-Host 'Enter' }; exit 1 }
 
 # 2. Virtual mühit
 $VPy = Join-Path $Root '.venv\Scripts\python.exe'
@@ -129,4 +130,5 @@ foreach ($k in $Results.Keys) {
 }
 Write-Host "Hesabat: $Log"
 if ($fail -eq 0) { Write-Host 'Hər şey hazırdır. Tətbiq: BASLAT.bat' -ForegroundColor Green } else { Write-Host "$fail addım uğursuz — hesabatı Elməddinə göndərin" -ForegroundColor Red }
-Read-Host 'Bağlamaq üçün Enter'
+if (-not $Fasilesiz) { Read-Host 'Bağlamaq üçün Enter' }
+exit $fail

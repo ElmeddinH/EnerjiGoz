@@ -8,7 +8,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from enerjigoz import building, export, findings, notify, pipeline, savings
+from enerjigoz import building, export, findings, mv, notify, pipeline, savings
 from enerjigoz.diagnose import CATALOG, ESCALATE_DAYS, severity as diag_severity
 
 st.set_page_config(page_title='EnerjiGöz', page_icon='⚡', layout='wide')
@@ -48,7 +48,8 @@ def analyse(raw: bytes, name: str, building_name: str, floors: int = building.FL
         bsum = dict(summary=fd.bld.summary(float(r.df.kwh.sum())), shares=building.share_table(fd.bld), fit=fd.bld.fit,
                     profiles=building.typical_profiles(r.df, fd.bld))
     off = dict(official=fd.official(), details=export.details(fd), verdict=fd.verdict, table=fd.table,
-               savings=export.savings_summary(fd), savings_rows=fd.savings, xlsx=export.to_xlsx(fd), building=bsum)
+               savings=export.savings_summary(fd), savings_rows=fd.savings, xlsx=export.to_xlsx(fd), building=bsum,
+               acts=mv.prepare(fd) if len(fd.table) else [])
     return alerts, r.daily, r.summary, r.per_episode, wk, r.bl.metrics, \
         {k: m.coef | {'sigma': m.sigma} for k, m in r.bl.models.items()}, hourly, off
 
@@ -151,6 +152,16 @@ with tab0:
     c1.dataframe(off['savings'], hide_index=True, width='stretch')
     with c2.expander('Ətraflı: orta kVt, saatlar, kod, etibarlılıq'):
         st.dataframe(off['details'], hide_index=True, width='stretch')
+    if off['acts']:
+        st.markdown('**🧾 Qənaət aktları** — tapıntı bağlandıqdan sonra israfın həqiqətən dayandığını ölçür (IPMVP Seçim C)')
+        st.dataframe(mv.act_table(off['acts']), hide_index=True, width='stretch')
+        k = st.selectbox('Akt', range(len(off['acts'])), format_func=lambda i: f"№{i + 1} · {off['acts'][i]['start']:%d.%m}–"
+                         f"{off['acts'][i]['end']:%d.%m} · {off['acts'][i]['part']}")
+        txt = mv.act_text(mv.act_from(off['acts'][k]), building_name)
+        st.code(txt, language=None)
+        if tg_ready and st.button('📨 Aktı Telegrama göndər', key=f'act{k}'):
+            ok, errs = tg_send(txt, None, f'Qənaət aktı №{k + 1}')
+            (st.error if errs else st.success)(f'{ok} alıcıya göndərildi' + (f" · {'; '.join(errs)}" if errs else ''))
 
 # ---------------- tab 1: live replay ----------------
 with tab1:
@@ -202,6 +213,14 @@ with tab1:
                 tg_send(notify.escalation_text(a, building_name, a.title if known else CATALOG[a.code_initial]['title']),
                         ref, f'Eskalasiya {a.alarm:%d.%m}')
                 ss['tg_sent'].add(ref)
+        for p_ in off['acts']:
+            close_day = p_['end'] + pd.Timedelta(days=10)
+            ref = f"A{p_['start']:%Y%m%d}-{p_['no']}"
+            if prev < close_day <= today and ref not in ss['tg_sent']:
+                a_ = mv.act_from(p_, today)
+                if a_['status'] not in ('davam edir',):
+                    tg_send(mv.act_text(a_, building_name), None, f"Qənaət aktı №{p_['no']}")
+                    ss['tg_sent'].add(ref)
     if ss['tg_log']:
         with st.expander(f"📨 Telegram jurnalı ({len(ss['tg_log'])})"):
             st.text('\n'.join(ss['tg_log'][-20:][::-1]))
@@ -215,6 +234,15 @@ with tab1:
                          expanded=bool(a.end >= today)):
             msg = pipeline.alert_text(a, as_of=today)
             st.code(msg, language=None)
+            ot = off['table']
+            if len(ot):
+                parts_ok = ('iş saatları', 'bütün gün') if a.seg == 'WH' else ('gecə', 'səhər tezdən', 'axşam', 'bütün gün', 'qeyri-iş günü')
+                hit = ot[(ot.start <= a.end) & (ot.end >= a.start) & ot.part.isin(parts_ok)]
+                for j, rr in hit.iterrows():
+                    same = rr.code in (a.code, a.code_initial) or (a.code == 'OFFHOURS_RUN' and rr.code in ('WEEKEND', 'NIGHT_SCHED', 'NIGHT_AC', 'NIGHT_HEAT'))
+                    st.caption(f"📋 Rəsmi cədvəl №{j + 1}: {rr.start:%d.%m}–{rr.end:%d.%m} · {rr.part} · {pipeline.fmt(rr.kwh)} kVt·saat — "
+                               f"{'yekun səbəb' if not same else 'səbəb'}: {rr.cause.split(':')[0]}"
+                               + ('' if same else ' (canlı xəbərdarlıq ilk günün fərziyyəsidir; yekun cədvəl bütün dövrə baxır)'))
             ref = notify.alert_ref(a.alarm, a.seg)
             cc = st.columns(3)
             if cc[0].button('📨 Telegram-a göndər', key=f'tg{ref}', disabled=not tg_ready,

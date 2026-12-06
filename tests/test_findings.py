@@ -94,6 +94,25 @@ class BuildingModel(unittest.TestCase):
         self.assertTrue(len(heater) and heater.physical.str.contains('qızdırıcı').all())
 
 
+class SavingsAct(unittest.TestCase):
+    """Qənaət aktı (IPMVP Seçim C): israf bağlandıqdan sonra normaya qayıdırsa akt təsdiqlənir; "bu günə qədər" məlum
+    data ilə (as_of) bağlanmamış tapıntı "davam edir", az gün varsa "gözlənilir"."""
+
+    def test_act_statuses(self):
+        from enerjigoz import mv
+        df, truth = make_building()
+        fd = findings.analyze(_std(df))
+        prep = mv.prepare(fd)
+        i = int(fd.table[fd.table.part == 'iş saatları'].kwh.idxmax())
+        p = prep[i]
+        self.assertEqual(mv.act_from(p, as_of=p['end'] - pd.Timedelta(days=1))['status'], 'davam edir')
+        self.assertEqual(mv.act_from(p, as_of=p['end'] + pd.Timedelta(days=2))['status'], 'gözlənilir')
+        a = mv.act_from(p, as_of=p['end'] + pd.Timedelta(days=40))
+        self.assertEqual(a['status'], 'təsdiqləndi', a)
+        self.assertGreater(a['avoided_kwh'], 0)
+        self.assertIn('QƏNAƏT AKTI', mv.act_text(a, 'B'))
+
+
 class EmptyVerdict(unittest.TestCase):
     """Münsiflər: anomaliya 3-dən az, hətta heç olmaya bilər. Boş nəticə çökməməli, "anomaliya yoxdur" hökmü ilə ixrac olunmalıdır."""
 

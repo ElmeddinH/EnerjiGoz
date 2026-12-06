@@ -32,6 +32,9 @@ OFF_HOURS = [h for h in range(24) if h not in PARTS['iş saatları']]
 SM_IN = 0.8        # smoothed z to enter a block
 Z_EDGE = 0.5       # trim block edges below this raw z
 GAP = 2            # merge blocks across <= GAP quiet days
+QUIET_SPLIT = 3    # ...but split a block at >= QUIET_SPLIT consecutive raw-quiet days (z < Z_EDGE): the 3-day smoothing
+                   # can bridge a short normal spell between two separate problems; a merged row longer than 2x either
+                   # real one fails the official rule, while split rows of one problem are summed (no penalty)
 S_MIN = 5.0        # block significance  sum(z)/sqrt(n)
 Z_DAY = 6.0        # single-day significance
 E_MIN = 150.0      # minimum excess kWh of a block finding
@@ -137,6 +140,19 @@ def _blocks(s: pd.DataFrame) -> list[tuple[int, int]]:
         else:
             out.append((a, b)); a = b = i
     out.append((a, b))
+    # split at runs of raw-quiet days inside a block
+    split = []
+    for a, b in out:
+        start, run = a, 0
+        for i in range(a, b + 1):
+            if z[i] < Z_EDGE:
+                run += 1
+            else:
+                if run >= QUIET_SPLIT and i - run > start:
+                    split.append((start, i - run - 1)); start = i
+                run = 0
+        split.append((start, b))
+    out = split
     res = []
     for a, b in out:
         while a < b and z[a] < Z_EDGE:

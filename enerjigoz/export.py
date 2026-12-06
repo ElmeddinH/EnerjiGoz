@@ -6,7 +6,7 @@ import io
 import pandas as pd
 from openpyxl.styles import Alignment
 
-from . import building
+from . import building, mv
 from .findings import TARIFF, Findings
 
 CO2 = 0.632   # kq/kVt·saat, Azərbaycan 2025 (Ember / Our World in Data)
@@ -46,6 +46,8 @@ def to_xlsx(fd: Findings, path_or_buffer=None):
                       'Qarşısı alınardı (baza)', 'Qarşısı alınardı (konservativ)'][:len(sv.columns)]
         sv.round(0).to_excel(xw, sheet_name='Qənaət (epizodlar)', index=False)
         savings_summary(fd).to_excel(xw, sheet_name='Qənaət (cəmi)', index=False)
+        if len(fd.table):
+            mv.act_table(fd).to_excel(xw, sheet_name='Qənaət aktları', index=False)
         if fd.bld is not None and fd.bld.fit.get('share_sim'):
             b = fd.bld
             summ = pd.DataFrame(list(b.summary(float(fd.hourly.kwh.sum())).items()), columns=['Göstərici', 'Dəyər'])
@@ -61,7 +63,7 @@ def to_xlsx(fd: Findings, path_or_buffer=None):
                       'NMBE, %': [round(fd.bl.metrics.get('WH', {}).get('nmbe_pct', float('nan')), 2)]}) \
             .to_excel(xw, sheet_name='Hökm', index=False)
         widths = {'Tapıntılar': [5, 14, 14, 16, 14, 70, 90], 'Ətraflı': [5, 12, 12, 16, 10, 8, 10, 6, 30, 8, 16, 10, 8, 70, 90, 40, 70, 80],
-                  'Bina və avadanlıq': [45, 22, 22]}
+                  'Bina və avadanlıq': [45, 22, 22], 'Qənaət aktları': [5, 12, 12, 16, 14, 16, 10, 14, 14, 14, 18, 10]}
         for sh, ws in xw.sheets.items():
             for i, col in enumerate(ws.columns):
                 w = widths.get(sh, [])

@@ -11,3 +11,8 @@ wheels/
 outputs/telegram_state.json
 outputs/telegram_state.json.tmp
 outputs/feedback.csv
+
+# Məşq datasetləri və GİZLİ cavab açarları
+mesq/
+outputs/yoxlama/
+outputs/yoxlama_hesabati.txt

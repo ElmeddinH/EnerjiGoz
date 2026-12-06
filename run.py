@@ -22,7 +22,7 @@ import time
 
 sys.stdout.reconfigure(encoding='utf-8')
 
-from enerjigoz import building, export, findings, pipeline  # noqa: E402
+from enerjigoz import building, export, findings, mv, pipeline  # noqa: E402
 
 
 def main():
@@ -102,6 +102,13 @@ def main():
         print(f'  {i:2d}. {x.start:%Y-%m-%d} – {x.end:%Y-%m-%d}  {x.part:14s} {pipeline.fmt(x.kwh):>7s} kVt·saat  [{x.confidence}]  {x.cause[:70]}')
         if getattr(x, 'physical', ''):
             print(f'      ↳ {x.physical[:150]}')
+    if len(fd.table):
+        at = mv.acts(fd)
+        print('Qənaət aktları (bağlandıqdan sonra ölçülmüş, IPMVP Seçim C):')
+        for x in at.itertuples():
+            extra = f"{x.post_days} gün sonra gündə {x.post_daily:+.0f} kVt·saat → ölçülmüş qənaət {pipeline.fmt(x.avoided_kwh)} kVt·saat" \
+                if x.status not in ('davam edir', 'gözlənilir') else ''
+            print(f'  {x.no:2d}. {x.status:13s} {extra}')
     ss = export.savings_summary(fd)
     print('Qənaət (tapıntılar üzrə geriyə test):')
     for _, x in ss.iterrows():

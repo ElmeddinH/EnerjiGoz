@@ -136,9 +136,47 @@ Yeni dataset rəsmi Excel formatında qurulub `run.py` ilə tam işə salındı.
 | Səhər tezdən erkən start (05–07) və həftə sonu gündüz kondisioner | 8/8. Səhər tezdən halı üçün yeni səbəb: **EARLY_START** |
 | Yarım il (yanvar–iyun) | Bir variantda sona yaxın, 8 gün aralıqla iki anomaliya bir sətirdə birləşdi (məhdudiyyət) |
 
-**Kor test bu mühitdə (pandas 3.0, 07.12):** 70 ssenari, 194 anomaliya. Tapıldı 93%, kVt·saat ±30% 89%.
-Yanlış sətir ssenari başına 0.10, anomaliyasız ssenarilərdə 0.42 (hamısı kiçik, "orta" etibarlılıq).
+**Kor test bu mühitdə (pandas 3.0, 07.12):** 70 ssenari, 194 anomaliya. Tapıldı **94%**, kVt·saat ±30% **90%**.
+Yanlış sətir ssenari başına 0.09, anomaliyasız ssenarilərdə 0.42 (hamısı kiçik, "orta" etibarlılıq).
+Son düzəliş: blokun içində ardıcıl ≥3 normal gün olarsa, blok bölünür (`findings.QUIET_SPLIT`).
+Əvvəl iki ayrı problem bir sətirdə birləşə bilirdi. Rəsmi qaydaya görə bölünmüş sətirlər toplanır, birləşmiş sətir isə 2× qaydasını pozur.
+Bu düzəliş tapılmanı 93%-dən 94%-ə, həcm dəqiqliyini 89%-dən 90%-ə qaldırdı.
 05.12 nəticəsindən (95% / 91%) fərq ssenarilərin fərqli generasiyasındandır. **Slayd üçün rəqəmləri nümayiş noutbukunda yenidən ölçün.**
+
+## ⚡ Nümayiş noutbuku: iki klik
+
+| Fayl | Nə edir |
+|---|---|
+| `QURULUM.bat` | Python 3.10+ tapır, `.venv` yaradır, paketləri qurur (`wheels\` varsa internetsiz), oflayn ehtiyat paketi hazırlayır. Sonra testləri, `run.py`-ni (rəsmi cədvəl), tətbiqin yüklənməsini və Telegram botunu yoxlayır. Hesabat: `outputs\yoxlama_hesabati.txt` |
+| `QURULUM.bat -Suretli` | Testləri ötürür (≈1 dəq) |
+| `QURULUM.bat -KorTest` | Əlavə olaraq 30 ssenarili kor test. Slayd üçün rəqəmlər bu noutbukda ölçülür |
+| `BASLAT.bat` | Tətbiqi açır (`streamlit run app.py`) |
+
+## 🧾 Qənaət aktı (`enerjigoz/mv.py`) — "ölçülmüş qənaət"
+
+Tapıntı bağlandıqdan sonra sistem israfın həqiqətən dayandığını ölçür (IPMVP Seçim C, bütöv bina sayğacı):
+- bağlanandan sonrakı ≤30 gündə, həmin saatlarda və gün tipində, gündəlik artıq normal küy diapazonundadırsa akt **təsdiqlənir**;
+- **qarşısı alınan enerji** = bağlanmadan əvvəlki gündəlik artıq × ölçülən gün − ölçmə dövründə qalan artıq.
+
+Statuslar: ✅ təsdiqləndi · 🟡 qismən · ❌ təsdiqlənmədi · ⏳ gözlənilir (<5 gün) · 🔴 davam edir.
+Akt "Rəsmi cədvəl" tabında, Excel-in "Qənaət aktları" vərəqində və Telegramda görünür.
+Canlı rejimdə sürgü tapıntının bitməsindən 10 gün sonraya keçəndə akt avtomatik göndərilir.
+2025: 5 tapıntının 5-i təsdiqləndi (bağlanandan sonra gündəlik artıq −4…+46 kVt·saat, küy ±88). Həftə sonu halı "davam edir".
+Geriyə test qənaəti "əvvəldən işləsəydi nə qorunardı" sualına cavab verir. Akt isə "tədbirdən sonra israf dayandımı" sualına cavab verir:
+Enerji Səmərəliliyi Fondunun "ölçülmüş azalma" tələbi məhz bunu soruşur.
+
+Canlı monitorinqdə hər xəbərdarlığın altında **rəsmi cədvəldəki uyğun sətir** göstərilir.
+İlk günün diaqnozu yekun səbəbdən fərqlidirsə, bu da qeyd olunur.
+
+## 🎯 Məşq: gizli cavablı yeni datasetlər (`scripts/mesq.py`)
+
+```bash
+python scripts/mesq.py yarat --n 2                      # mesq/dataset_1.xlsx, _2.xlsx — təşkilatçının formatında, 0–5 anomaliya
+python run.py mesq/dataset_1.xlsx --out mesq/netice_1     # komanda 11 dekabrdakı kimi işləyir
+python scripts/mesq.py qiymetlendir 1                    # rəsmi qaydalarla bal: tapıldı, ±30%, artıq sətirlər
+```
+Cavab açarları `mesq/cavablar/` qovluğundadır və `.gitignore`-dadır. Məşqi aparan şəxs onları qiymətləndirmədən əvvəl açmamalıdır.
+Sınaq (`--seed 4242`): 6/6 tapıldı, 6/6 ±30% daxilində, artıq sətir 0.
 
 ## 🗓️ Hakaton günü (11 dekabr)
 
@@ -232,6 +270,9 @@ enerjigoz/findings.py   rəsmi tapıntılar cədvəli (+ mühəndis yoxlama siya
 enerjigoz/export.py     Excel/CSV ixracı
 enerjigoz/notify.py     Telegram: göndərmə, abunə, cavab jurnalı, eskalasiya
 enerjigoz/building.py   bina (12 mərtəbə × 55 otaq) + avadanlıq iş saatları simulyasiyası
+enerjigoz/mv.py         qənaət aktı: tədbirdən sonra ölçülmüş qənaət (IPMVP Seçim C)
+scripts/mesq.py         məşq: gizli cavablı datasetlər + rəsmi qaydalarla qiymətləndirmə
+QURULUM.bat / BASLAT.bat  nümayiş noutbukunda quraşdırma+yoxlama / tətbiqi açmaq
 assets/telegram_qr.png  bota aparan QR (slayd üçün)
 app.py                  Streamlit canlı nümayiş
 run.py                  komanda sətri

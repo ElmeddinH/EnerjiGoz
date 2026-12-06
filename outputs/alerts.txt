@@ -1,0 +1,114 @@
+⚠️ A binası — Fərdi elektrik qızdırıcıları / mərkəzi isitmə çatışmır
+Tarix: 16.01.2025 (iş saatları); bu gün +413 kVt·saat (+12%), ≈52 AZN
+Səbəb: Soyuq havada artım yalnız insanlar binada olanda var və səhər 09:00-da pik edir — işçilər üşüyür və fərdi qızdırıcı qoşur.
+Nə etməli: Qazanxananın çıxış temperaturunu və problemli mərtəbələrin radiatorlarını yoxlayın; şikayət gələn zonada isitməni bərpa edin.
+Məsul: Qazanxana operatoru + mərtəbə məsulları
+Gələcəkdə qarşısını almaq: "Üşüyürəm" düyməsi: işçi qızdırıcı qoşmaq əvəzinə botda zonanı bildirir, sistem isitməni həmin zonada düzəldir; ağıllı rozetkalar iş saatından sonra qızdırıcıları kəsir.
+Eskalasiya: tədbirdən 2 gün sonra israf davam edərsə, xəbərdarlıq avtomatik növbəti məsula (servis) ötürülür.
+
+⚠️ A binası — Fərdi elektrik qızdırıcıları / mərkəzi isitmə çatışmır
+Tarix: 05.02.2025 (iş saatları); bu gün +407 kVt·saat (+12%), ≈51 AZN
+Səbəb: Soyuq havada artım yalnız insanlar binada olanda var və səhər 09:00-da pik edir — işçilər üşüyür və fərdi qızdırıcı qoşur.
+Nə etməli: Qazanxananın çıxış temperaturunu və problemli mərtəbələrin radiatorlarını yoxlayın; şikayət gələn zonada isitməni bərpa edin.
+Məsul: Qazanxana operatoru + mərtəbə məsulları
+Gələcəkdə qarşısını almaq: "Üşüyürəm" düyməsi: işçi qızdırıcı qoşmaq əvəzinə botda zonanı bildirir, sistem isitməni həmin zonada düzəldir; ağıllı rozetkalar iş saatından sonra qızdırıcıları kəsir.
+Eskalasiya: tədbirdən 2 gün sonra israf davam edərsə, xəbərdarlıq avtomatik növbəti məsula (servis) ötürülür.
+
+⚠️ A binası — Gecə / həftə sonu rejimi işləmir
+Tarix: 22.03.2025 (iş vaxtından kənar); bu gün +54 kVt·saat (+5%), ≈7 AZN
+Səbəb: Artım binada 2–20 nəfər olan saatlarda (gecələr, qeyri-iş günləri) — avadanlıq cədvələ görə sönmür.
+Nə etməli: BMS cədvəlini yoxlayın: qazanxana nasosları, AHU və işıqlandırma gecə/həftə sonu rejiminə keçməlidir.
+Məsul: BMS operatoru
+Gələcəkdə qarşısını almaq: Təqvim sinxronizasiyası: rəsmi bayram təqvimi və turniket datası avtomatik gecə rejimini açır.
+Eskalasiya: tədbirdən 2 gün sonra israf davam edərsə, xəbərdarlıq avtomatik növbəti məsula (servis) ötürülür.
+
+⚠️ A binası — Eyni vaxtda isitmə və soyutma (keçid mövsümü)
+Tarix: 08.04.2025 (iş saatları); bu gün +518 kVt·saat (+19%), ≈65 AZN
+Səbəb: Hava nə isitmə, nə soyutma tələb etmir (binanın balans nöqtələri arasında), amma iş saatlarında yük 20%+ yüksəkdir — isitmə və soyutma bir-biri ilə "döyüşür".
+Nə etməli: İsitmə dövrəsini dayandırın və ya çilleri söndürün; AHU-da qızdırıcı və soyuducu klapanların eyni vaxtda açıq olmadığını yoxlayın.
+Məsul: Baş energetik / BMS operatoru
+Gələcəkdə qarşısını almaq: Mövsüm keçid qoruyucusu: 3 günlük hava proqnozuna görə isitmə və soyutma eyni anda icazə almır (interlok).
+Eskalasiya: tədbirdən 2 gün sonra israf davam edərsə, xəbərdarlıq avtomatik növbəti məsula (servis) ötürülür.
+
+⚠️ A binası — Gecə / həftə sonu rejimi işləmir
+Tarix: 16.06.2025 (iş vaxtından kənar); bu gün +91 kVt·saat (+8%), ≈11 AZN
+Səbəb: Artım binada 2–20 nəfər olan saatlarda (gecələr, qeyri-iş günləri) — avadanlıq cədvələ görə sönmür.
+Nə etməli: BMS cədvəlini yoxlayın: qazanxana nasosları, AHU və işıqlandırma gecə/həftə sonu rejiminə keçməlidir.
+Məsul: BMS operatoru
+Gələcəkdə qarşısını almaq: Təqvim sinxronizasiyası: rəsmi bayram təqvimi və turniket datası avtomatik gecə rejimini açır.
+Eskalasiya: tədbirdən 2 gün sonra israf davam edərsə, xəbərdarlıq avtomatik növbəti məsula (servis) ötürülür.
+
+⚠️ A binası — Çiller/VRF səmərəliliyi tədricən pisləşir
+Tarix: 23.06.2025 (iş saatları); bu gün +887 kVt·saat (+20%), ≈111 AZN
+Səbəb: Soyutma mövsümündə artıq istehlak gündən-günə böyüyür və günün ən isti saatlarında maksimumdur — kompressor eyni soyuğu daha çox enerji ilə verir (kondensator çirklənməsi, freon azalması).
+Nə etməli: Texniki xidmət: kondensatorun təmizlənməsi, freon təzyiqinin və kompressorun yoxlanması.
+Məsul: Soyutma sistemi üzrə xidmət podratçısı
+Gələcəkdə qarşısını almaq: Çiller sağlamlıq indeksi: hər isti dərəcəyə düşən kVt·saat izlənir; +10% artımda iş sifarişi avtomatik açılır — itki böyüməmiş.
+Eskalasiya: tədbirdən 2 gün sonra israf davam edərsə, xəbərdarlıq avtomatik növbəti məsula (servis) ötürülür.
+ℹ️ İlk gün diaqnoz: «Soyutma setpointi aşağı / əl ilə ötürmə»; 07.07-də trendə görə yeniləndi.
+
+⚠️ A binası — Gecə / həftə sonu rejimi işləmir
+Tarix: 26.07.2025 (iş vaxtından kənar); bu gün +66 kVt·saat (+6%), ≈8 AZN
+Səbəb: Artım binada 2–20 nəfər olan saatlarda (gecələr, qeyri-iş günləri) — avadanlıq cədvələ görə sönmür.
+Nə etməli: BMS cədvəlini yoxlayın: qazanxana nasosları, AHU və işıqlandırma gecə/həftə sonu rejiminə keçməlidir.
+Məsul: BMS operatoru
+Gələcəkdə qarşısını almaq: Təqvim sinxronizasiyası: rəsmi bayram təqvimi və turniket datası avtomatik gecə rejimini açır.
+Eskalasiya: tədbirdən 2 gün sonra israf davam edərsə, xəbərdarlıq avtomatik növbəti məsula (servis) ötürülür.
+
+⚠️ A binası — Gecə / həftə sonu rejimi işləmir
+Tarix: 02.08.2025 (iş vaxtından kənar); bu gün +83 kVt·saat (+8%), ≈10 AZN
+Səbəb: Artım binada 2–20 nəfər olan saatlarda (gecələr, qeyri-iş günləri) — avadanlıq cədvələ görə sönmür.
+Nə etməli: BMS cədvəlini yoxlayın: qazanxana nasosları, AHU və işıqlandırma gecə/həftə sonu rejiminə keçməlidir.
+Məsul: BMS operatoru
+Gələcəkdə qarşısını almaq: Təqvim sinxronizasiyası: rəsmi bayram təqvimi və turniket datası avtomatik gecə rejimini açır.
+Eskalasiya: tədbirdən 2 gün sonra israf davam edərsə, xəbərdarlıq avtomatik növbəti məsula (servis) ötürülür.
+
+⚠️ A binası — Soyutma setpointi aşağı / əl ilə ötürmə
+Tarix: 12.08.2025 (iş saatları); bu gün +383 kVt·saat (+9%), ≈48 AZN
+Səbəb: Soyutma mövsümündə iş saatlarında sabit artıq yük; eyni temperaturda bir neçə həftə əvvəl/sonra normal — temperatur tapşırığı aşağı salınıb və ya VRF pultlarında əl ilə dəyişdirilib.
+Nə etməli: Mərkəzi setpointi 24 °C-yə qaytarın, VRF pultlarında icazə aralığını məhdudlaşdırın.
+Məsul: BMS operatoru
+Gələcəkdə qarşısını almaq: Setpoint kilidi: soyutmada ≥24 °C, isitmədə ≤21 °C; dəyişikliklər jurnala düşür.
+Eskalasiya: tədbirdən 2 gün sonra israf davam edərsə, xəbərdarlıq avtomatik növbəti məsula (servis) ötürülür.
+
+⚠️ A binası — Soyutma setpointi aşağı / əl ilə ötürmə
+Tarix: 25.08.2025 (iş saatları); bu gün +669 kVt·saat (+17%), ≈84 AZN
+Səbəb: Soyutma mövsümündə iş saatlarında sabit artıq yük; eyni temperaturda bir neçə həftə əvvəl/sonra normal — temperatur tapşırığı aşağı salınıb və ya VRF pultlarında əl ilə dəyişdirilib.
+Nə etməli: Mərkəzi setpointi 24 °C-yə qaytarın, VRF pultlarında icazə aralığını məhdudlaşdırın.
+Məsul: BMS operatoru
+Gələcəkdə qarşısını almaq: Setpoint kilidi: soyutmada ≥24 °C, isitmədə ≤21 °C; dəyişikliklər jurnala düşür.
+Eskalasiya: tədbirdən 2 gün sonra israf davam edərsə, xəbərdarlıq avtomatik növbəti məsula (servis) ötürülür.
+
+⚠️ A binası — Həddən artıq / vaxtından əvvəl isitmə
+Tarix: 04.11.2025 (iş saatları); bu gün +375 kVt·saat (+14%), ≈47 AZN
+Səbəb: Mülayim soyuqda iş saatlarında artım; eyni temperaturlu digər mövsüm günlərində yoxdur — isitmə mövsümü erkən və ya yüksək setpointlə başladılıb.
+Nə etməli: İsitmə əyrisini (xarici temperatura görə su temperaturu) və setpointləri yoxlayın.
+Məsul: Qazanxana operatoru
+Gələcəkdə qarşısını almaq: Mövsüm keçid qoruyucusu + setpoint kilidi.
+Eskalasiya: tədbirdən 2 gün sonra israf davam edərsə, xəbərdarlıq avtomatik növbəti məsula (servis) ötürülür.
+ℹ️ İlk gün diaqnoz: «Eyni vaxtda isitmə və soyutma (keçid mövsümü)»; 21.11-də trendə görə yeniləndi.
+
+⚠️ A binası — Gecə / həftə sonu rejimi işləmir
+Tarix: 16.11.2025 (iş vaxtından kənar); bu gün +94 kVt·saat (+9%), ≈12 AZN
+Səbəb: Artım binada 2–20 nəfər olan saatlarda (gecələr, qeyri-iş günləri) — avadanlıq cədvələ görə sönmür.
+Nə etməli: BMS cədvəlini yoxlayın: qazanxana nasosları, AHU və işıqlandırma gecə/həftə sonu rejiminə keçməlidir.
+Məsul: BMS operatoru
+Gələcəkdə qarşısını almaq: Təqvim sinxronizasiyası: rəsmi bayram təqvimi və turniket datası avtomatik gecə rejimini açır.
+Eskalasiya: tədbirdən 2 gün sonra israf davam edərsə, xəbərdarlıq avtomatik növbəti məsula (servis) ötürülür.
+
+⚠️ A binası — Gecə / həftə sonu rejimi işləmir
+Tarix: 22.11.2025 (iş vaxtından kənar); bu gün +81 kVt·saat (+7%), ≈10 AZN
+Səbəb: Artım binada 2–20 nəfər olan saatlarda (gecələr, qeyri-iş günləri) — avadanlıq cədvələ görə sönmür.
+Nə etməli: BMS cədvəlini yoxlayın: qazanxana nasosları, AHU və işıqlandırma gecə/həftə sonu rejiminə keçməlidir.
+Məsul: BMS operatoru
+Gələcəkdə qarşısını almaq: Təqvim sinxronizasiyası: rəsmi bayram təqvimi və turniket datası avtomatik gecə rejimini açır.
+Eskalasiya: tədbirdən 2 gün sonra israf davam edərsə, xəbərdarlıq avtomatik növbəti məsula (servis) ötürülür.
+
+⚠️ A binası — Gecə / həftə sonu rejimi işləmir
+Tarix: 29.11.2025 (iş vaxtından kənar); bu gün +96 kVt·saat (+8%), ≈12 AZN
+Səbəb: Artım binada 2–20 nəfər olan saatlarda (gecələr, qeyri-iş günləri) — avadanlıq cədvələ görə sönmür.
+Nə etməli: BMS cədvəlini yoxlayın: qazanxana nasosları, AHU və işıqlandırma gecə/həftə sonu rejiminə keçməlidir.
+Məsul: BMS operatoru
+Gələcəkdə qarşısını almaq: Təqvim sinxronizasiyası: rəsmi bayram təqvimi və turniket datası avtomatik gecə rejimini açır.
+Eskalasiya: tədbirdən 2 gün sonra israf davam edərsə, xəbərdarlıq avtomatik növbəti məsula (servis) ötürülür.
+

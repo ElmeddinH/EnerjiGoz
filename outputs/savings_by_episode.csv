@@ -1,0 +1,15 @@
+﻿seg,start,end,alarm,known,code,title,waste_kwh,avoided_konservativ,avoided_baza,avoided_yüksək
+WH,2025-01-16,2025-01-31,2025-01-16,2025-01-16,HEATER,Fərdi elektrik qızdırıcıları / mərkəzi isitmə çatışmır,5536.9,1991.0,4087.0,4087.0
+WH,2025-02-05,2025-02-07,2025-02-05,2025-02-05,HEATER,Fərdi elektrik qızdırıcıları / mərkəzi isitmə çatışmır,589.6,0.0,0.0,0.0
+OFF,2025-03-21,2025-03-24,2025-03-22,2025-03-22,OFFHOURS_RUN,Gecə / həftə sonu rejimi işləmir,167.6,0.0,24.6,167.6
+WH,2025-04-08,2025-05-06,2025-04-08,2025-04-08,SIMUL_HC,Eyni vaxtda isitmə və soyutma (keçid mövsümü),13001.2,7969.3,12104.0,13001.2
+OFF,2025-06-16,2025-06-16,2025-06-16,2025-06-16,OFFHOURS_RUN,Gecə / həftə sonu rejimi işləmir,90.5,0.0,0.0,90.5
+WH,2025-06-23,2025-07-16,2025-06-23,2025-07-07,CHILLER_DEGRADE,Çiller/VRF səmərəliliyi tədricən pisləşir,22518.8,3990.9,13213.3,13213.3
+OFF,2025-07-26,2025-07-29,2025-07-26,2025-07-26,OFFHOURS_RUN,Gecə / həftə sonu rejimi işləmir,175.2,0.0,44.5,175.2
+OFF,2025-08-02,2025-08-05,2025-08-02,2025-08-02,OFFHOURS_RUN,Gecə / həftə sonu rejimi işləmir,144.4,0.0,36.5,144.4
+WH,2025-08-12,2025-08-20,2025-08-12,2025-08-12,COOL_SETPOINT,Soyutma setpointi aşağı / əl ilə ötürmə,4917.6,2330.8,4020.7,4917.6
+WH,2025-08-25,2025-09-26,2025-08-25,2025-08-25,COOL_SETPOINT,Soyutma setpointi aşağı / əl ilə ötürmə,18602.0,11902.7,17340.3,18602.0
+WH,2025-11-04,2025-11-28,2025-11-04,2025-11-21,OVERHEAT,Həddən artıq / vaxtından əvvəl isitmə,9763.4,6009.4,9059.7,9763.4
+OFF,2025-11-16,2025-11-16,2025-11-16,2025-11-16,OFFHOURS_RUN,Gecə / həftə sonu rejimi işləmir,94.2,0.0,0.0,94.2
+OFF,2025-11-22,2025-11-23,2025-11-22,2025-11-22,OFFHOURS_RUN,Gecə / həftə sonu rejimi işləmir,163.8,0.0,0.0,163.8
+OFF,2025-11-29,2025-11-30,2025-11-29,2025-11-29,OFFHOURS_RUN,Gecə / həftə sonu rejimi işləmir,203.3,0.0,0.0,203.3

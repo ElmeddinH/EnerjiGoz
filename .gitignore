@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.cache_upload*
+.streamlit/secrets.toml
+.venv/
+outputs/bench_cache/
+outputs/_t.csv
+wheels/
+# Telegram: token və şəxsi məlumat (abunəçilər, cavablar) repoya düşməsin
+.env
+outputs/telegram_state.json
+outputs/telegram_state.json.tmp
+outputs/feedback.csv

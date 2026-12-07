@@ -1,0 +1,226 @@
+"""Universal enerji sayğacı və bina metadata oxuyucusu (.xlsx / .csv)."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+import re
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+CANONICAL_EQUIP = [
+    ("chiller_vrf", "Mərkəzi çiller və VRF soyutma", 0.326),
+    ("ahu_vav", "AHU ventilyasiyası və VAV", 0.218),
+    ("boiler_pumps", "Mərkəzi isitmə: qazanxana və nasoslar", 0.143),
+    ("heaters_plugs", "Fərdi elektrik qızdırıcıları və rozetkalar", 0.125),
+    ("lighting_it", "İşıqlandırma, liftlər və İT avadanlıqları", 0.103),
+    ("server_ac", "Server otağının dəqiq kondisionerləri", 0.085),
+]
+
+DEFAULT_SHARES = {k: v for k, _, v in CANONICAL_EQUIP}
+EQUIP_LABELS = {k: lbl for k, lbl, _ in CANONICAL_EQUIP}
+
+
+@dataclass
+class BuildingDataset:
+    df: pd.DataFrame
+    building_name: str = "A binası"
+    area_m2: float = 18600.0
+    floors: int = 12
+    rooms_per_floor: int = 55
+    staff_capacity: int = 1600
+    equip_shares: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_SHARES))
+    equip_source: str = "standart inzibati bina profili"
+    source_filename: str = ""
+
+
+def _match_col(cols: list[str], patterns: list[str]) -> str | None:
+    for c in cols:
+        low = str(c).strip().lower()
+        for pat in patterns:
+            if re.search(pat, low):
+                return c
+    return None
+
+
+def _extract_excel_metadata(raw_top: pd.DataFrame) -> dict[str, Any]:
+    meta: dict[str, Any] = {}
+    for r in range(min(10, len(raw_top))):
+        row_vals = [str(v).strip() for v in raw_top.iloc[r].tolist() if pd.notna(v)]
+        for idx, cell in enumerate(row_vals):
+            low = cell.lower()
+            nxt = row_vals[idx + 1] if idx + 1 < len(row_vals) else ""
+            if "obyektin adı" in low and nxt:
+                meta["building_name"] = nxt.split("—")[0].strip() or nxt
+            elif "sahəsi" in low and nxt:
+                nums = re.findall(r"[\d]+(?:[.,]\d+)?", nxt.replace(" ", ""))
+                if nums:
+                    meta["area_m2"] = float(nums[0].replace(",", "."))
+            elif "işçi sayı" in low and nxt:
+                nums = re.findall(r"\d+", nxt.replace(" ", ""))
+                if nums:
+                    meta["staff_capacity"] = int(nums[0])
+    return meta
+
+
+def _find_header_row(raw: pd.DataFrame) -> int:
+    for i in range(min(20, len(raw))):
+        first = str(raw.iloc[i, 0]).strip().lower()
+        row_join = " | ".join(str(v).strip().lower() for v in raw.iloc[i].tolist() if pd.notna(v))
+        if first in ("tarix", "date", "ts", "timestamp", "vaxt") or ("tarix" in row_join and "saat" in row_join):
+            return i
+    return 0
+
+
+def _parse_dates(s: pd.Series) -> pd.Series:
+    if pd.api.types.is_datetime64_any_dtype(s):
+        return s.dt.normalize()
+    txt = s.astype(str).str.strip().str.slice(0, 10)
+    dayfirst = bool((txt.str.match(r"^\d{1,2}[./-]\d{1,2}[./-]\d{4}$").mean()) > 0.5)
+    return pd.to_datetime(txt, dayfirst=dayfirst, format="mixed").dt.normalize()
+
+
+def _parse_hours(s: pd.Series) -> pd.Series:
+    if pd.api.types.is_numeric_dtype(s):
+        return s.astype(int).clip(0, 23)
+    txt = s.astype(str).str.strip().str.split(" ").str[-1]
+    return txt.str.split(":").str[0].astype(float).astype(int).clip(0, 23)
+
+
+def parse_equipment_shares(path: str | Path) -> dict[str, float] | None:
+    p = Path(path)
+    if not p.exists():
+        return None
+    raw = pd.read_excel(p, header=None)
+    shares: dict[str, float] = {}
+    for _, row in raw.iterrows():
+        vals = [v for v in row.tolist() if pd.notna(v)]
+        if len(vals) < 2:
+            continue
+        name = str(vals[0]).strip().lower()
+        if "cəmi" in name or "avadanlıq qrupu" in name or "mənbə" in name:
+            continue
+        num = pd.to_numeric(vals[1], errors="coerce")
+        if pd.isna(num) or float(num) <= 0:
+            continue
+        if "çiller" in name or "vrf" in name or "soyut" in name:
+            shares["chiller_vrf"] = float(num)
+        elif "ahu" in name or "ventilyasiya" in name or "vav" in name:
+            shares["ahu_vav"] = float(num)
+        elif "qazanxana" in name or "mərkəzi isit" in name or "nasos" in name:
+            shares["boiler_pumps"] = float(num)
+        elif "fərdi" in name or "rozetka" in name or "qızdırıcı" in name:
+            shares["heaters_plugs"] = float(num)
+        elif "işıq" in name or "lift" in name:
+            shares["lighting_it"] = float(num)
+        elif "server" in name:
+            shares["server_ac"] = float(num)
+    tot = sum(shares.values())
+    if len(shares) >= 4 and tot > 0:
+        out = {k: shares.get(k, 0.0) / tot for k, _, _ in CANONICAL_EQUIP}
+        s2 = sum(out.values())
+        return {k: v / s2 for k, v in out.items()}
+    return None
+
+
+def load_building_dataset(
+    path: str | Path,
+    equipment_path: str | Path | None = None,
+    building_name: str | None = None,
+    area_m2: float | None = None,
+    floors: int = 12,
+    rooms_per_floor: int = 55,
+) -> BuildingDataset:
+    p = Path(path)
+    meta: dict[str, Any] = {}
+    if p.suffix.lower() in (".xlsx", ".xls"):
+        raw_top = pd.read_excel(p, header=None, nrows=18)
+        meta = _extract_excel_metadata(raw_top)
+        hdr = _find_header_row(raw_top)
+        df_raw = pd.read_excel(p, header=hdr)
+    else:
+        df_try = pd.read_csv(p)
+        cols_join = " ".join(map(str, df_try.columns)).lower()
+        if not any(w in cols_join for w in ("tarix", "date", "ts", "kwh", "sərfiyyat", "serfiyyat")):
+            raw_top = pd.read_csv(p, header=None, nrows=18)
+            hdr = _find_header_row(raw_top)
+            df_raw = pd.read_csv(p, header=hdr)
+        else:
+            df_raw = df_try
+
+    cols = list(map(str, df_raw.columns))
+    df_raw.columns = cols
+
+    ts_col = _match_col(cols, [r"^ts$", r"^timestamp$", r"^datetime$"])
+    date_col = _match_col(cols, [r"^tarix", r"^date$", r"gün.*tarix"])
+    hour_col = _match_col(cols, [r"^saat$", r"^hour$", r"^h$"])
+    kwh_col = _match_col(cols, [r"elektrik.*sərfiyyat", r"sərfiyyat", r"serfiyyat", r"istehlak", r"kwh", r"kvt", r"electric", r"energy", r"power"])
+    temp_col = _match_col(cols, [r"temperatur", r"^temp", r"temp_", r"hava.*°c", r"outdoor"])
+    occ_col = _match_col(cols, [r"işçi.*say", r"istifadəçi.*say", r"insan", r"^occ", r"people"])
+    work_col = _match_col(cols, [r"iş\s*/\s*qeyri-iş", r"^daytype", r"workday", r"^work", r"is_work", r"gün\s*tipi"])
+
+    if kwh_col is None or temp_col is None:
+        raise ValueError(f"Məcburi sütunlar tapılmadı (kVt·saat və ya temperatur). Mövcud sütunlar: {cols}")
+
+    if ts_col is not None and (date_col is None or hour_col is None):
+        ts = pd.to_datetime(df_raw[ts_col], format="mixed")
+        dates = ts.dt.normalize()
+        hours = ts.dt.hour.astype(int)
+    else:
+        if date_col is None or hour_col is None:
+            raise ValueError(f"Tarix və ya Saat sütunu tapılmadı. Mövcud sütunlar: {cols}")
+        dates = _parse_dates(df_raw[date_col])
+        hours = _parse_hours(df_raw[hour_col])
+        ts = dates + pd.to_timedelta(hours, unit="h")
+
+    kwh = pd.to_numeric(df_raw[kwh_col], errors="coerce")
+    temp = pd.to_numeric(df_raw[temp_col], errors="coerce")
+    occ = pd.to_numeric(df_raw[occ_col], errors="coerce").fillna(0.0) if occ_col else pd.Series(0.0, index=df_raw.index)
+
+    if work_col is not None:
+        w_raw = df_raw[work_col]
+        if w_raw.dtype == bool:
+            work = w_raw.values
+        else:
+            w_str = w_raw.astype(str).str.strip().str.lower()
+            work = w_str.isin(["iş günü", "is gunu", "workday", "working", "true", "1", "yes", "bəli"]).values
+    else:
+        work = (dates.dt.day_of_week < 5).values
+
+    clean = pd.DataFrame({
+        "ts": ts,
+        "date": dates,
+        "h": hours.astype(int),
+        "kwh": kwh,
+        "temp": temp,
+        "occ": occ.astype(float),
+        "work": np.asarray(work, dtype=bool),
+    }).dropna(subset=["ts", "kwh", "temp"]).sort_values("ts").drop_duplicates(subset=["ts"]).reset_index(drop=True)
+
+    if clean.empty:
+        raise ValueError("Datasetdə etibarlı saatlıq sətir tapılmadı.")
+
+    eq_shares = dict(DEFAULT_SHARES)
+    eq_src = "standart inzibati bina profili (simulyasiya)"
+    if equipment_path:
+        parsed_eq = parse_equipment_shares(equipment_path)
+        if parsed_eq:
+            eq_shares = parsed_eq
+            eq_src = f"alt-sayğac illik balansı ({Path(equipment_path).name})"
+
+    b_name = building_name or meta.get("building_name") or "A binası"
+    b_area = float(area_m2 if area_m2 and area_m2 > 0 else meta.get("area_m2", 18600.0))
+    b_staff = int(meta.get("staff_capacity", 1600))
+
+    return BuildingDataset(
+        df=clean,
+        building_name=b_name,
+        area_m2=b_area,
+        floors=int(floors),
+        rooms_per_floor=int(rooms_per_floor),
+        staff_capacity=b_staff,
+        equip_shares=eq_shares,
+        equip_source=eq_src,
+        source_filename=p.name,
+    )

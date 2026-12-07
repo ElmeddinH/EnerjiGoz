@@ -1,0 +1,55 @@
+# Voltİz Enterprise — Claude Code üçün kontekst
+
+Komanda **Khan Vision** · **Energy & AI Hackathon** (Energetika Nazirliyi + SOCAR) · Final **11 dekabr 2026**.
+Voltİz — EnerjiGöz-dən **ayrı**, sıfırdan qurulmuş məhsul versiyasıdır: analitik istifadəçinin işlətdiyi oflayn veb iş masası (Starlette + vanilla JS + Plotly).
+Branch: `voltiz-enterprise` (repo: `ElmeddinH/EnerjiGoz`). `main` branch-ı Streamlit EnerjiGöz-dür — ona toxunma, birləşdirmə.
+
+İstifadəçi ilə **Azərbaycan dilində**, qısa danış, cavabda cədvəl istifadə et. UI mətnləri də Azərbaycan dilindədir.
+
+## İşə salma
+```bash
+python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
+.venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
+python -m unittest discover -s tests    # 8 test, ≈1 dəq
+python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
+```
+Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım deyil, brauzerdə **Ctrl+F5** kifayətdir
+(`index.html`-də `styles.css?v=N` / `app.js?v=N` versiyasını artır).
+
+## Struktur
+| Fayl | Nə edir |
+|---|---|
+| `server.py` | Starlette API + statik fayllar (port 8090). `/api/workspaces/{id}/dashboard|forensics|twin|incidents|mv`, ixrac |
+| `voltiz/ingest.py` | Excel/CSV yükləmə, saatlıq dataset |
+| `voltiz/baseline.py` | Fiziki baza model (WH/WO/NW rejimləri, ASHRAE G14 yoxlaması) |
+| `voltiz/forensics.py` | 6 detektor, tapıntı kodları (`WEEKEND`, `HEATER`, `SIMUL_HC`, `CHILLER_DEGRADE`, `COOL_SETPOINT`, `OVERHEAT`, …) |
+| `voltiz/mv_esco.py` | IPMVP Seçim C qənaət aktları, 3 ssenari, portfel, BES pasportu |
+| `voltiz/twin.py` | 3D bina əkizi (simulyasiya) |
+| `voltiz/storage.py` | SQLite (`data/voltiz.db`, gitignore) — insidentlər, yoxlama siyahısı, audit |
+| `voltiz/telegram_gateway.py` | Telegram bot (yalnız `.env` tokeni ilə) |
+| `voltiz/exporter.py` | Rəsmi 7 sütunlu cədvəl və tam M&V Excel |
+| `static/index.html`, `styles.css`, `app.js` | SPA: 7 bölmə (İş Masası, Forensika, 3D Əkiz, İnsident, M&V, Pasport, Canlı Sınaq) |
+| `tests/test_voltiz.py` | 8 test (API, ixrac, oflayn/token invariantları) |
+
+## Dizayn sistemi (08.12.2026)
+Videodakı "Agro Invest" üslubu: meşə yaşılı ikon relsi (72px), lime vurğu `#CDF26B`, nanə fonu `#EEF3EC`, ağ kartlar radius 20, pill düymələr.
+Tokenlər `styles.css` başındakı `:root`-dadır. Qrafik rəngləri: faktiki `#12261A`, gözlənilən `#5F7A99` (nöqtəli), israf `#B8502F`, qənaət `#2E7D4F`.
+Əlavə imkanlar: açılış ekranı, Ctrl+K komanda palitrası, hero-da 3 addımlı dövrə (israf tapıldı → məsula getdi → qənaət ölçüldü), ⓘ termin izahları (`GLOSSARY` in `app.js`).
+Köhnə UI ehtiyat nüsxəsi: `_backup_ui_v1/` (gitignore-dadır, yalnız lokal).
+
+## Qaydalar (pozma)
+1. **Rəqəm əl ilə yazılmır** — UI-dakı hər rəqəm API-dən gəlir. 2025 datası üçün Voltİz nəticəsi: **7 tapıntı, 88 829 kVt·s (7.4%), ≈11 104 AZN**, qənaət 4 782–7 972 AZN/il, aktlar 5/5.
+   Diqqət: `main`-dəki EnerjiGöz 93 964 kVt·s (7.8%) verir — iki mühərrik fərqlidir. Nümayişdə hansının istifadə olunacağı komanda qərarıdır.
+2. **Hər dəyişiklikdən sonra** `python -m unittest discover -s tests` keçməlidir.
+3. **Oflayn**: CDN, xarici şrift, xarici API yoxdur (test_07 `https://cdn.` və `fonts.googleapis` axtarır). Plotly `static/vendor/`-dadır.
+4. **Token heç vaxt koda/commit-ə düşmür** — yalnız `.env` (gitignore). test_07 token regex-i ilə yoxlayır; koda 8–11 rəqəmli + `:` ardıcıllığı yazma.
+5. **test_08** `GET /` cavabında "Voltİz" sözünü axtarır — `<title>`-da qalmalıdır.
+6. Mövcud DOM ID-lərini silmə/adını dəyişmə: `app.js` onlara bağlıdır.
+7. Səbəb **fərziyyədir**, 3D əkiz və avadanlıq bölgüsü **simulyasiyadır** — UI-da "ölçülüb" kimi göstərmə.
+8. UI mətni münsif üçün sadə olmalıdır: texniki termin lazımdırsa, yanına `tip("açar")` ilə izah qoy; kod adları (`WEEKEND`) əvəzinə `codeLabel()` / `codeShort()`.
+9. Yeni paket əlavə etmə (nümayiş noutbuku internetsizdir); lazımdırsa, əvvəl soruş.
+
+## Vəziyyət (08.12.2026)
+Görülüb: dizayn yenilənməsi, oxunaqlılıq qatı (sual formalı KPI-lar, həftəlik qrafik, "İsraf haradan gəlir?" Pareto, problem təqvimi, əvvəl/sonra M&V qrafiki).
+Qalır: `.env`-ə Telegram tokeni (dövrənin 2-ci addımı), №1 (həftəsonu) üçün tədbir/ölçmə, nümayiş məşqi.
+Nümayiş axını: Hero → "İsraf haradan gəlir?" → №4 Çiller → M&V "Tədbir işlədimi?".

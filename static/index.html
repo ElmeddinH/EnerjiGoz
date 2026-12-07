@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voltİz Enterprise — Analitik Enerji İş Masası &amp; IPMVP M&amp;V</title>
+  <link rel="stylesheet" href="/static/styles.css?v=5" />
+  <script src="/static/vendor/plotly.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- SOL İKON RELSİ -->
+    <aside class="nav-rail">
+      <div>
+        <div class="brand-box" title="Voltİz">
+          <div class="brand-logo"><svg viewBox="0 0 64 64" fill="none"><defs><linearGradient id="lg1" x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#CDF26B"/><stop offset="1" stop-color="#2FBF71"/></linearGradient></defs><path d="M32 4C44 16 52 26 52 38a20 20 0 0 1-40 0C12 26 20 16 32 4Z" fill="url(#lg1)"/><path d="M35 18 22 37h9l-2 11 13-19h-9l2-11Z" fill="#0F2A1C"/></svg></div>
+        </div>
+
+        <nav class="nav-list" id="mainNav">
+          <button class="nav-btn active" data-view="workbench">
+            <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+            <span class="nav-label">Analitik İş Masası</span>
+          </button>
+          <button class="nav-btn" data-view="forensics">
+            <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <span class="nav-label">Forensika Lab</span>
+            <span class="nav-badge" id="navFindingsCount">0</span>
+          </button>
+          <button class="nav-btn" data-view="twin">
+            <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+            <span class="nav-label">3D Rəqəmsal Əkiz</span>
+          </button>
+          <button class="nav-btn" data-view="incidents">
+            <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            <span class="nav-label">İnsident &amp; İş Sifarişi</span>
+          </button>
+          <button class="nav-btn" data-view="mv">
+            <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></svg>
+            <span class="nav-label">IPMVP M&amp;V &amp; Simulyator</span>
+          </button>
+          <button class="nav-btn" data-view="passport">
+            <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+            <span class="nav-label">EEİS &amp; BES Pasportu</span>
+          </button>
+          <button class="nav-btn" data-view="stresstest">
+            <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/></svg>
+            <span class="nav-label">Canlı Sınaq &amp; İxrac</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="rail-footer">
+        <div class="rail-avatar" title="On-Prem / Lokal Mühərrik">AN<span class="status-dot"></span></div>
+      </div>
+    </aside>
+
+    <!-- ƏSAS İŞ SAHƏSİ -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="search-pill" id="cmdSearchPill">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="cmdSearch" readonly placeholder="Tapıntı və ya bölmə axtar…" />
+            <kbd>Ctrl K</kbd>
+          </div>
+          <div class="ws-pill">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M16 6h.01M12 6h.01M8 10h.01M16 10h.01M12 10h.01M8 14h.01M16 14h.01M12 14h.01"/></svg>
+            <select id="wsSelect" class="ws-select"></select>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span class="status-chip" id="railAshraeInfo">ASHRAE G14: yoxlanılır…</span>
+          <span class="status-chip" id="railTgInfo">Telegram: yoxlanılır…</span>
+          <button class="icon-btn" id="btnSyncTg" title="Telegram sinxron: bot cavablarını və abunəçiləri yenilə">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+          </button>
+          <a class="btn" id="btnExportFull" href="#" download title="Tam M&amp;V hesabatı (.xlsx)">Tam hesabat</a>
+          <a class="btn btn-success" id="btnExportOfficial" href="#" download title="Rəsmi tapıntılar cədvəli (.xlsx)">Rəsmi cədvəl <span class="btn-orb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></span></a>
+          <button class="btn btn-primary" id="btnOpenUpload">+ Yeni dataset</button>
+        </div>
+      </header>
+
+      <main class="workspace-content">
+        <!-- 1. ANALİTİK İŞ MASASI -->
+        <section class="view-section active" id="view-workbench">
+          <div class="hero-band">
+            <span class="eyebrow eyebrow-dark">Canlı analiz · On-Prem</span>
+            <h1 class="hero-title">Analitik İş Masası</h1>
+            <p class="hero-verdict" id="wbVerdictText">Yüklənir…</p>
+            <div class="loop-steps" id="wbLoopSteps"></div>
+            <div class="kpi-grid kpi-glass" id="wbKpiGrid"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Bina nə qədər işlətdi və nə qədər işlətməli idi?</h2>
+                <p class="panel-subtitle"><b class="lg-dark">Qara xətt</b> — faktiki sərfiyyat, <b class="lg-slate">nöqtəli xətt</b> — model üzrə gözlənilən. Qara xətt yuxarı çıxanda fərq israfdır; qırmızı zolaqlar (№) tapılmış problemlərdir.</p>
+              </div>
+              <div class="seg-group" id="tsModeGroup">
+                <button class="seg-btn active" data-mode="weekly">Həftəlik</button>
+                <button class="seg-btn" data-mode="daily">Gündəlik</button>
+                <button class="seg-btn" data-mode="hourly">Saatlıq</button>
+                <button class="seg-btn" data-mode="residual">Yalnız fərq</button>
+              </div>
+            </div>
+            <div id="chartMainTs" style="width:100%;height:360px;"></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h3 class="panel-title">İsraf haradan gəlir?</h3>
+                  <p class="panel-subtitle">Problemlər israfın həcminə görə sıralanıb · tünd = ilk növbədə həll ediləcəklər</p>
+                </div>
+              </div>
+              <div class="insight-line"><span id="paretoInsight">—</span></div>
+              <div id="chartPareto" style="width:100%;height:290px;"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h3 class="panel-title">Problemlər nə vaxt baş verib?</h3>
+                  <p class="panel-subtitle">İl boyu hər problemin davam etdiyi dövr · rəng nə qədər tünddürsə, israf o qədər böyükdür</p>
+                </div>
+              </div>
+              <div id="chartTimeline" style="width:100%;height:320px;"></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h3 class="panel-title">Aylar üzrə: normal sərfiyyat və israf</h3>
+                  <p class="panel-subtitle">Sütunun üstündəki faiz — həmin ayda boşa gedən enerjinin payı</p>
+                </div>
+              </div>
+              <div id="chartMonthly" style="width:100%;height:300px;"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h3 class="panel-title">Hansı gün və saatda israf olur?</h3>
+                  <p class="panel-subtitle">Hər xana = 1 saat. <b class="lg-terra">Qırmızı</b> — gözləniləndən çox, <b class="lg-save">yaşıl</b> — az. Üfüqi qırmızı zolaq = hər gün eyni saatda təkrarlanan problem.</p>
+                </div>
+              </div>
+              <div id="chartHeatmap" style="width:100%;height:300px;"></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h3 class="panel-title">Tapılmış problemlər</h3>
+                <p class="panel-subtitle">Sətrə klikləyin — sübut, qrafiklər və nə etmək lazım olduğu açılacaq</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="wbFindingsTable">
+                <thead>
+                  <tr>
+                    <th>№</th><th>Problem və ehtimal olunan səbəb</th><th>Nə vaxt</th><th>Artıq sərfiyyat, kVt·s</th><th>Dəyəri</th><th>Əminlik</th><th></th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. FORENSİKA LABORATORİYASI -->
+        <section class="view-section" id="view-forensics">
+          <div class="page-head"><span class="eyebrow">Forensika</span><h1 class="page-title">Problemin sübutu</h1><p class="page-sub">Hər problem üçün: nə baş verir, sübutu nədir və nə etmək lazımdır</p></div>
+          <div class="grid-forensics">
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Problemlər</h2>
+                  <p class="panel-subtitle">Ətraflı baxmaq üçün birini seçin</p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table" id="forListTable">
+                  <thead>
+                    <tr><th>№</th><th>Nə vaxt</th><th>kVt·s</th><th>Növ</th></tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel" id="forensicDetailPanel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" id="fdTitle">Tapıntı seçin</h2>
+                  <p class="panel-subtitle" id="fdMeta">—</p>
+                </div>
+                <button class="btn btn-primary" id="btnJumpIncident">⚡ İş Sifarişinə Keç</button>
+              </div>
+              <div class="mini-stats" id="fdStats"></div>
+              <div id="fdPhysBanner" class="phys-banner"></div>
+              <div class="grid-2">
+                <div>
+                  <div class="chart-cap"><b>Gün ərzində yük</b><span>Qırmızı xətt nöqtəli həddi keçirsə — həmin saatlarda israf var</span></div>
+                  <div id="chartFdHourly" style="width:100%;height:235px;"></div>
+                </div>
+                <div>
+                  <div class="chart-cap"><b>Hava ilə əlaqə</b><span>Qırmızı nöqtələr boz buluddan yuxarıdırsa — eyni havada daha çox enerji gedir</span></div>
+                  <div id="chartFdScatter" style="width:100%;height:235px;"></div>
+                </div>
+              </div>
+              <div style="margin-top:10px;">
+                <div class="chart-cap"><b>Sahədə yoxlama siyahısı</b><span>Mühəndis yerində yoxlayıb işarələyir · avtomatik yadda saxlanılır</span></div>
+                <div id="fdChecklistBox"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h3 class="panel-title">Soyutma sistemi zamanla zəifləyirmi?</h3>
+                  <p class="panel-subtitle">Qırmızı xətt — havanın hər 1°C istiləşməsində çillerin əlavə işlətdiyi kVt. Yaşıl qırıq xətdən yuxarı qalxırsa, çiller zəifləyir (freon sızması, çirklənmə).</p>
+                </div>
+              </div>
+              <div id="chartCoolingDrift" style="width:100%;height:290px;"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h3 class="panel-title">Gecələr gizli yük varmı?</h3>
+                  <p class="panel-subtitle">«Təkrarlanma»: sütun nöqtəli xətti keçirsə, müəyyən saat aralığı ilə avtomatik qoşulan cihaz var (boyler, kompressor). «Yığılan artıq»: kiçik, amma davamlı gecə sızmaları; qırıq xətti keçəndə həyəcan.</p>
+                </div>
+                <div class="seg-group" id="auxDiagToggle">
+                  <button class="seg-btn active" data-aux="acf">Təkrarlanma</button>
+                  <button class="seg-btn" data-aux="cusum">Yığılan artıq</button>
+                </div>
+              </div>
+              <div id="chartAuxDiag" style="width:100%;height:290px;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. 3D RƏQƏMSAL ƏKİZ -->
+        <section class="view-section" id="view-twin">
+          <div class="page-head"><span class="eyebrow">Rəqəmsal əkiz</span><h1 class="page-title">3D Bina Rəqəmsal Əkizi</h1><p class="page-sub">Enerji binanın harasında və hansı avadanlıqda gedir (simulyasiya modeli)</p></div>
+          <div class="panel note-banner">
+            <strong>Şəffaflıq qeydi (Simulyasiya):</strong>
+            <span id="twinDisclaimerText"></span>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">3D Bina Rəqəmsal Əkizi (Mərtəbə × Fasad İntensivliyi)</h2>
+                  <p class="panel-subtitle" id="twinMetaSub">—</p>
+                </div>
+                <select id="twinSysFilter" class="ws-select" style="min-width:190px;">
+                  <option value="all">Bütün sistemlər</option>
+                  <option value="chiller_vrf">Çiller və VRF soyutma</option>
+                  <option value="ahu_vav">AHU ventilyasiya</option>
+                  <option value="boiler_pumps">Qazanxana və nasoslar</option>
+                  <option value="heaters_plugs">Fərdi qızdırıcılar</option>
+                  <option value="server_ac">Server otağı (24/7)</option>
+                </select>
+              </div>
+              <div id="chartTwin3d" style="width:100%;height:430px;"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">6 Avadanlıq Qrupu Saatlıq Yük Profili (Simulyasiya)</h2>
+                  <p class="panel-subtitle">Alt-sayğac illik balansına kalibrlənmiş profil</p>
+                </div>
+                <select id="twinProfileSelect" class="ws-select" style="min-width:190px;">
+                  <option value="summer_workday">Yay iş günü (İyul)</option>
+                  <option value="winter_workday">Qış iş günü (Yanvar)</option>
+                  <option value="non_workday">Qeyri-iş günü</option>
+                </select>
+              </div>
+              <div id="chartTwinProfile" style="width:100%;height:250px;"></div>
+              <div class="table-wrap" style="margin-top:10px;">
+                <table class="data-table" id="twinEquipTable">
+                  <thead>
+                    <tr><th>Avadanlıq qrupu</th><th>İllik, kVt·s</th><th>Pay, %</th><th>Aid edilən israf, kVt·s</th></tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. İNSİDENT & İŞ SİFARİŞLƏRİ (QAPALI DÖVRƏ + TELEGRAM) -->
+        <section class="view-section" id="view-incidents">
+          <div class="page-head"><span class="eyebrow">Əməliyyat</span><h1 class="page-title">İnsident və İş Sifarişləri</h1><p class="page-sub">Hər problem məsul şəxsə gedir → tədbir görülür → qənaət avtomatik yenidən ölçülür</p></div>
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Əməliyyat İnsident Konsolu &amp; Qapalı Dövrə İdarəetməsi (SQLite + Telegram)</h2>
+                <p class="panel-subtitle">Statusu «Tədbir görüldü (fixed)» və müdaxilə tarixini qeyd etdikdə IPMVP Qənaət Aktı avtomatik həmin tarixdən yenidən ölçülür</p>
+              </div>
+              <div id="incTgStatusPill"></div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="incTable">
+                <thead>
+                  <tr>
+                    <th>#</th><th>Dövr &amp; Hissə</th><th>Diaqnoz</th><th>kVt·s</th><th>Məsul</th>
+                    <th>Status</th><th>Müdaxilə Tarixi</th><th>Mühəndis Qeydi</th><th>Əməliyyat</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h3 class="panel-title" style="margin-bottom:8px;">Əməliyyat Audit Jurnalı (SQLite)</h3>
+            <div class="table-wrap">
+              <table class="data-table" id="auditLogTable">
+                <thead><tr><th>Tarix/Saat</th><th>Hadisə</th><th>Təfərrüat</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. IPMVP M&V AKTLARI & WHAT-IF SİMULYATOR -->
+        <section class="view-section" id="view-mv">
+          <div class="page-head"><span class="eyebrow">M&amp;V · IPMVP</span><h1 class="page-title">Qənaət Ölçmə və Simulyator</h1><p class="page-sub">Nə qədər qənaət olar, nə vaxt özünü ödəyər və qənaət real olaraq ölçüldümü?</p></div>
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Mühəndis What-If &amp; Portfel ROI Simulyatoru</h2>
+                <p class="panel-subtitle">Parametrləri dəyişdikdə 3 ssenari, geri ödəmə müddəti və portfel miqyası canlı yenilənir</p>
+              </div>
+              <button class="btn btn-primary" id="btnRunWhatIf">↻ Yenidən Hesabla</button>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label>Elektrik Tarifi (AZN/kVt·s)</label>
+                <select id="wiTariff">
+                  <option value="0.125">0.125 AZN — Dövlət / Kommersiya</option>
+                  <option value="0.106">0.106 AZN — Sənaye / K.T.</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Reaksiya Sürəti Əmsalı</label>
+                <select id="wiLag">
+                  <option value="0.5">0.5× (Sürətli əməliyyat)</option>
+                  <option value="1.0" selected>1.0× (Standart kataloq)</option>
+                  <option value="1.5">1.5× (Gecikmiş reaksiya)</option>
+                  <option value="2.0">2.0× (Mühafizəkar)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>BMS Avto-Qoruyucular</label>
+                <select id="wiGuards">
+                  <option value="false" selected>Deaktiv (Yalnız xəbərdarlıq)</option>
+                  <option value="true">Aktiv (İnterlok + Setpoint kilidi)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Qaz/İstilik Sinerjisi (0.285 AZN/m³)</label>
+                <select id="wiGas">
+                  <option value="false" selected>Yalnız elektrik</option>
+                  <option value="true">Daxil et (Qazanxana istilik proksisi)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Portfel Bina Sayı</label>
+                <input type="number" id="wiBuildings" value="100" min="1" max="1000" />
+              </div>
+              <div class="field">
+                <label>Tətbiq Xərci CapEx (AZN)</label>
+                <input type="number" id="wiCapex" value="4000" min="0" step="500" />
+              </div>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="mvScenarioCards" style="grid-template-columns:repeat(4,minmax(0,1fr));"></div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h3 class="panel-title">Tədbir işlədimi? Əvvəl və sonra</h3>
+                <p class="panel-subtitle">Hər problem üzrə gündəlik artıq sərfiyyat: <b class="lg-terra">açıq sütun</b> — tədbirdən əvvəl, <b class="lg-save">yaşıl sütun</b> — tədbirdən sonra, eyni sayğacla ölçülüb (IPMVP Seçim C). Yaşıl sütun nə qədər qısadırsa, tədbir o qədər uğurludur.</p>
+              </div>
+            </div>
+            <div id="chartActsBars" style="width:100%;height:330px;"></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h3 class="panel-title">Qənaət aktları</h3>
+                  <p class="panel-subtitle">Sətrə klikləyin — sağda qənaət əyrisi və rəsmi akt açılır</p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table" id="mvActsTable">
+                  <thead>
+                    <tr><th>№</th><th>Problem</th><th>Tədbirdən əvvəl<br/>artıq kVt·s/gün</th><th>Tədbirdən sonra<br/>artıq kVt·s/gün</th><th>Status</th><th>Qənaət, kVt·s</th></tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h3 class="panel-title" id="cusumTitle">CUSUM Yığılan Enerji Aktı</h3>
+                  <p class="panel-subtitle">Qırmızı qırıq xətt — heç nə edilməsəydi israf belə artacaqdı; qara xətt — faktiki. Aradakı <b class="lg-save">yaşıl sahə</b> qənaət olunan enerjidir.</p>
+                </div>
+              </div>
+              <div id="chartCusum" style="width:100%;height:260px;"></div>
+              <pre class="cert-pre" id="actCertText"></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. EEİS & BES ENERJİ PASPORTU -->
+        <section class="view-section" id="view-passport">
+          <div class="page-head"><span class="eyebrow">Uyğunluq</span><h1 class="page-title">EEİS və BES Enerji Pasportu</h1><p class="page-sub">NK Qərarı №168, Qanun 359-VIQ və 998-IIIQ meyarları</p></div>
+          <div class="grid-2">
+            <div class="panel">
+              <h2 class="panel-title">Azərbaycan BES Əməliyyat Enerji Pasportu (A–G Şkalası)</h2>
+              <p class="panel-subtitle">Nazirlər Kabineti Qərar №168 (EEİS) və Binaların Enerji Sertifikatlaşdırılması uyğunluğu</p>
+              <div class="bes-ladder" id="besLadderBox"></div>
+            </div>
+
+            <div class="panel">
+              <h2 class="panel-title">Qanun 359-VIQ, 998-IIIQ Məxfilik və Super ESCO Uyğunluq Matrisi</h2>
+              <p class="panel-subtitle">Energetika Nazirliyi və Enerji Effektivliyi Fondu (EEF) meyarları</p>
+              <div id="passportComplianceBox"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. CANLI SINAQ & RƏSMİ HAKATON İXRACI -->
+        <section class="view-section" id="view-stresstest">
+          <div class="page-head"><span class="eyebrow">Sınaq · İxrac</span><h1 class="page-title">Canlı Sınaq və Rəsmi İxrac</h1><p class="page-sub">Süni nasazlıq inyeksiyası və 7 sütunlu rəsmi təhvil cədvəli</p></div>
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Canlı Anomaliya İnyeksiyası və Kor Sınaq Laboratoriyası («Özünü Sına»)</h2>
+                <p class="panel-subtitle">Təmizlənmiş bina bazasına süni nasazlıq yerləşdirib Voltİz-in rəsmi hakaton qaydaları (kəsişmə, ≤2× müddət, günün hissəsi, ±30% kVt·s) ilə dəqiqliyini canlı yoxlayın</p>
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+              <select id="stFaultSelect" class="ws-select">
+                <option value="night_ac">Ssenari 1: Gecə kondisioner açıq qalıb (23:00–04:59, +24 kVt)</option>
+                <option value="cycling_boiler">Ssenari 2: Hər 3 saatdan bir özü qoşulan boyler dövriyyəsi (+28 kVt)</option>
+                <option value="freon_leak">Ssenari 3: Tədricən artan freon sızması / çiller pisləşməsi (+45→140 kVt)</option>
+                <option value="simul_hc">Ssenari 4: Keçid mövsümündə eyni vaxtda isitmə və soyutma (+58 kVt)</option>
+              </select>
+              <button class="btn btn-primary" id="btnRunStressTest">▶ Canlı İnyeksiya Sınağını Başlat</button>
+            </div>
+            <div id="stressTestResultBox"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Rəsmi Hakaton Təhvil Cədvəli (≤25 sətir, 7 məcburi sütun)</h2>
+                <p class="panel-subtitle">11 dekabr canlı dataseti üçün birbaşa təhvil formatı</p>
+              </div>
+              <a class="btn btn-success" id="btnExportOfficial2" href="#" download>⬇ Tapintilar_cedveli.xlsx Yüklə</a>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="officialPreviewTable">
+                <thead>
+                  <tr>
+                    <th>№</th><th>Başlanğıc tarixi</th><th>Son tarix</th><th>Günün hissəsi</th>
+                    <th>Artıq istehlak, kVt·saat</th><th>Ehtimal olunan səbəb</th><th>Sübut (qısa)</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- YENİ DATASET YÜKLƏMƏ MODALI -->
+  <div class="modal-backdrop" id="uploadModal">
+    <div class="modal-card">
+      <h2>Yeni Bina Dataseti Yüklə (.xlsx / .csv)</h2>
+      <p style="font-size:13px;margin-bottom:14px;">11 dekabr canlı hakaton faylını və ya istənilən saatlıq sayğac cədvəlini seçin. Sistem avtomatik baza modelini quracaq.</p>
+      <form id="uploadForm">
+        <div class="field" style="margin-bottom:10px;">
+          <label>Obyektin Adı</label>
+          <input type="text" name="name" placeholder="Məs: C binası — Canlı Final" required />
+        </div>
+        <div class="field" style="margin-bottom:10px;">
+          <label>Saatlıq Sayğac Faylı (.xlsx / .csv) *</label>
+          <input type="file" name="dataset" accept=".xlsx,.xls,.csv" required />
+        </div>
+        <div class="field" style="margin-bottom:10px;">
+          <label>Avadanlıq İllik Pay Faylı (.xlsx, istəyə bağlı)</label>
+          <input type="file" name="equipment" accept=".xlsx,.xls" />
+        </div>
+        <div class="form-grid" style="margin-bottom:14px;">
+          <div class="field"><label>Sahə (m²)</label><input type="number" name="area_m2" value="18600" /></div>
+          <div class="field"><label>Mərtəbə</label><input type="number" name="floors" value="12" /></div>
+          <div class="field"><label>Otaq / Mərtəbə</label><input type="number" name="rooms_per_floor" value="55" /></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn" id="btnCloseUpload">Ləğv et</button>
+          <button type="submit" class="btn btn-primary" id="btnSubmitUpload">Təhlil Et və Aç</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-banner" id="toastBanner"></div>
+
+  <!-- KOMANDA PALİTRASI (Ctrl+K) -->
+  <div class="cmd-palette" id="cmdPalette">
+    <div class="cmd-card">
+      <input id="cmdInput" placeholder="Bölmə və ya tapıntı axtar… (məs: 2, gecə, boyler)" autocomplete="off" />
+      <div class="cmd-results" id="cmdResults"></div>
+    </div>
+  </div>
+
+  <!-- AÇILIŞ EKRANI -->
+  <div class="boot-overlay" id="bootOverlay">
+    <div class="boot-logo"><svg viewBox="0 0 64 64" fill="none"><defs><linearGradient id="lg2" x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#CDF26B"/><stop offset="1" stop-color="#2FBF71"/></linearGradient></defs><path d="M32 4C44 16 52 26 52 38a20 20 0 0 1-40 0C12 26 20 16 32 4Z" fill="url(#lg2)"/><path d="M35 18 22 37h9l-2 11 13-19h-9l2-11Z" fill="#0F2A1C"/></svg></div>
+    <div class="boot-title">Voltİz</div>
+    <p class="boot-tag">Saatlıq sayğacdan sübutlu qənaətə — bir iş masasında</p>
+    <div class="boot-status" id="bootStatus">Fiziki baza modeli qurulur…</div>
+    <div class="boot-foot">ENERGY &amp; AI HACKATHON 2026 · ON-PREM</div>
+  </div>
+  <script src="/static/app.js?v=5"></script>
+</body>
+</html>

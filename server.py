@@ -1,0 +1,469 @@
+#!/usr/bin/env python3
+"""Voltİz Enterprise — Starlette + Uvicorn REST API və Oflayn Analitik İş Masası Serveri."""
+from __future__ import annotations
+
+from dataclasses import asdict
+import hashlib
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+import uvicorn
+
+from voltiz import baseline, exporter, forensics, ingest, mv_esco, storage, telegram_gateway, twin
+
+ROOT = Path(__file__).resolve().parent
+DATA_DIR = ROOT / "data"
+UPLOAD_DIR = DATA_DIR / "uploads"
+STATIC_DIR = ROOT / "static"
+STORE = storage.OperationalStore(DATA_DIR / "voltiz.db")
+
+# Yaddaşda təhlil olunmuş iş mühiti keşi (ws_id -> {bds, model, bundle, twin_data})
+WORKSPACE_CACHE: dict[str, dict[str, Any]] = {}
+
+
+def _bootstrap_default_workspaces() -> None:
+    defaults = [
+        (
+            "a_binasi_2025",
+            "A binası — İnzibati Mərkəz (2025)",
+            DATA_DIR / "Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx",
+            DATA_DIR / "Avadanliqlar_Uzre_Illik_Istehlak_2025_v2.xlsx",
+            18600.0, 12, 55,
+        ),
+        (
+            "b_binasi_demo",
+            "B binası — Regional Korpus (Sınaq)",
+            DATA_DIR / "demo_B_binasi.csv",
+            None,
+            12400.0, 8, 40,
+        ),
+    ]
+    for ws_id, name, d_path, eq_path, area, fl, rm in defaults:
+        if d_path.exists():
+            STORE.upsert_workspace(
+                ws_id=ws_id,
+                name=name,
+                data_path=str(d_path),
+                equip_path=str(eq_path) if (eq_path and eq_path.exists()) else None,
+                area_m2=area,
+                floors=fl,
+                rooms_per_floor=rm,
+            )
+
+
+def _get_analyzed_workspace(ws_id: str) -> dict[str, Any]:
+    if ws_id in WORKSPACE_CACHE:
+        return WORKSPACE_CACHE[ws_id]
+    ws_meta = STORE.get_workspace(ws_id)
+    if not ws_meta:
+        raise KeyError(f"İş mühiti tapılmadı: {ws_id}")
+    bds = ingest.load_building_dataset(
+        ws_meta["data_path"],
+        equipment_path=ws_meta.get("equip_path"),
+        building_name=ws_meta["name"].split("—")[0].strip(),
+        area_m2=float(ws_meta["area_m2"]),
+        floors=int(ws_meta["floors"]),
+        rooms_per_floor=int(ws_meta["rooms_per_floor"]),
+    )
+    model = baseline.fit_baseline(bds.df)
+    bundle = forensics.run_forensics(bds, model)
+    twin_data = twin.simulate_equipment_and_twin(bds, model, bundle)
+    STORE.sync_incidents(ws_id, bundle)
+    ctx = {"meta": ws_meta, "bds": bds, "model": model, "bundle": bundle, "twin": twin_data}
+    WORKSPACE_CACHE[ws_id] = ctx
+    return ctx
+
+
+async def index_page(request: Request) -> Response:
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+async def api_list_workspaces(request: Request) -> JSONResponse:
+    _bootstrap_default_workspaces()
+    items = STORE.list_workspaces()
+    token = telegram_gateway.load_bot_token(ROOT)
+    return JSONResponse({
+        "workspaces": items,
+        "telegram": {
+            "configured": bool(token),
+            "masked_token": telegram_gateway.mask_token(token),
+            "subscribers": STORE.list_tg_chats(),
+        },
+    })
+
+
+async def api_upload_workspace(request: Request) -> JSONResponse:
+    form = await request.form()
+    up_file = form.get("dataset")
+    if up_file is None or not hasattr(up_file, "read"):
+        return JSONResponse({"error": "Dataset faylı (.xlsx və ya .csv) seçilməyib."}, status_code=400)
+    raw = await up_file.read()
+    orig_name = getattr(up_file, "filename", "uploaded.xlsx") or "uploaded.xlsx"
+    suffix = Path(orig_name).suffix.lower() or ".xlsx"
+    digest = hashlib.sha1(raw).hexdigest()[:10]
+    ws_id = f"ws_{digest}"
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    saved_data = UPLOAD_DIR / f"{ws_id}{suffix}"
+    saved_data.write_bytes(raw)
+
+    eq_saved = None
+    eq_file = form.get("equipment")
+    if eq_file is not None and hasattr(eq_file, "read"):
+        eq_bytes = await eq_file.read()
+        if eq_bytes:
+            eq_saved = UPLOAD_DIR / f"{ws_id}_equip.xlsx"
+            eq_saved.write_bytes(eq_bytes)
+
+    b_name = str(form.get("name") or Path(orig_name).stem).strip()
+    area = float(form.get("area_m2") or 18600.0)
+    floors = int(form.get("floors") or 12)
+    rooms = int(form.get("rooms_per_floor") or 55)
+
+    try:
+        STORE.upsert_workspace(ws_id, b_name, str(saved_data), str(eq_saved) if eq_saved else None, area, floors, rooms)
+        WORKSPACE_CACHE.pop(ws_id, None)
+        ctx = _get_analyzed_workspace(ws_id)
+        STORE.log_event(ws_id, "workspace_upload", f"Yeni dataset yükləndi: {orig_name} ({len(ctx['bds'].df)} saat)")
+    except Exception as exc:
+        return JSONResponse({"error": f"Fayl oxunarkən xəta: {exc}"}, status_code=400)
+
+    return JSONResponse({"ws_id": ws_id, "name": b_name, "verdict": ctx["bundle"].verdict})
+
+
+async def api_dashboard(request: Request) -> JSONResponse:
+    ws_id = request.path_params["ws_id"]
+    try:
+        ctx = _get_analyzed_workspace(ws_id)
+    except KeyError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+
+    bds: ingest.BuildingDataset = ctx["bds"]
+    model: baseline.BaselineModel = ctx["model"]
+    bundle: forensics.ForensicsBundle = ctx["bundle"]
+    iv_map = STORE.interventions_map(ws_id)
+    mv_data = mv_esco.compute_mv_and_passport(bds, model, bundle, interventions=iv_map)
+
+    h = bundle.hourly
+    # Gündəlik aqreqasiya
+    d_agg = h.groupby("date").agg(
+        actual_kwh=("kwh", "sum"),
+        baseline_kwh=("base", "sum"),
+        excess_kwh=("res", "sum"),
+        mean_temp=("temp", "mean"),
+        max_occ=("occ", "max"),
+    ).reset_index()
+
+    # Aylıq normal vs israf bölgüsü
+    m_df = h.assign(
+        month=h["date"].dt.month,
+        pos_waste=np.maximum(0.0, h["res"]),
+    )
+    m_df["normal_part"] = np.maximum(0.0, m_df["kwh"] - m_df["pos_waste"])
+    m_agg = m_df.groupby("month", as_index=False)[["normal_part", "pos_waste"]].sum()
+
+    # 24xN istilik xəritəsi (gün x saat qalıq kVt)
+    hm_piv = h.pivot_table(index="h", columns="date", values="res", aggfunc="mean").reindex(range(24)).fillna(0.0)
+    hm_dates = [pd.Timestamp(c).strftime("%Y-%m-%d") for c in hm_piv.columns]
+    hm_z = [[round(float(val), 1) for val in row] for row in hm_piv.to_numpy()]
+
+    # Son 30 gün və ya ən böyük israf pəncərəsi ətrafında saatlıq nümunə + tam saatlıq seriya (sıxılmış massivlərlə sürətli)
+    hourly_compact = {
+        "ts": [pd.Timestamp(t).strftime("%Y-%m-%d %H:%M") for t in h["ts"]],
+        "actual_kw": [round(float(v), 1) for v in h["kwh"]],
+        "baseline_kw": [round(float(v), 1) for v in h["base"]],
+        "residual_kw": [round(float(v), 1) for v in h["res"]],
+        "temp_c": [round(float(v), 1) for v in h["temp"]],
+    }
+
+    ann_kwh = float(h["kwh"].sum())
+    tot_waste = sum(f.waste_kwh for f in bundle.findings)
+    base_scen = next(s for s in mv_data["scenarios"] if s["key"] == "baza")
+    cons_scen = next(s for s in mv_data["scenarios"] if s["key"] == "konservativ")
+
+    return JSONResponse({
+        "ws_id": ws_id,
+        "building": {
+            "name": bds.building_name,
+            "area_m2": bds.area_m2,
+            "floors": bds.floors,
+            "rooms_per_floor": bds.rooms_per_floor,
+            "total_hours": len(h),
+            "date_start": pd.Timestamp(h["date"].min()).strftime("%Y-%m-%d"),
+            "date_end": pd.Timestamp(h["date"].max()).strftime("%Y-%m-%d"),
+            "annual_kwh": round(ann_kwh, 1),
+            "eui_kwh_m2": round(ann_kwh / max(bds.area_m2, 1.0), 2),
+        },
+        "kpis": {
+            "verdict": bundle.verdict,
+            "findings_count": len(bundle.findings),
+            "detected_waste_kwh": round(tot_waste, 1),
+            "detected_waste_pct": round(tot_waste / max(ann_kwh, 1.0) * 100.0, 2),
+            "detected_waste_azn": round(tot_waste * 0.125, 1),
+            "conservative_savings_kwh": cons_scen["kwh"],
+            "conservative_savings_azn": cons_scen["total_azn"],
+            "base_savings_kwh": base_scen["kwh"],
+            "base_savings_azn": base_scen["total_azn"],
+            "confirmed_acts": mv_data["acts_summary"]["confirmed"],
+            "measurable_acts": mv_data["acts_summary"]["measurable"],
+            "bes_current_grade": mv_data["passport"]["current_grade"],
+            "bes_optimized_grade": mv_data["passport"]["optimized_grade"],
+        },
+        "model_validation": model.validation,
+        "daily_series": {
+            "dates": [pd.Timestamp(d).strftime("%Y-%m-%d") for d in d_agg["date"]],
+            "actual_kwh": [round(float(v), 1) for v in d_agg["actual_kwh"]],
+            "baseline_kwh": [round(float(v), 1) for v in d_agg["baseline_kwh"]],
+            "excess_kwh": [round(float(v), 1) for v in d_agg["excess_kwh"]],
+            "temp_c": [round(float(v), 1) for v in d_agg["mean_temp"]],
+        },
+        "hourly_series": hourly_compact,
+        "monthly_breakdown": {
+            "months": [int(m) for m in m_agg["month"]],
+            "normal_kwh": [round(float(v), 0) for v in m_agg["normal_part"]],
+            "waste_kwh": [round(float(v), 0) for v in m_agg["pos_waste"]],
+        },
+        "heatmap": {
+            "dates": hm_dates,
+            "hours": list(range(24)),
+            "z": hm_z,
+        },
+        "findings_brief": [
+            {
+                "no": f.no,
+                "code": f.code,
+                "start": f.start.strftime("%Y-%m-%d"),
+                "end": f.end.strftime("%Y-%m-%d"),
+                "part": f.part,
+                "waste_kwh": f.waste_kwh,
+                "waste_azn": f.waste_azn,
+                "severity": f.severity,
+                "confidence": f.confidence,
+                "cause": f.cause_text,
+            }
+            for f in bundle.findings
+        ],
+    })
+
+
+async def api_forensics(request: Request) -> JSONResponse:
+    ws_id = request.path_params["ws_id"]
+    try:
+        ctx = _get_analyzed_workspace(ws_id)
+    except KeyError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    bundle: forensics.ForensicsBundle = ctx["bundle"]
+
+    findings_full = []
+    for f in bundle.findings:
+        d = asdict(f)
+        d["start"] = f.start.strftime("%Y-%m-%d")
+        d["end"] = f.end.strftime("%Y-%m-%d")
+        d["alarm_day"] = f.alarm_day.strftime("%Y-%m-%d")
+        findings_full.append(d)
+
+    return JSONResponse({
+        "verdict": bundle.verdict,
+        "has_anomalies": bundle.has_anomalies,
+        "official_table": bundle.official_dataframe().to_dict(orient="records"),
+        "findings": findings_full,
+        "cooling_drift": bundle.cooling_drift,
+        "offhour_acf": bundle.offhour_acf,
+        "night_cusum": bundle.night_cusum,
+        "weekend_stats": bundle.weekend_stats,
+    })
+
+
+async def api_twin(request: Request) -> JSONResponse:
+    ws_id = request.path_params["ws_id"]
+    try:
+        ctx = _get_analyzed_workspace(ws_id)
+    except KeyError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    return JSONResponse(ctx["twin"])
+
+
+async def api_incidents(request: Request) -> JSONResponse:
+    ws_id = request.path_params["ws_id"]
+    try:
+        ctx = _get_analyzed_workspace(ws_id)
+    except KeyError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    incidents = STORE.sync_incidents(ws_id, ctx["bundle"])
+    token = telegram_gateway.load_bot_token(ROOT)
+    return JSONResponse({
+        "incidents": incidents,
+        "audit_log": STORE.get_audit_log(ws_id),
+        "telegram": {
+            "configured": bool(token),
+            "masked_token": telegram_gateway.mask_token(token),
+            "subscribers": STORE.list_tg_chats(),
+        },
+    })
+
+
+async def api_incident_action(request: Request) -> JSONResponse:
+    ws_id = request.path_params["ws_id"]
+    finding_no = int(request.path_params["finding_no"])
+    try:
+        ctx = _get_analyzed_workspace(ws_id)
+    except KeyError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+
+    body = await request.json()
+    action = str(body.get("action") or "update")
+    token = telegram_gateway.load_bot_token(ROOT)
+
+    if action == "dispatch_telegram":
+        f_obj = next((f for f in ctx["bundle"].findings if f.no == finding_no), None)
+        if not f_obj:
+            return JSONResponse({"error": "Tapıntı mövcud deyil."}, status_code=404)
+        try:
+            res_tg = telegram_gateway.dispatch_incident_telegram(
+                token=token or "",
+                store=STORE,
+                ws_id=ws_id,
+                building_name=ctx["bds"].building_name,
+                finding_no=f_obj.no,
+                period=f"{f_obj.start:%Y-%m-%d} → {f_obj.end:%Y-%m-%d}",
+                part=f_obj.part,
+                waste_kwh=f_obj.waste_kwh,
+                cause=f_obj.cause_text,
+                owner=f_obj.owner,
+                checklist=f_obj.checklist,
+            )
+            STORE.update_incident(ws_id, finding_no, "dispatched", actor="Analitik (Telegram)")
+            return JSONResponse({"ok": True, "telegram_result": res_tg})
+        except telegram_gateway.TelegramGatewayError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    status = str(body.get("status") or "open")
+    iv_date = body.get("intervention_date")
+    actor = str(body.get("actor") or "Baş analitik")
+    notes = body.get("notes")
+    chk = body.get("checklist_done")
+
+    updated = STORE.update_incident(
+        ws_id=ws_id,
+        finding_no=finding_no,
+        status=status,
+        intervention_date=iv_date,
+        actor=actor,
+        notes=notes,
+        checklist_done=chk,
+    )
+    if not updated:
+        return JSONResponse({"error": "İnsident tapılmadı."}, status_code=404)
+
+    mv_data = mv_esco.compute_mv_and_passport(ctx["bds"], ctx["model"], ctx["bundle"], interventions=STORE.interventions_map(ws_id))
+    return JSONResponse({"ok": True, "incident": updated, "acts": mv_data["acts"], "acts_summary": mv_data["acts_summary"]})
+
+
+async def api_telegram_sync(request: Request) -> JSONResponse:
+    token = telegram_gateway.load_bot_token(ROOT)
+    if not token:
+        return JSONResponse({"error": ".env faylında ENERJIGOZ_TG_TOKEN boşdur."}, status_code=400)
+    body = await request.json() if request.headers.get("content-length") else {}
+    default_date = str(body.get("default_date") or "2025-05-07")
+    try:
+        res = telegram_gateway.sync_telegram_updates(token, STORE, default_date)
+        return JSONResponse({"ok": True, **res})
+    except telegram_gateway.TelegramGatewayError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+async def api_mv_whatif(request: Request) -> JSONResponse:
+    ws_id = request.path_params["ws_id"]
+    try:
+        ctx = _get_analyzed_workspace(ws_id)
+    except KeyError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+
+    params = {}
+    if request.method == "POST":
+        params = await request.json()
+
+    mv_data = mv_esco.compute_mv_and_passport(
+        bds=ctx["bds"],
+        model=ctx["model"],
+        bundle=ctx["bundle"],
+        interventions=STORE.interventions_map(ws_id),
+        tariff_azn=float(params.get("tariff_azn", 0.125)),
+        lag_multiplier=float(params.get("lag_multiplier", 1.0)),
+        guardrails_active=bool(params.get("guardrails_active", False)),
+        include_gas_bonus=bool(params.get("include_gas_bonus", False)),
+        portfolio_buildings=int(params.get("portfolio_buildings", 100)),
+        portfolio_waste_pct=float(params.get("portfolio_waste_pct", 6.0)),
+        capex_azn=float(params.get("capex_azn", 4000.0)),
+        opex_azn=float(params.get("opex_azn", 1200.0)),
+    )
+    return JSONResponse(mv_data)
+
+
+async def api_stresstest(request: Request) -> JSONResponse:
+    ws_id = request.path_params["ws_id"]
+    try:
+        ctx = _get_analyzed_workspace(ws_id)
+    except KeyError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    body = await request.json()
+    fault_type = str(body.get("fault_type") or "night_ac")
+    seed = int(body.get("seed") or 42)
+    result = mv_esco.run_live_stress_test(ctx["bds"], ctx["model"], fault_type=fault_type, seed=seed)
+    STORE.log_event(ws_id, "stress_test", f"Canlı sınaq ({fault_type}): {'PASS' if result['rubric']['all_pass'] else 'CHECK'}")
+    return JSONResponse(result)
+
+
+async def api_export_official(request: Request) -> Response:
+    ws_id = request.path_params["ws_id"]
+    ctx = _get_analyzed_workspace(ws_id)
+    raw = exporter.build_official_hackathon_xlsx(ctx["bundle"])
+    return Response(
+        content=raw,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="Tapintilar_cedveli_{ws_id}.xlsx"'},
+    )
+
+
+async def api_export_full(request: Request) -> Response:
+    ws_id = request.path_params["ws_id"]
+    ctx = _get_analyzed_workspace(ws_id)
+    mv_data = mv_esco.compute_mv_and_passport(ctx["bds"], ctx["model"], ctx["bundle"], interventions=STORE.interventions_map(ws_id))
+    raw = exporter.build_full_enterprise_xlsx(ctx["bds"], ctx["model"], ctx["bundle"], mv_data)
+    return Response(
+        content=raw,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="VoltIz_Analitik_Hesabat_{ws_id}.xlsx"'},
+    )
+
+
+routes = [
+    Route("/", index_page, methods=["GET"]),
+    Route("/api/workspaces", api_list_workspaces, methods=["GET"]),
+    Route("/api/workspaces/upload", api_upload_workspace, methods=["POST"]),
+    Route("/api/workspaces/{ws_id}/dashboard", api_dashboard, methods=["GET"]),
+    Route("/api/workspaces/{ws_id}/forensics", api_forensics, methods=["GET"]),
+    Route("/api/workspaces/{ws_id}/twin", api_twin, methods=["GET"]),
+    Route("/api/workspaces/{ws_id}/incidents", api_incidents, methods=["GET"]),
+    Route("/api/workspaces/{ws_id}/incidents/{finding_no:int}/action", api_incident_action, methods=["POST"]),
+    Route("/api/workspaces/{ws_id}/mv", api_mv_whatif, methods=["GET", "POST"]),
+    Route("/api/workspaces/{ws_id}/stresstest", api_stresstest, methods=["POST"]),
+    Route("/api/workspaces/{ws_id}/export/official.xlsx", api_export_official, methods=["GET"]),
+    Route("/api/workspaces/{ws_id}/export/full.xlsx", api_export_full, methods=["GET"]),
+    Route("/api/telegram/sync", api_telegram_sync, methods=["POST"]),
+    Mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static"),
+]
+
+app = Starlette(debug=False, routes=routes)
+
+
+if __name__ == "__main__":
+    _bootstrap_default_workspaces()
+    uvicorn.run(app, host="127.0.0.1", port=8090, log_level="info")

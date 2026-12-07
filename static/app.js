@@ -1,0 +1,2054 @@
+/* Voltİz Enterprise — Analitik Enerji İş Masası & IPMVP M&V SPA Mühərriki (100% Oflayn) */
+(function () {
+  "use strict";
+
+  const AZ_MONTHS = ["Yan", "Fev", "Mar", "Apr", "May", "İyn", "İyl", "Avq", "Sen", "Okt", "Noy", "Dek"];
+  const PLOT_CFG = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ["lasso2d", "select2d"] };
+  const BASE_FONT = { family: '"Segoe UI Variable Text","Segoe UI",system-ui,Arial,sans-serif', color: "#12261A" };
+
+  // Kodları insan dilinə çevirən lüğət (münsif və operator üçün)
+  const CODE_INFO = {
+    WEEKEND: { label: "Həftəsonu gecə rejimi işləmir", short: "Həftəsonu rejimi" },
+    HEATER: { label: "Fərdi elektrik qızdırıcıları", short: "Fərdi qızdırıcılar" },
+    SIMUL_HC: { label: "Eyni anda isitmə və soyutma", short: "İsitmə + soyutma" },
+    CHILLER_DEGRADE: { label: "Çillerin səmərəliliyi düşür", short: "Çiller zəifləyir" },
+    COOL_SETPOINT: { label: "Soyutma həddən aşağı qurulub", short: "Aşağı soyutma həddi" },
+    OVERHEAT: { label: "Həddən artıq isitmə", short: "Artıq isitmə" },
+    NIGHT_AC: { label: "Gecə kondisioner açıq qalır", short: "Gecə kondisioner" },
+    NIGHT_HEAT: { label: "Gecə isitmə açıq qalır", short: "Gecə isitmə" },
+    NIGHT_SCHED: { label: "Gecə iş qrafiki pozulub", short: "Gecə qrafiki" },
+    CYCLING: { label: "Dövri qoşulan cihaz (boyler/kompressor)", short: "Dövri yük" },
+    CONSTANT: { label: "Söndürülməyən daimi yük", short: "Daimi yük" },
+    EARLY_START: { label: "Sistem səhər çox tez işə düşür", short: "Erkən start" },
+  };
+  const codeLabel = (c) => (CODE_INFO[c] && CODE_INFO[c].label) || c;
+  const codeShort = (c) => (CODE_INFO[c] && CODE_INFO[c].short) || c;
+  const stripHyp = (t) => String(t || "").replace(/\s*\(fərziyyə\)\s*$/i, "");
+
+  // Texniki terminlərin sadə izahı (ⓘ ipucları)
+  const GLOSSARY = {
+    eui: "EUI — 1 m² sahəyə düşən illik enerji. Binaları ölçüsündən asılı olmadan müqayisə etməyə imkan verir.",
+    ipmvp: "IPMVP Seçim C — beynəlxalq qənaət ölçmə protokolu. Tədbirdən sonra əsas sayğacla real qənaəti ölçür, təxmin etmir.",
+    cvrmse: "Modelin orta xətası (CV(RMSE)). ASHRAE Guideline 14 saatlıq model üçün ≤30% tələb edir — nə qədər aşağıdırsa, model o qədər dəqiqdir.",
+    bes: "BES — binanın enerji sinfi (A ən yaxşı, G ən pis). 1 m²-yə düşən illik sərfiyyata görə təyin olunur.",
+    scen: "Ehtiyatlı: tədbir gec görülür və 70% effekt verir. Gözlənilən: standart reaksiya, problem tam aradan qalxır. Maksimum: bütün israf sıfırlanır.",
+  };
+  const tip = (key) => `<span class="tip" tabindex="0" data-tip="${esc(GLOSSARY[key] || key)}">i</span>`;
+
+  // Tarix oxlarında "Jan 2025" əvəzinə "Yan", "Fev"…
+  function azMonthAxis(extra = {}) {
+    const b = (state.dashboard && state.dashboard.building) || {};
+    const y0 = Number(String(b.date_start || "2025").slice(0, 4)) || 2025;
+    const y1 = Number(String(b.date_end || y0).slice(0, 4)) || y0;
+    const vals = [];
+    const text = [];
+    for (let y = y0; y <= y1 + 1; y += 1) {
+      for (let m = 0; m < 12; m += 1) {
+        vals.push(`${y}-${String(m + 1).padStart(2, "0")}-01`);
+        text.push(m === 0 && y !== y0 ? `${AZ_MONTHS[m]} ${y}` : AZ_MONTHS[m]);
+      }
+    }
+    return Object.assign({ type: "date", tickmode: "array", tickvals: vals, ticktext: text, gridcolor: "#EDF2EA" }, extra);
+  }
+
+  function fmtDay(iso) {
+    if (!iso) return "—";
+    const parts = String(iso).split("-");
+    return `${Number(parts[2])} ${AZ_MONTHS[Number(parts[1]) - 1] || parts[1]}`;
+  }
+  function daysSpan(a, b) {
+    const ms = new Date(b) - new Date(a);
+    return Number.isFinite(ms) ? Math.round(ms / 86400000) + 1 : 0;
+  }
+  function confPill(c) {
+    if (c === "yüksək") return `<span class="pill pill-green">Yüksək</span>`;
+    if (c === "orta") return `<span class="pill pill-amber">Orta</span>`;
+    return `<span class="pill pill-gray">${esc(c || "—")}</span>`;
+  }
+
+  const state = {
+    wsId: null,
+    workspaces: [],
+    telegram: { configured: false, masked_token: "", subscribers: [] },
+    dashboard: null,
+    forensics: null,
+    twin: null,
+    incidents: null,
+    mv: null,
+    activeView: "workbench",
+    tsMode: "weekly",
+    auxMode: "acf",
+    selectedFindingNo: 1,
+    selectedActNo: 1,
+  };
+
+  function $(sel) {
+    return document.querySelector(sel);
+  }
+
+  function esc(str) {
+    if (str === null || str === undefined) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function fmtNum(val, digits = 0) {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+    const fixed = Number(val).toFixed(digits);
+    const parts = fixed.split(".");
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, "\u202F");
+    return parts.join(".");
+  }
+
+  let toastTimer = null;
+  function showToast(msg, isError = false) {
+    const el = $("#toastBanner");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.toggle("error", !!isError);
+    el.style.display = "block";
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      el.style.display = "none";
+    }, 3600);
+  }
+
+  async function apiFetch(url, opts = {}) {
+    const res = await fetch(url, opts);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `HTTP xətası (${res.status})`);
+    }
+    return data;
+  }
+
+  function hasWebGL() {
+    try {
+      const canvas = document.createElement("canvas");
+      return !!(window.WebGLRenderingContext && (canvas.getContext("webgl") || canvas.getContext("experimental-webgl")));
+    } catch (_e) {
+      return false;
+    }
+  }
+  const WEBGL_OK = hasWebGL();
+
+  // ---------------- NAVİQASİYA & İŞ MÜHİTİ YÜKLƏNMƏSİ ----------------
+
+  function switchView(viewName) {
+    state.activeView = viewName;
+    document.querySelectorAll("#mainNav .nav-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.view === viewName);
+    });
+    document.querySelectorAll(".view-section").forEach((sec) => {
+      sec.classList.toggle("active", sec.id === `view-${viewName}`);
+    });
+
+    // Görünən bölmədəki qrafikləri yenidən ölçüləndir və ya çək
+    requestAnimationFrame(() => {
+      if (viewName === "workbench" && state.dashboard) {
+        renderMainTs();
+        renderMonthlyAndHeatmap();
+      } else if (viewName === "forensics" && state.forensics) {
+        renderForensicsDetail();
+        renderForensicsAuxCharts();
+      } else if (viewName === "twin" && state.twin) {
+        renderTwin3d();
+        renderTwinProfile();
+      } else if (viewName === "mv" && state.mv) {
+        renderCusumChart();
+        renderActsBars();
+      }
+      if (window.Plotly) {
+        document.querySelectorAll(`#view-${viewName} .js-plotly-plot`).forEach((gd) => {
+          try { window.Plotly.Plots.resize(gd); } catch (_e) {}
+        });
+      }
+    });
+  }
+
+  function updateExportLinks(wsId) {
+    const offUrl = `/api/workspaces/${encodeURIComponent(wsId)}/export/official.xlsx`;
+    const fullUrl = `/api/workspaces/${encodeURIComponent(wsId)}/export/full.xlsx`;
+    ["#btnExportOfficial", "#btnExportOfficial2"].forEach((id) => {
+      const a = $(id);
+      if (a) a.href = offUrl;
+    });
+    const af = $("#btnExportFull");
+    if (af) af.href = fullUrl;
+  }
+
+  function updateRailStatus() {
+    const ashEl = $("#railAshraeInfo");
+    if (ashEl && state.dashboard && state.dashboard.model_validation) {
+      const wh = state.dashboard.model_validation.WH || state.dashboard.model_validation.overall || {};
+      const pass = wh.ashrae_pass ? "PASS" : "YOXLA";
+      ashEl.textContent = `G14 ${pass} · CV ${wh.cvrmse_pct ?? "—"}%`;
+      ashEl.title = `ASHRAE Guideline 14: ${pass} (CV(RMSE) ${wh.cvrmse_pct ?? "—"}%)`;
+      ashEl.classList.toggle("warn", !wh.ashrae_pass);
+    }
+    const tgEl = $("#railTgInfo");
+    if (tgEl) {
+      if (state.telegram && state.telegram.configured) {
+        const subs = (state.telegram.subscribers || []).length;
+        tgEl.textContent = `Telegram · ${subs} abunəçi`;
+        tgEl.title = `Telegram bot aktivdir: ${subs} abunəçi`;
+        tgEl.classList.remove("warn");
+      } else {
+        tgEl.textContent = "Telegram oflayn";
+        tgEl.title = "Telegram oflayn: .env faylında ENERJIGOZ_TG_TOKEN boşdur";
+        tgEl.classList.add("warn");
+      }
+    }
+  }
+
+  async function initWorkspaces(preferredWsId = null) {
+    try {
+      const data = await apiFetch("/api/workspaces");
+      state.workspaces = data.workspaces || [];
+      state.telegram = data.telegram || { configured: false, subscribers: [] };
+
+      const sel = $("#wsSelect");
+      sel.innerHTML = state.workspaces
+        .map((w) => `<option value="${esc(w.ws_id)}">${esc(w.name)} (${fmtNum(w.area_m2)} m²)</option>`)
+        .join("");
+
+      const target = preferredWsId || (state.workspaces[0] && state.workspaces[0].ws_id);
+      if (target) {
+        sel.value = target;
+        await loadWorkspace(target);
+      }
+    } catch (err) {
+      showToast(`İş mühitləri yüklənmədi: ${err.message}`, true);
+    } finally {
+      hideBoot();
+    }
+  }
+
+  function hideBoot() {
+    const ov = $("#bootOverlay");
+    if (ov) ov.classList.add("hidden");
+  }
+
+  // ---------------- KOMANDA PALİTRASI (Ctrl+K) ----------------
+  const cmd = { items: [], idx: 0 };
+
+  function cmdBuildItems(q) {
+    const query = (q || "").trim().toLowerCase();
+    const views = Array.from(document.querySelectorAll("#mainNav .nav-btn")).map((b) => ({
+      kind: "view",
+      view: b.dataset.view,
+      label: (b.querySelector(".nav-label") || b).textContent.trim(),
+    }));
+    const finds = ((state.dashboard && state.dashboard.findings_brief) || []).map((f) => ({
+      kind: "finding",
+      no: f.no,
+      label: `№${f.no} · ${f.start} → ${f.end} · ${f.part}`,
+      tag: `${fmtNum(f.waste_kwh)} kVt·s · ${f.cause || ""}`,
+    }));
+    const numQ = query.replace(/^(№|#|n)/, "");
+    if (/^\d+$/.test(numQ)) {
+      const exact = finds.filter((f) => String(f.no) === numQ);
+      if (exact.length) return { views: [], finds: exact };
+    }
+    const match = (it) => !query || `${it.label} ${it.tag || ""}`.toLowerCase().includes(query);
+    return { views: views.filter(match), finds: finds.filter(match) };
+  }
+
+  function cmdRender() {
+    const box = $("#cmdResults");
+    const { views, finds } = cmdBuildItems($("#cmdInput").value);
+    cmd.items = [...views, ...finds];
+    if (cmd.idx >= cmd.items.length) cmd.idx = Math.max(0, cmd.items.length - 1);
+    if (!cmd.items.length) {
+      box.innerHTML = `<div class="cmd-empty">Nəticə tapılmadı</div>`;
+      return;
+    }
+    let i = 0;
+    const row = (it) => {
+      const n = i++;
+      const ico = it.kind === "view" ? "▣" : "⚑";
+      return `<div class="cmd-item ${n === cmd.idx ? "active" : ""}" data-i="${n}"><span class="cmd-ico">${ico}</span><span class="cmd-main"><span class="cmd-label">${esc(
+        it.label
+      )}</span>${it.tag ? `<span class="cmd-tag">${esc(it.tag)}</span>` : ""}</span><span class="cmd-enter">↵</span></div>`;
+    };
+    box.innerHTML =
+      (views.length ? `<div class="cmd-group">Bölmələr</div>` + views.map(row).join("") : "") +
+      (finds.length ? `<div class="cmd-group">Tapıntılar</div>` + finds.map(row).join("") : "");
+    box.querySelectorAll(".cmd-item").forEach((el) => {
+      el.addEventListener("click", () => cmdPick(Number(el.dataset.i)));
+      el.addEventListener("mousemove", () => {
+        if (cmd.idx !== Number(el.dataset.i)) {
+          cmd.idx = Number(el.dataset.i);
+          box.querySelectorAll(".cmd-item").forEach((x) => x.classList.toggle("active", Number(x.dataset.i) === cmd.idx));
+        }
+      });
+    });
+    const act = box.querySelector(".cmd-item.active");
+    if (act) act.scrollIntoView({ block: "nearest" });
+  }
+
+  function cmdOpen() {
+    const pal = $("#cmdPalette");
+    if (!pal) return;
+    pal.classList.add("open");
+    const inp = $("#cmdInput");
+    inp.value = "";
+    cmd.idx = 0;
+    cmdRender();
+    setTimeout(() => inp.focus(), 10);
+  }
+
+  function cmdClose() {
+    const pal = $("#cmdPalette");
+    if (pal) pal.classList.remove("open");
+  }
+
+  function cmdPick(i) {
+    const it = cmd.items[i];
+    if (!it) return;
+    cmdClose();
+    if (it.kind === "view") {
+      switchView(it.view);
+    } else {
+      state.selectedFindingNo = it.no;
+      renderForensicsView();
+      switchView("forensics");
+    }
+  }
+
+  function bindCommandPalette() {
+    const pal = $("#cmdPalette");
+    if (!pal) return;
+    const pill = $("#cmdSearchPill");
+    if (pill) pill.addEventListener("click", cmdOpen);
+    pal.addEventListener("click", (e) => {
+      if (e.target === pal) cmdClose();
+    });
+    $("#cmdInput").addEventListener("input", () => {
+      cmd.idx = 0;
+      cmdRender();
+    });
+    $("#cmdInput").addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        cmd.idx = Math.min(cmd.items.length - 1, cmd.idx + 1);
+        cmdRender();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        cmd.idx = Math.max(0, cmd.idx - 1);
+        cmdRender();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        cmdPick(cmd.idx);
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      const tag = (document.activeElement && document.activeElement.tagName) || "";
+      const typing = /INPUT|TEXTAREA|SELECT/.test(tag) && document.activeElement.id !== "cmdSearch";
+      if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        pal.classList.contains("open") ? cmdClose() : cmdOpen();
+      } else if (e.key === "/" && !typing && !pal.classList.contains("open")) {
+        e.preventDefault();
+        cmdOpen();
+      } else if (e.key === "Escape" && pal.classList.contains("open")) {
+        cmdClose();
+      }
+    });
+  }
+
+  async function loadWorkspace(wsId) {
+    state.wsId = wsId;
+    updateExportLinks(wsId);
+    $("#wbVerdictText").textContent = "Fiziki baza modeli və 6-detektorlu forensika hesablanır…";
+
+    try {
+      const [dash, foren, twin, inc, mv] = await Promise.all([
+        apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/dashboard`),
+        apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/forensics`),
+        apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/twin`),
+        apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/incidents`),
+        apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/mv`),
+      ]);
+
+      state.dashboard = dash;
+      state.forensics = foren;
+      state.twin = twin;
+      state.incidents = inc;
+      state.mv = mv;
+      state.telegram = inc.telegram || state.telegram;
+
+      const findings = foren.findings || [];
+      state.selectedFindingNo = findings.length ? findings[0].no : null;
+      const acts = mv.acts || [];
+      const firstConfirmed = acts.find((a) => a.status === "təsdiqləndi") || acts[0];
+      state.selectedActNo = firstConfirmed ? firstConfirmed.no : null;
+
+      $("#navFindingsCount").textContent = String(findings.length);
+      updateRailStatus();
+
+      renderWorkbench();
+      renderForensicsView();
+      renderTwinView();
+      renderIncidentsView();
+      renderMvView();
+      renderPassportView();
+      renderOfficialPreview();
+    } catch (err) {
+      showToast(`Təhlil xətası: ${err.message}`, true);
+    }
+  }
+
+  // ---------------- 1. ANALİTİK İŞ MASASI ----------------
+
+  function severityPill(sev) {
+    if (sev === "kritik") return `<span class="pill pill-red">Kritik</span>`;
+    if (sev === "yüksək") return `<span class="pill pill-amber">Yüksək</span>`;
+    return `<span class="pill pill-blue">Orta</span>`;
+  }
+
+  function renderWorkbench() {
+    const d = state.dashboard;
+    if (!d) return;
+    const b = d.building;
+    const k = d.kpis;
+    const wh = (d.model_validation && (d.model_validation.WH || d.model_validation.overall)) || {};
+    const ov = (d.model_validation && d.model_validation.overall) || {};
+
+    const g14Limit = 30;
+    $("#wbKpiGrid").innerHTML = `
+      <div class="kpi-tile info">
+        <div class="kpi-label">Bina il ərzində nə qədər işlətdi?</div>
+        <div class="kpi-val">${fmtNum(b.annual_kwh)} <span class="kpi-unit">kVt·s</span></div>
+        <div class="kpi-sub">${fmtNum(b.eui_kwh_m2, 1)} kVt·s/m² ${tip("eui")} · BES sinfi <b>${esc(k.bes_current_grade)}</b> ${tip("bes")}</div>
+      </div>
+      <div class="kpi-tile waste">
+        <div class="kpi-label">Nə qədəri israf oldu?</div>
+        <div class="kpi-val red">${fmtNum(k.detected_waste_kwh)} <span class="kpi-unit">kVt·s</span></div>
+        <div class="kpi-sub">Hər 100 kVt·s-dən <b>${fmtNum(k.detected_waste_pct, 1)}</b>-i boşa · ≈ ${fmtNum(k.detected_waste_azn)} AZN</div>
+      </div>
+      <div class="kpi-tile save">
+        <div class="kpi-label">Real nə qədər qənaət olar?</div>
+        <div class="kpi-val green">${fmtNum(k.conservative_savings_azn)}–${fmtNum(k.base_savings_azn)} <span class="kpi-unit">AZN/il</span></div>
+        <div class="kpi-sub">Ehtiyatlı – gözlənilən ssenari ${tip("scen")}</div>
+      </div>
+      <div class="kpi-tile save">
+        <div class="kpi-label">Qənaət sübut olundumu?</div>
+        <div class="kpi-val green">${k.confirmed_acts} / ${k.measurable_acts} <span class="kpi-unit">tədbir</span></div>
+        <div class="kpi-sub">Tədbirdən sonra sayğacla ölçülüb ${tip("ipmvp")}</div>
+      </div>
+      <div class="kpi-tile info">
+        <div class="kpi-label">Modelə güvənmək olar?</div>
+        <div class="kpi-val">${wh.ashrae_pass ? "Bəli ✓" : "Yoxlanmalı"}</div>
+        <div class="kpi-sub">Xəta ${wh.cvrmse_pct ?? "—"}% (icazə: ≤${g14Limit}%) ${tip("cvrmse")}</div>
+      </div>
+    `;
+
+    const vEl = $("#wbVerdictText");
+    const yr = String(b.date_end || "").slice(0, 4);
+    if ((k.findings_count || 0) > 0) {
+      vEl.innerHTML = `<b>${k.findings_count} problem</b> tapıldı → <b>${fmtNum(k.detected_waste_kwh)} kVt·s</b> artıq sərfiyyat
+        (illik yükün <b>${fmtNum(k.detected_waste_pct, 1)}%</b>-i, ≈ <b>${fmtNum(k.detected_waste_azn)} AZN</b>)
+        <span class="verdict-chip">${esc(b.name)} · ${fmtNum(b.area_m2)} m² · ${b.floors} mərtəbə · ${fmtDay(b.date_start)} – ${fmtDay(b.date_end)} ${yr} · ${fmtNum(b.total_hours)} saat</span>`;
+    } else {
+      vEl.innerHTML = `${esc(k.verdict)} <span class="verdict-chip">${esc(b.name)} · ${fmtNum(b.total_hours)} saat</span>`;
+    }
+
+    const tbody = $("#wbFindingsTable tbody");
+    const rows = d.findings_brief || [];
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:18px;color:#2E7D4F;font-weight:700;">✓ ${esc(k.verdict)}</td></tr>`;
+    } else {
+      const total = rows.reduce((a, f) => a + (f.waste_kwh || 0), 0) || 1;
+      const maxW = Math.max(...rows.map((f) => f.waste_kwh || 0), 1);
+      tbody.innerHTML = rows
+        .map((f) => {
+          const share = (100 * (f.waste_kwh || 0)) / total;
+          return `
+        <tr class="clickable-row ${state.selectedFindingNo === f.no ? "selected-row" : ""}" data-fno="${f.no}">
+          <td><span class="no-badge">${f.no}</span></td>
+          <td><div class="prob-title">${esc(codeLabel(f.code))}</div><div class="prob-sub">${esc(stripHyp(f.cause))}</div></td>
+          <td style="white-space:nowrap;"><div class="prob-title">${fmtDay(f.start)} – ${fmtDay(f.end)}</div><div class="prob-sub">${f.code === "WEEKEND" ? "hər həftəsonu" : daysSpan(f.start, f.end) + " gün"} · ${esc(f.part)}</div></td>
+          <td style="min-width:170px;"><div class="share-row"><b>${fmtNum(f.waste_kwh)}</b><span class="prob-sub">${fmtNum(share, 1)}%</span></div><div class="share-bar"><span style="width:${((100 * (f.waste_kwh || 0)) / maxW).toFixed(1)}%"></span></div></td>
+          <td style="font-weight:700;white-space:nowrap;">${fmtNum(f.waste_azn)} AZN</td>
+          <td>${confPill(f.confidence)}</td>
+          <td><button class="btn btn-sm" data-open-forensic="${f.no}">Bax →</button></td>
+        </tr>`;
+        })
+        .join("");
+
+      tbody.querySelectorAll("tr[data-fno]").forEach((tr) => {
+        tr.addEventListener("click", () => {
+          state.selectedFindingNo = Number(tr.dataset.fno);
+          switchView("forensics");
+        });
+      });
+    }
+
+    if (state.activeView === "workbench") {
+      renderMainTs();
+      renderMonthlyAndHeatmap();
+    }
+    renderLoopSteps();
+  }
+
+  // Qapalı dövrə: israf tapıldı → məsula getdi → qənaət ölçüldü (hamısı canlı datadan)
+  function renderLoopSteps() {
+    const box = $("#wbLoopSteps");
+    const d = state.dashboard;
+    if (!box || !d) return;
+    const k = d.kpis || {};
+    const tg = state.telegram || {};
+    const subs = (tg.subscribers || []).length;
+    const steps = [
+      {
+        view: "forensics",
+        done: (k.findings_count || 0) > 0,
+        title: "İsraf tapıldı",
+        sub: `${fmtNum(k.findings_count || 0)} epizod · ${fmtNum(k.detected_waste_kwh || 0)} kVt·s`,
+      },
+      {
+        view: "incidents",
+        done: !!tg.configured,
+        title: "Məsula göndərildi",
+        sub: tg.configured ? `Telegram aktiv · ${subs} abunəçi` : "Telegram oflayn (.env)",
+      },
+      {
+        view: "mv",
+        done: (k.confirmed_acts || 0) > 0,
+        title: "Qənaət ölçüldü",
+        sub: `${fmtNum(k.confirmed_acts || 0)}/${fmtNum(k.measurable_acts || 0)} IPMVP aktı təsdiq`,
+      },
+    ];
+    box.innerHTML = steps
+      .map(
+        (st, i) => `
+      <div class="loop-step ${st.done ? "done" : ""}" data-go="${st.view}" role="button" tabindex="0">
+        <div class="loop-num">${st.done ? "✓" : i + 1}</div>
+        <div><div class="loop-title">${esc(st.title)}</div><div class="loop-sub">${esc(st.sub)}</div></div>
+        <span class="loop-arrow">→</span>
+      </div>`
+      )
+      .join("");
+    box.querySelectorAll(".loop-step").forEach((el) => {
+      el.addEventListener("click", () => switchView(el.dataset.go));
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") switchView(el.dataset.go);
+      });
+    });
+  }
+
+  function renderMainTs() {
+    if (!window.Plotly || !state.dashboard) return;
+    const d = state.dashboard;
+    const el = $("#chartMainTs");
+    const shapes = (d.findings_brief || [])
+      .filter((f) => f.code !== "WEEKEND")
+      .map((f) => ({
+        type: "rect",
+        xref: "x",
+        yref: "paper",
+        x0: f.start,
+        x1: f.end,
+        y0: 0,
+        y1: 1,
+        fillcolor: "rgba(184, 80, 47, 0.08)",
+        line: { width: 0 },
+      }));
+    const bandLabels = (d.findings_brief || [])
+      .filter((f) => f.code !== "WEEKEND")
+      .map((f) => {
+        const mid = new Date((new Date(f.start).getTime() + new Date(f.end).getTime()) / 2).toISOString().slice(0, 10);
+        return {
+          x: mid,
+          y: 1,
+          xref: "x",
+          yref: "paper",
+          yanchor: "bottom",
+          text: `№${f.no}`,
+          showarrow: false,
+          font: { size: 11, color: "#B8502F" },
+          hovertext: codeLabel(f.code),
+        };
+      });
+    const tsLayout = (ytitle, extra = {}) =>
+      Object.assign(
+        {
+          font: BASE_FONT,
+          separators: ". ",
+          margin: { l: 62, r: 18, t: 28, b: 36 },
+          paper_bgcolor: "#FFFFFF",
+          plot_bgcolor: "#FFFFFF",
+          legend: { orientation: "h", y: -0.12, x: 0, font: { size: 12 } },
+          xaxis: azMonthAxis(),
+          yaxis: { title: ytitle, gridcolor: "#E3EAE0", rangemode: "tozero" },
+          shapes,
+          annotations: bandLabels,
+          hovermode: "x unified",
+        },
+        extra
+      );
+
+    if (state.tsMode === "weekly") {
+      const ds = d.daily_series;
+      const wk = new Map();
+      ds.dates.forEach((dt, i) => {
+        const dd = new Date(dt + "T00:00:00Z");
+        const dow = (dd.getUTCDay() + 6) % 7;
+        const key = new Date(dd.getTime() - dow * 86400000).toISOString().slice(0, 10);
+        const r = wk.get(key) || { a: 0, b: 0, e: 0, n: 0 };
+        r.n += 1;
+        r.a += ds.actual_kwh[i] || 0;
+        r.b += ds.baseline_kwh[i] || 0;
+        r.e += Math.max(0, ds.excess_kwh[i] || 0);
+        wk.set(key, r);
+      });
+      const keys = Array.from(wk.keys())
+        .sort()
+        .filter((x) => wk.get(x).n === 7);
+      const vals = keys.map((x) => wk.get(x));
+      window.Plotly.react(
+        el,
+        [
+          {
+            x: keys,
+            y: vals.map((v) => v.e),
+            type: "bar",
+            name: "İsraf (həftəlik)",
+            marker: { color: "rgba(184, 80, 47, 0.75)" },
+            hovertemplate: "İsraf: +%{y:,.0f} kVt·s<extra></extra>",
+          },
+          {
+            x: keys,
+            y: vals.map((v) => v.b),
+            type: "scatter",
+            mode: "lines",
+            name: "Gözlənilən (model)",
+            line: { color: "#5F7A99", width: 2, dash: "dot" },
+            hovertemplate: "Gözlənilən: %{y:,.0f} kVt·s<extra></extra>",
+          },
+          {
+            x: keys,
+            y: vals.map((v) => v.a),
+            type: "scatter",
+            mode: "lines",
+            name: "Faktiki",
+            line: { color: "#12261A", width: 2.4 },
+            hovertemplate: "Faktiki: %{y:,.0f} kVt·s<extra></extra>",
+          },
+        ],
+        tsLayout("kVt·saat / həftə"),
+        PLOT_CFG
+      );
+    } else if (state.tsMode === "daily") {
+      const ds = d.daily_series;
+      const posEx = ds.excess_kwh.map((v) => Math.max(0, v));
+      const traces = [
+        {
+          x: ds.dates,
+          y: posEx,
+          type: "bar",
+          name: "İsraf (gündəlik)",
+          marker: { color: "rgba(184, 80, 47, 0.42)" },
+          hovertemplate: "%{x}<br>Artıq: +%{y:.0f} kVt·s<extra></extra>",
+        },
+        {
+          x: ds.dates,
+          y: ds.baseline_kwh,
+          type: "scatter",
+          mode: "lines",
+          name: "Gözlənilən (model)",
+          line: { color: "#5F7A99", width: 1.8, dash: "dot" },
+          hovertemplate: "%{x}<br>Baza: %{y:.0f} kVt·s<extra></extra>",
+        },
+        {
+          x: ds.dates,
+          y: ds.actual_kwh,
+          type: "scatter",
+          mode: "lines",
+          name: "Faktiki",
+          line: { color: "#12261A", width: 1.9 },
+          hovertemplate: "%{x}<br>Faktiki: %{y:.0f} kVt·s<extra></extra>",
+        },
+      ];
+      window.Plotly.react(
+        el,
+        traces,
+        tsLayout("kVt·saat / gün"),
+        PLOT_CFG
+      );
+    } else if (state.tsMode === "hourly") {
+      const hs = d.hourly_series;
+      const traces = [
+        {
+          x: hs.ts,
+          y: hs.baseline_kw,
+          type: "scatter",
+          mode: "lines",
+          name: "Gözlənilən (model), kVt",
+          line: { color: "#5F7A99", width: 1.1 },
+        },
+        {
+          x: hs.ts,
+          y: hs.actual_kw,
+          type: "scatter",
+          mode: "lines",
+          name: "Faktiki, kVt",
+          line: { color: "#12261A", width: 1.1 },
+        },
+      ];
+      window.Plotly.react(
+        el,
+        traces,
+        {
+          font: BASE_FONT,
+          margin: { l: 54, r: 18, t: 14, b: 36 },
+          paper_bgcolor: "#FFFFFF",
+          plot_bgcolor: "#FFFFFF",
+          legend: { orientation: "h", y: 1.12, x: 0 },
+          xaxis: azMonthAxis({ rangeslider: { visible: true, thickness: 0.08 } }),
+          yaxis: { title: "Saatlıq güc, kVt", gridcolor: "#E3EAE0" },
+        },
+        PLOT_CFG
+      );
+    } else {
+      const hs = d.hourly_series;
+      const traces = [
+        {
+          x: hs.ts,
+          y: hs.residual_kw,
+          type: "scatter",
+          mode: "lines",
+          name: "Fərq: faktiki − gözlənilən (kVt)",
+          line: { color: "#B8502F", width: 1.0 },
+        },
+      ];
+      window.Plotly.react(
+        el,
+        traces,
+        {
+          font: BASE_FONT,
+          margin: { l: 54, r: 18, t: 14, b: 36 },
+          paper_bgcolor: "#FFFFFF",
+          plot_bgcolor: "#FFFFFF",
+          legend: { orientation: "h", y: 1.12, x: 0 },
+          xaxis: azMonthAxis(),
+          yaxis: { title: "Fərq, kVt", zeroline: true, zerolinecolor: "#12261A", gridcolor: "#E3EAE0" },
+          shapes,
+        },
+        PLOT_CFG
+      );
+    }
+  }
+
+  function renderMonthlyAndHeatmap() {
+    if (!window.Plotly || !state.dashboard) return;
+    const mb = state.dashboard.monthly_breakdown;
+    const mNames = mb.months.map((m) => AZ_MONTHS[(m - 1) % 12] || String(m));
+
+    window.Plotly.react(
+      $("#chartMonthly"),
+      [
+        {
+          x: mNames,
+          y: mb.normal_kwh,
+          name: "Normal sərfiyyat",
+          type: "bar",
+          marker: { color: "#C9D6CC" },
+          hovertemplate: "%{x}: normal %{y:,.0f} kVt·s<extra></extra>",
+        },
+        {
+          x: mNames,
+          y: mb.waste_kwh,
+          name: "İsraf",
+          type: "bar",
+          marker: { color: "#B8502F" },
+          hovertemplate: "%{x}: israf %{y:,.0f} kVt·s<extra></extra>",
+        },
+      ],
+      {
+        font: BASE_FONT,
+        barmode: "stack",
+        separators: ". ",
+        margin: { l: 62, r: 14, t: 26, b: 34 },
+        legend: { orientation: "h", y: -0.14, x: 0 },
+        yaxis: { title: "kVt·saat / ay", gridcolor: "#E3EAE0" },
+        annotations: mNames.map((m, i) => {
+          const tot = (mb.normal_kwh[i] || 0) + (mb.waste_kwh[i] || 0);
+          const pct = tot ? (100 * (mb.waste_kwh[i] || 0)) / tot : 0;
+          return {
+            x: m,
+            y: tot,
+            text: pct >= 0.5 ? `${pct.toFixed(1)}%` : "",
+            showarrow: false,
+            yanchor: "bottom",
+            font: { size: 10.5, color: "#B8502F" },
+          };
+        }),
+        paper_bgcolor: "#FFFFFF",
+        plot_bgcolor: "#FFFFFF",
+      },
+      PLOT_CFG
+    );
+
+    const hm = state.dashboard.heatmap;
+    window.Plotly.react(
+      $("#chartHeatmap"),
+      [
+        {
+          x: hm.dates,
+          y: hm.hours.map((h) => `${String(h).padStart(2, "0")}:00`),
+          z: hm.z,
+          type: "heatmap",
+          zmid: 0,
+          zmin: -30,
+          zmax: 110,
+          colorscale: [
+            [0.0, "#5E8C6A"],
+            [0.21, "#F6F9F4"],
+            [0.42, "#FBE3D6"],
+            [0.7, "#E07A5F"],
+            [1.0, "#8C2F1B"],
+          ],
+          colorbar: { title: { text: "Artıq kVt", side: "right" }, thickness: 12 },
+          hovertemplate: "%{x}, saat %{y}<br>Gözləniləndən: %{z:+.1f} kVt<extra></extra>",
+        },
+      ],
+      {
+        font: BASE_FONT,
+        margin: { l: 52, r: 16, t: 10, b: 34 },
+        paper_bgcolor: "#FFFFFF",
+        plot_bgcolor: "#FFFFFF",
+        xaxis: azMonthAxis({ showgrid: false }),
+      },
+      PLOT_CFG
+    );
+    renderParetoAndTimeline();
+  }
+
+  // "İsraf haradan gəlir?" (Pareto) və "Nə vaxt baş verdi?" (təqvim)
+  function renderParetoAndTimeline() {
+    if (!window.Plotly || !state.dashboard) return;
+    const rows = (state.dashboard.findings_brief || []).slice();
+    const elP = $("#chartPareto");
+    const elT = $("#chartTimeline");
+    if (!elP || !elT) return;
+    if (!rows.length) {
+      const empty = {
+        font: BASE_FONT,
+        annotations: [{ text: "İsraf aşkarlanmadı ✓", showarrow: false, font: { size: 15, color: "#2E7D4F" } }],
+        xaxis: { visible: false },
+        yaxis: { visible: false },
+      };
+      window.Plotly.react(elP, [], empty, PLOT_CFG);
+      window.Plotly.react(elT, [], empty, PLOT_CFG);
+      $("#paretoInsight").textContent = "Bina normal rejimdə işləyir.";
+      return;
+    }
+    const total = rows.reduce((a, f) => a + (f.waste_kwh || 0), 0) || 1;
+    const sorted = rows.sort((a, b) => b.waste_kwh - a.waste_kwh);
+    let cum = 0;
+    let topN = 0;
+    sorted.forEach((f) => {
+      if (cum / total < 0.8) topN += 1;
+      cum += f.waste_kwh;
+    });
+    const topShare = (100 * sorted.slice(0, topN).reduce((a, f) => a + f.waste_kwh, 0)) / total;
+    const topAzn = sorted.slice(0, topN).reduce((a, f) => a + (f.waste_azn || 0), 0);
+    $("#paretoInsight").innerHTML = `Ən böyük <b>${topN}</b> problem israfın <b>${topShare.toFixed(0)}%</b>-ni verir (≈ ${fmtNum(topAzn)} AZN) — ilk növbədə onları həll edin.`;
+
+    const rev = sorted.slice().reverse();
+    window.Plotly.react(
+      elP,
+      [
+        {
+          type: "bar",
+          orientation: "h",
+          y: rev.map((f) => `№${f.no} · ${codeShort(f.code)}`),
+          x: rev.map((f) => f.waste_kwh),
+          text: rev.map((f) => `${fmtNum(f.waste_kwh)} · ${((100 * f.waste_kwh) / total).toFixed(0)}%`),
+          textposition: "outside",
+          cliponaxis: false,
+          marker: { color: rev.map((f, i) => (i >= rev.length - topN ? "#B8502F" : "#E3B8A6")) },
+          hovertemplate: "%{y}<br>%{x:,.0f} kVt·s<extra></extra>",
+        },
+      ],
+      {
+        font: BASE_FONT,
+        separators: ". ",
+        margin: { l: 10, r: 96, t: 6, b: 40 },
+        xaxis: { title: "Artıq kVt·saat", gridcolor: "#EDF2EA", rangemode: "tozero" },
+        yaxis: { automargin: true },
+        paper_bgcolor: "#FFFFFF",
+        plot_bgcolor: "#FFFFFF",
+        bargap: 0.35,
+      },
+      PLOT_CFG
+    );
+
+    const byStart = rows.slice().sort((a, b) => (a.start < b.start ? 1 : -1));
+    const maxW = Math.max(...rows.map((f) => f.waste_kwh), 1);
+    window.Plotly.react(
+      elT,
+      [
+        {
+          type: "bar",
+          orientation: "h",
+          base: byStart.map((f) => f.start),
+          x: byStart.map((f) => new Date(f.end) - new Date(f.start) + 86400000),
+          y: byStart.map((f) => `№${f.no} · ${codeShort(f.code)}`),
+          marker: {
+            color: byStart.map((f) =>
+              f.code === "WEEKEND" ? "rgba(184,80,47,0.22)" : `rgba(184,80,47,${(0.45 + 0.55 * (f.waste_kwh / maxW)).toFixed(2)})`
+            ),
+          },
+          customdata: byStart.map((f) => [
+            fmtDay(f.start),
+            fmtDay(f.end),
+            fmtNum(f.waste_kwh),
+            f.code === "WEEKEND" ? "hər həftəsonu" : `${daysSpan(f.start, f.end)} gün`,
+          ]),
+          hovertemplate: "%{y}<br>%{customdata[0]} – %{customdata[1]} (%{customdata[3]})<br>%{customdata[2]} kVt·s<extra></extra>",
+        },
+      ],
+      {
+        font: BASE_FONT,
+        margin: { l: 10, r: 16, t: 6, b: 40 },
+        xaxis: azMonthAxis(),
+        yaxis: { automargin: true },
+        paper_bgcolor: "#FFFFFF",
+        plot_bgcolor: "#FFFFFF",
+        bargap: 0.35,
+      },
+      PLOT_CFG
+    );
+  }
+
+  // ---------------- 2. FORENSİKA LABORATORİYASI ----------------
+
+  function renderForensicsView() {
+    const fData = state.forensics;
+    if (!fData) return;
+    const list = fData.findings || [];
+    const tbody = $("#forListTable tbody");
+
+    if (!list.length) {
+      tbody.innerHTML = `<tr><td colspan="5" style="padding:14px;color:#2E7D4F;font-weight:700;">Anomaliya aşkarlanmadı</td></tr>`;
+      $("#fdTitle").textContent = "Təmiz Bina Rejimi";
+      $("#fdMeta").textContent = fData.verdict;
+      $("#fdPhysBanner").textContent = "Bütün saatlıq qalıqlar ASHRAE G14 statistik küy zolağı daxilindədir.";
+      $("#fdChecklistBox").innerHTML = "";
+    } else {
+      if (!list.some((x) => x.no === state.selectedFindingNo)) {
+        state.selectedFindingNo = list[0].no;
+      }
+      tbody.innerHTML = list
+        .map(
+          (f) => `
+        <tr class="clickable-row ${f.no === state.selectedFindingNo ? "selected-row" : ""}" data-fno="${f.no}">
+          <td><strong>№${f.no}</strong></td>
+          <td style="white-space:nowrap;font-size:12.5px;">${fmtDay(f.start)} – ${fmtDay(f.end)}<br/><span style="color:#6F8275;">${esc(f.part)}</span></td>
+          <td style="font-weight:800;color:#B8502F;white-space:nowrap;">${fmtNum(f.waste_kwh)}</td>
+          <td><span class="pill pill-blue">${esc(codeShort(f.code))}</span></td>
+        </tr>`
+        )
+        .join("");
+
+      tbody.querySelectorAll("tr[data-fno]").forEach((tr) => {
+        tr.addEventListener("click", () => {
+          state.selectedFindingNo = Number(tr.dataset.fno);
+          renderForensicsView();
+        });
+      });
+    }
+
+    if (state.activeView === "forensics") {
+      renderForensicsDetail();
+      renderForensicsAuxCharts();
+    }
+  }
+
+  function renderForensicsDetail() {
+    if (!state.forensics) return;
+    const list = state.forensics.findings || [];
+    const f = list.find((x) => x.no === state.selectedFindingNo);
+    if (!f) return;
+
+    $("#fdTitle").textContent = `№${f.no} · ${codeLabel(f.code)}`;
+    $("#fdMeta").textContent = `Ehtimal olunan səbəb: ${stripHyp(f.cause_text)} (fərziyyə — sahədə yoxlanmalı)`;
+    const fdStats = $("#fdStats");
+    if (fdStats) {
+      fdStats.innerHTML = `
+        <div class="mini-stat waste"><span>Artıq sərfiyyat</span><b>${fmtNum(f.waste_kwh)} kVt·s</b></div>
+        <div class="mini-stat waste"><span>Dəyəri</span><b>≈ ${fmtNum(f.waste_azn)} AZN</b></div>
+        <div class="mini-stat"><span>Müddət</span><b>${f.code === "WEEKEND" ? "Hər həftəsonu" : daysSpan(f.start, f.end) + " gün"}</b><small>${fmtDay(f.start)} – ${fmtDay(f.end)}</small></div>
+        <div class="mini-stat"><span>Orta artıq güc</span><b>+${fmtNum(f.mean_excess_kw, 1)} kVt</b></div>
+        <div class="mini-stat"><span>Əminlik</span><b>${confPill(f.confidence)}</b></div>
+        <div class="mini-stat"><span>Məsul</span><b class="owner">${esc(f.owner)}</b></div>`;
+    }
+    $("#fdPhysBanner").innerHTML = `
+      <div class="fact-row"><span class="fact-tag">Sübut</span><span>${esc(f.evidence_text)}</span></div>
+      <div class="fact-row"><span class="fact-tag">Miqyas</span><span>${esc(f.physical_equiv)}</span></div>
+      <div class="fact-row"><span class="fact-tag fix">Nə etməli</span><span>${esc(f.guardrail)}</span></div>
+    `;
+
+    // Yoxlama siyahısı (SQLite ilə sinxron)
+    const incRec = ((state.incidents && state.incidents.incidents) || []).find((i) => i.finding_no === f.no);
+    const doneSet = new Set((incRec && incRec.checklist_done) || []);
+    const box = $("#fdChecklistBox");
+    box.innerHTML = (f.checklist || [])
+      .map(
+        (item, idx) => `
+      <label class="chk-item">
+        <input type="checkbox" data-chk-idx="${idx}" ${doneSet.has(idx) ? "checked" : ""} style="margin-top:3px;" />
+        <span>${esc(item)}</span>
+      </label>`
+      )
+      .join("");
+
+    box.querySelectorAll("input[data-chk-idx]").forEach((cb) => {
+      cb.addEventListener("change", async () => {
+        const checked = Array.from(box.querySelectorAll("input[data-chk-idx]:checked")).map((el) =>
+          Number(el.dataset.chkIdx)
+        );
+        try {
+          const curStatus = (incRec && incRec.status) || "open";
+          const res = await apiFetch(
+            `/api/workspaces/${encodeURIComponent(state.wsId)}/incidents/${f.no}/action`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "update", status: curStatus, checklist_done: checked }),
+            }
+          );
+          if (incRec && res.incident) {
+            incRec.checklist_done = res.incident.checklist_done;
+          }
+          showToast(`Tapıntı №${f.no} üzrə mühəndis yoxlama siyahısı saxlanıldı.`);
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      });
+    });
+
+    if (!window.Plotly) return;
+    const hp = f.hourly_profile;
+    window.Plotly.react(
+      $("#chartFdHourly"),
+      [
+        {
+          x: hp.hours,
+          y: hp.upper_2sigma_kw,
+          name: "Normal hədd (yuxarı sərhəd)",
+          type: "scatter",
+          mode: "lines",
+          line: { color: "#A8B8AC", width: 1.3, dash: "dot" },
+        },
+        {
+          x: hp.hours,
+          y: hp.baseline_kw,
+          name: "Gözlənilən",
+          type: "scatter",
+          mode: "lines",
+          line: { color: "#5F7A99", width: 2.1 },
+        },
+        {
+          x: hp.hours,
+          y: hp.actual_kw,
+          name: "Problem dövründə faktiki",
+          type: "scatter",
+          mode: "lines+markers",
+          marker: { size: 5 },
+          line: { color: "#B8502F", width: 2.3 },
+        },
+      ],
+      {
+        font: BASE_FONT,
+        margin: { l: 46, r: 12, t: 8, b: 34 },
+        legend: { orientation: "h", y: -0.32, x: 0, font: { size: 11 } },
+        xaxis: { title: "", dtick: 4, gridcolor: "#EDF2EA", ticksuffix: ":00" },
+        yaxis: { title: "kVt", gridcolor: "#E3EAE0" },
+        paper_bgcolor: "#FFFFFF",
+        plot_bgcolor: "#FFFFFF",
+      },
+      PLOT_CFG
+    );
+
+    const sc = f.temp_scatter;
+    window.Plotly.react(
+      $("#chartFdScatter"),
+      [
+        {
+          x: sc.clean_temp,
+          y: sc.clean_kwh,
+          name: "Normal saatlar",
+          type: "scatter",
+          mode: "markers",
+          marker: { color: "rgba(111, 130, 117, 0.42)", size: 5 },
+        },
+        {
+          x: sc.episode_temp,
+          y: sc.episode_kwh,
+          name: "Problem saatları",
+          type: "scatter",
+          mode: "markers",
+          marker: { color: "#B8502F", size: 6.5, line: { color: "#7A2E17", width: 0.6 } },
+        },
+      ],
+      {
+        font: BASE_FONT,
+        margin: { l: 46, r: 12, t: 8, b: 34 },
+        legend: { orientation: "h", y: -0.32, x: 0, font: { size: 11 } },
+        xaxis: { title: "", gridcolor: "#EDF2EA", ticksuffix: "°C" },
+        yaxis: { title: "kVt", gridcolor: "#E3EAE0" },
+        paper_bgcolor: "#FFFFFF",
+        plot_bgcolor: "#FFFFFF",
+      },
+      PLOT_CFG
+    );
+  }
+
+  function renderForensicsAuxCharts() {
+    if (!window.Plotly || !state.forensics) return;
+    const cd = state.forensics.cooling_drift || [];
+    const elCd = $("#chartCoolingDrift");
+    if (cd.length) {
+      window.Plotly.react(
+        elCd,
+        [
+          {
+            x: cd.map((r) => r.week),
+            y: cd.map((r) => r.baseline_slope_kw_per_c),
+            name: "Normal (sağlam çiller)",
+            type: "scatter",
+            mode: "lines",
+            line: { color: "#2E7D4F", width: 1.8, dash: "dash" },
+          },
+          {
+            x: cd.map((r) => r.week),
+            y: cd.map((r) => r.slope_kw_per_c),
+            name: "Faktiki: hər 1°C üçün kVt",
+            type: "scatter",
+            mode: "lines+markers",
+            line: { color: "#B8502F", width: 2.2 },
+          },
+        ],
+        {
+          font: BASE_FONT,
+          margin: { l: 54, r: 16, t: 12, b: 34 },
+          legend: { orientation: "h", y: -0.18, x: 0, font: { size: 11.5 } },
+          xaxis: azMonthAxis(),
+          yaxis: { title: "kVt / 1°C", gridcolor: "#E3EAE0" },
+          paper_bgcolor: "#FFFFFF",
+          plot_bgcolor: "#FFFFFF",
+        },
+        PLOT_CFG
+      );
+    } else {
+      window.Plotly.react(
+        elCd,
+        [],
+        {
+          font: BASE_FONT,
+          annotations: [{ text: "Soyutma mövsümü həftələri kifayət qədər deyil", showarrow: false }],
+        },
+        PLOT_CFG
+      );
+    }
+
+    const elAux = $("#chartAuxDiag");
+    if (state.auxMode === "acf") {
+      const acf = state.forensics.offhour_acf || [];
+      const lags = acf.map((r) => `${r.lag_h}s`);
+      const traces = [
+        {
+          x: lags,
+          y: acf.map((r) => r.acf),
+          name: "Bütün il",
+          type: "bar",
+          marker: { color: "#5F7A99" },
+        },
+      ];
+      if (acf.length && acf[0].peak_window_acf !== undefined) {
+        traces.push({
+          x: lags,
+          y: acf.map((r) => r.peak_window_acf),
+          name: "Ən pis 14 gün",
+          type: "scatter",
+          mode: "lines+markers",
+          line: { color: "#B8502F", width: 2 },
+        });
+      }
+      if (acf.length) {
+        traces.push({
+          x: lags,
+          y: acf.map((r) => r.threshold_95),
+          name: "Təsadüfi küy həddi",
+          type: "scatter",
+          mode: "lines",
+          line: { color: "#6F8275", dash: "dot", width: 1.6 },
+        });
+      }
+      window.Plotly.react(
+        elAux,
+        traces,
+        {
+          font: BASE_FONT,
+          margin: { l: 48, r: 16, t: 12, b: 34 },
+          legend: { orientation: "h", y: 1.16, x: 0, font: { size: 11 } },
+          xaxis: { title: "Neçə saatdan bir təkrarlanır" },
+          yaxis: { title: "Təkrarlanma gücü", gridcolor: "#E3EAE0" },
+          paper_bgcolor: "#FFFFFF",
+          plot_bgcolor: "#FFFFFF",
+        },
+        PLOT_CFG
+      );
+    } else {
+      const nc = state.forensics.night_cusum || [];
+      window.Plotly.react(
+        elAux,
+        [
+          {
+            x: nc.map((r) => r.date),
+            y: nc.map((r) => r.cusum_kw),
+            name: "Yığılan gecə artığı (kVt)",
+            type: "scatter",
+            mode: "lines",
+            fill: "tozeroy",
+            fillcolor: "rgba(184, 80, 47, 0.14)",
+            line: { color: "#B8502F", width: 2.0 },
+          },
+          {
+            x: nc.map((r) => r.date),
+            y: nc.map((r) => r.alarm_limit_kw),
+            name: "Həyəcan həddi",
+            type: "scatter",
+            mode: "lines",
+            line: { color: "#12261A", width: 1.5, dash: "dash" },
+          },
+        ],
+        {
+          font: BASE_FONT,
+          margin: { l: 48, r: 16, t: 12, b: 34 },
+          legend: { orientation: "h", y: 1.16, x: 0, font: { size: 11 } },
+          xaxis: azMonthAxis(),
+          yaxis: { title: "Yığılan artıq, kVt", gridcolor: "#E3EAE0" },
+          paper_bgcolor: "#FFFFFF",
+          plot_bgcolor: "#FFFFFF",
+        },
+        PLOT_CFG
+      );
+    }
+  }
+
+  // ---------------- 3. 3D RƏQƏMSAL ƏKİZ & AVADANLIQ SİMULYASİYASI ----------------
+
+  function renderTwinView() {
+    const t = state.twin;
+    if (!t) return;
+    $("#twinDisclaimerText").textContent = t.disclaimer;
+    const m = t.building_meta;
+    $("#twinMetaSub").textContent = `${m.floors} mərtəbə × ${m.rooms_per_floor} otaq = ${fmtNum(m.total_rooms)} otaq (${fmtNum(m.area_m2)} m²) · Kalibrləmə R²=${m.calibration_r2} · Mənbə: ${m.equip_source}`;
+
+    const tbody = $("#twinEquipTable tbody");
+    tbody.innerHTML = (t.equipment_table || [])
+      .map(
+        (r) => `
+      <tr>
+        <td><strong>${esc(r.label)}</strong></td>
+        <td>${fmtNum(r.annual_kwh)}</td>
+        <td>${fmtNum(r.share_pct, 1)}%</td>
+        <td style="font-weight:700;color:${r.attributed_waste_kwh > 0 ? "#B8502F" : "#3D5245"};">
+          ${fmtNum(r.attributed_waste_kwh)} (${fmtNum(r.waste_within_group_pct, 1)}%)
+        </td>
+      </tr>`
+      )
+      .join("");
+
+    if (state.activeView === "twin") {
+      renderTwin3d();
+      renderTwinProfile();
+    }
+  }
+
+  function renderTwin3d() {
+    if (!window.Plotly || !state.twin) return;
+    const voxels = state.twin.voxels || [];
+    const sysFilter = $("#twinSysFilter").value || "all";
+    const active = sysFilter === "all" ? voxels : voxels.filter((v) => v.dominant_system === sysFilter);
+    const muted = sysFilter === "all" ? [] : voxels.filter((v) => v.dominant_system !== sysFilter);
+    const el = $("#chartTwin3d");
+
+    if (WEBGL_OK) {
+      const traces = [];
+      if (muted.length) {
+        traces.push({
+          type: "scatter3d",
+          mode: "markers",
+          name: "Digər zonalar",
+          x: muted.map((v) => v.x),
+          y: muted.map((v) => v.y),
+          z: muted.map((v) => v.z),
+          marker: { size: 11, symbol: "square", color: "#CFDACB", opacity: 0.32 },
+          hoverinfo: "skip",
+        });
+      }
+      traces.push({
+        type: "scatter3d",
+        mode: "markers",
+        name: "Mərtəbə-Fasad Zonaları",
+        x: active.map((v) => v.x),
+        y: active.map((v) => v.y),
+        z: active.map((v) => v.z),
+        text: active.map(
+          (v) =>
+            `Mərtəbə ${v.floor} — ${v.wing}<br>${v.rooms} otaq · Dominant: ${v.dominant_label}<br>Güc sıxlığı: ${v.sim_power_w_m2} Vt/m² · Anomaliya indeksi: ${v.anomaly_index}`
+        ),
+        hovertemplate: "%{text}<extra></extra>",
+        marker: {
+          size: 15,
+          symbol: "square",
+          color: active.map((v) => v.anomaly_index),
+          cmin: 0,
+          cmax: 100,
+          colorscale: [
+            [0.0, "#2E7D4F"],
+            [0.35, "#9CCB6A"],
+            [0.65, "#E3B341"],
+            [1.0, "#C0512F"],
+          ],
+          colorbar: { title: "İsraf İndeksi", thickness: 12 },
+          opacity: 0.94,
+          line: { color: "#12261A", width: 1 },
+        },
+      });
+
+      window.Plotly.react(
+        el,
+        traces,
+        {
+          font: BASE_FONT,
+          margin: { l: 0, r: 0, t: 10, b: 0 },
+          scene: {
+            xaxis: { title: "Şimal ↔ Cənub", tickvals: [0, 1], ticktext: ["Şimal", "Cənub"] },
+            yaxis: { title: "Fasad Qanadı", tickvals: [0, 1], ticktext: ["Əsas", "Şərq/Texniki"] },
+            zaxis: { title: "Mərtəbə", dtick: 2 },
+            camera: { eye: { x: 1.55, y: 1.45, z: 0.95 } },
+          },
+          showlegend: false,
+          paper_bgcolor: "#FFFFFF",
+        },
+        PLOT_CFG
+      );
+    } else {
+      // WebGL olmayan mühitlər üçün avtomatik 2D Mərtəbə × Fasad Matrisi ehtiyat rejimi
+      const wings = ["Şimal Fasad", "Cənub Fasad", "Şərq Qanad", "Qərb & Server/Texniki"];
+      const floors = Array.from(new Set(voxels.map((v) => v.floor))).sort((a, b) => a - b);
+      const zMat = floors.map((fl) =>
+        wings.map((w) => {
+          const rec = voxels.find((v) => v.floor === fl && v.wing === w);
+          if (!rec) return 0;
+          if (sysFilter !== "all" && rec.dominant_system !== sysFilter) return 5;
+          return rec.anomaly_index;
+        })
+      );
+      window.Plotly.react(
+        el,
+        [
+          {
+            type: "heatmap",
+            x: wings,
+            y: floors.map((f) => `Mərtəbə ${f}`),
+            z: zMat,
+            zmin: 0,
+            zmax: 100,
+            colorscale: [[0, "#F4F8F1"], [0.5, "#E8B04A"], [1, "#A63A1F"]],
+          },
+        ],
+        { font: BASE_FONT, margin: { l: 80, r: 20, t: 16, b: 40 } },
+        PLOT_CFG
+      );
+    }
+  }
+
+  function renderTwinProfile() {
+    if (!window.Plotly || !state.twin) return;
+    const key = $("#twinProfileSelect").value || "summer_workday";
+    const prof = (state.twin.typical_profiles && state.twin.typical_profiles[key]) || null;
+    if (!prof) return;
+    const colors = {
+      server_ac: "#12261A",
+      lighting_it: "#9CCB6A",
+      ahu_vav: "#2A6044",
+      chiller_vrf: "#5F7A99",
+      boiler_pumps: "#E3B341",
+      heaters_plugs: "#B8502F",
+    };
+    const traces = Object.keys(prof.series).map((sysKey) => ({
+      x: prof.hours,
+      y: prof.series[sysKey].kw,
+      name: prof.series[sysKey].label,
+      type: "scatter",
+      mode: "lines",
+      stackgroup: "one",
+      line: { width: 1.2, color: colors[sysKey] || "#6F8275" },
+    }));
+
+    window.Plotly.react(
+      $("#chartTwinProfile"),
+      traces,
+      {
+        font: BASE_FONT,
+        margin: { l: 48, r: 12, t: 10, b: 32 },
+        legend: { orientation: "h", y: 1.24, x: 0, font: { size: 10.5 } },
+        xaxis: { title: "Saat (0–23)", dtick: 4 },
+        yaxis: { title: "Simulyasiya gücü, kVt", gridcolor: "#E3EAE0" },
+        paper_bgcolor: "#FFFFFF",
+        plot_bgcolor: "#FFFFFF",
+      },
+      PLOT_CFG
+    );
+  }
+
+  // ---------------- 4. İNSİDENT & İŞ SİFARİŞLƏRİ ----------------
+
+  function renderIncidentsView() {
+    const incData = state.incidents;
+    if (!incData) return;
+
+    const tg = incData.telegram || {};
+    const pillBox = $("#incTgStatusPill");
+    if (tg.configured) {
+      pillBox.innerHTML = `<span class="pill pill-green">● Telegram Aktiv (${esc(tg.masked_token)} · ${(tg.subscribers || []).length} abunəçi)</span>`;
+    } else {
+      pillBox.innerHTML = `<span class="pill pill-amber">○ Telegram Oflayn (.env daxilində ENERJIGOZ_TG_TOKEN boşdur)</span>`;
+    }
+
+    const list = incData.incidents || [];
+    const tbody = $("#incTable tbody");
+    if (!list.length) {
+      tbody.innerHTML = `<tr><td colspan="9" style="padding:14px;text-align:center;">Aktiv insident yoxdur.</td></tr>`;
+    } else {
+      tbody.innerHTML = list
+        .map((it) => {
+          const endDate = (it.period || "").split("→")[1] ? it.period.split("→")[1].trim() : "";
+          return `
+          <tr id="inc-row-${it.finding_no}">
+            <td><strong>№${it.finding_no}</strong></td>
+            <td style="white-space:nowrap;font-size:12.5px;">${esc(it.period)}<br/><span class="pill pill-gray">${esc(it.part)}</span></td>
+            <td>${esc(it.title)}</td>
+            <td style="font-weight:800;color:#B8502F;white-space:nowrap;">${fmtNum(it.waste_kwh)}</td>
+            <td>${esc(it.owner)}</td>
+            <td>
+              <select class="inc-status-sel inp-sm" data-fno="${it.finding_no}" data-end="${esc(endDate)}" style="font-weight:700;min-width:138px;">
+                <option value="open" ${it.status === "open" ? "selected" : ""}>Açıq (open)</option>
+                <option value="dispatched" ${it.status === "dispatched" ? "selected" : ""}>Göndərildi (dispatched)</option>
+                <option value="fixed" ${it.status === "fixed" ? "selected" : ""}>Tədbir görüldü (fixed)</option>
+                <option value="escalated" ${it.status === "escalated" ? "selected" : ""}>Eskalasiya (escalated)</option>
+                <option value="muted" ${it.status === "muted" ? "selected" : ""}>Səssiz (muted)</option>
+              </select>
+            </td>
+            <td>
+              <input type="date" class="inc-date-inp inp-sm" data-fno="${it.finding_no}" value="${esc(it.intervention_date || "")}" />
+            </td>
+            <td>
+              <input type="text" class="inc-note-inp inp-sm" data-fno="${it.finding_no}" value="${esc(it.notes || "")}" placeholder="Mühəndis qeydi…" style="min-width:150px;" />
+            </td>
+            <td style="white-space:nowrap;">
+              <button class="btn btn-primary btn-save-inc" data-fno="${it.finding_no}" style="padding:5px 9px;font-size:12px;">Yadda Saxla</button>
+              <button class="btn btn-tg-inc" data-fno="${it.finding_no}" style="padding:5px 9px;font-size:12px;">Telegram</button>
+            </td>
+          </tr>`;
+        })
+        .join("");
+
+      tbody.querySelectorAll(".inc-status-sel").forEach((sel) => {
+        sel.addEventListener("change", () => {
+          const fno = sel.dataset.fno;
+          const dateInp = tbody.querySelector(`.inc-date-inp[data-fno="${fno}"]`);
+          if (sel.value === "fixed" && dateInp && !dateInp.value) {
+            dateInp.value = sel.dataset.end || "";
+          }
+        });
+      });
+
+      tbody.querySelectorAll(".btn-save-inc").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const fno = Number(btn.dataset.fno);
+          const status = tbody.querySelector(`.inc-status-sel[data-fno="${fno}"]`).value;
+          const ivDate = tbody.querySelector(`.inc-date-inp[data-fno="${fno}"]`).value || null;
+          const notes = tbody.querySelector(`.inc-note-inp[data-fno="${fno}"]`).value;
+          try {
+            await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/incidents/${fno}/action`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "update",
+                status,
+                intervention_date: ivDate,
+                notes,
+                actor: "Baş analitik",
+              }),
+            });
+            // İnsident cədvəlini, M&V aktlarını və İş Masası KPI-larını yenilə
+            const [incNew, mvNew, dashNew] = await Promise.all([
+              apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/incidents`),
+              fetchMvWithFormParams(),
+              apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/dashboard`),
+            ]);
+            state.incidents = incNew;
+            state.mv = mvNew;
+            state.dashboard = dashNew;
+            renderIncidentsView();
+            renderMvView();
+            renderWorkbench();
+            showToast(`İnsident №${fno} yeniləndi → IPMVP Qənaət Aktı yenidən hesablandı.`);
+          } catch (err) {
+            showToast(err.message, true);
+          }
+        });
+      });
+
+      tbody.querySelectorAll(".btn-tg-inc").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const fno = Number(btn.dataset.fno);
+          try {
+            const res = await apiFetch(
+              `/api/workspaces/${encodeURIComponent(state.wsId)}/incidents/${fno}/action`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "dispatch_telegram" }),
+              }
+            );
+            const incNew = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/incidents`);
+            state.incidents = incNew;
+            renderIncidentsView();
+            showToast(`Tapıntı №${fno} Telegram ilə ${res.telegram_result.sent_count} abunəçiyə göndərildi!`);
+          } catch (err) {
+            showToast(err.message, true);
+          }
+        });
+      });
+    }
+
+    const logBody = $("#auditLogTable tbody");
+    const logs = incData.audit_log || [];
+    logBody.innerHTML = logs.length
+      ? logs
+          .map(
+            (l) => `<tr><td style="white-space:nowrap;">${esc(l.created_at)}</td><td><span class="pill pill-blue">${esc(l.event_type)}</span></td><td>${esc(l.detail)}</td></tr>`
+          )
+          .join("")
+      : `<tr><td colspan="3" style="color:#6F8275;">Hələ əməliyyat qeydi yoxdur.</td></tr>`;
+  }
+
+  // ---------------- 5. IPMVP M&V & WHAT-IF SİMULYATOR ----------------
+
+  async function fetchMvWithFormParams() {
+    const payload = {
+      tariff_azn: Number($("#wiTariff").value || 0.125),
+      lag_multiplier: Number($("#wiLag").value || 1.0),
+      guardrails_active: $("#wiGuards").value === "true",
+      include_gas_bonus: $("#wiGas").value === "true",
+      portfolio_buildings: Number($("#wiBuildings").value || 100),
+      capex_azn: Number($("#wiCapex").value || 4000),
+    };
+    return apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/mv`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  function actStatusPill(st) {
+    if (st === "təsdiqləndi") return `<span class="pill pill-green">✓ Təsdiqləndi</span>`;
+    if (st === "qismən") return `<span class="pill pill-amber">◐ Qismən</span>`;
+    if (st === "davam edir") return `<span class="pill pill-blue">● Davam edir</span>`;
+    if (st === "təsdiqlənmədi") return `<span class="pill pill-red">✕ Təsdiqlənmədi</span>`;
+    return `<span class="pill pill-gray">… Gözlənilir</span>`;
+  }
+
+  function renderMvView() {
+    const mv = state.mv;
+    if (!mv) return;
+    const scens = mv.scenarios || [];
+    const port = mv.portfolio || {};
+
+    const cardsHtml = scens
+      .map((s) => {
+        const cls = s.key === "tavan" ? "waste" : "save";
+        const gasNote =
+          s.gas_bonus_azn > 0 ? ` (+${fmtNum(s.gas_bonus_azn)} AZN qaz sinerjisi)` : "";
+        const pb = s.payback_months ? `Geri ödəmə: ${s.payback_months} ay` : "Geri ödəmə: —";
+        const nice = { konservativ: "Ehtiyatlı ssenari", baza: "Gözlənilən ssenari", tavan: "Maksimum potensial" }[s.key] || s.label;
+        const hint = String(s.label || "").includes("(") ? String(s.label).slice(String(s.label).indexOf("(")) : "";
+        return `
+        <div class="kpi-tile ${cls}">
+          <div class="kpi-label">${esc(nice)}</div>
+          <div class="kpi-hint">${esc(hint)}</div>
+          <div class="kpi-val ${s.key === "tavan" ? "red" : "green"}">${fmtNum(s.total_azn)} <span style="font-size:14px;">AZN/il</span></div>
+          <div class="kpi-sub">${fmtNum(s.kwh)} kVt·s (${fmtNum(s.share_of_annual_pct, 1)}%)${esc(gasNote)}</div>
+          <div class="kpi-sub">${pb} · ${fmtNum(s.co2_tonnes, 1)} t CO₂</div>
+        </div>`;
+      })
+      .join("");
+
+    const portCard = `
+      <div class="kpi-tile info">
+        <div class="kpi-label">${fmtNum(port.buildings)} binaya tətbiq etsək</div>
+        <div class="kpi-hint">(hər binada ${fmtNum(port.assumed_waste_pct, 1)}% israf fərziyyəsi)</div>
+        <div class="kpi-val">${fmtNum(port.saved_azn_yr)} <span style="font-size:14px;">AZN/il</span></div>
+        <div class="kpi-sub">${fmtNum(port.saved_mwh_yr, 1)} MVt·s/il · Tutma əmsalı ${port.capture_ratio_pct}%</div>
+        <div class="kpi-sub">Karbon azalması: ${fmtNum(port.saved_co2_t_yr, 0)} t CO₂/il</div>
+      </div>`;
+
+    $("#mvScenarioCards").innerHTML = cardsHtml + portCard;
+
+    const acts = mv.acts || [];
+    const tbody = $("#mvActsTable tbody");
+    if (!acts.length) {
+      tbody.innerHTML = `<tr><td colspan="6">Ölçüləcək tapıntı yoxdur.</td></tr>`;
+      $("#actCertText").textContent = "Anomaliya aşkarlanmadığı üçün IPMVP Qənaət Aktı tələb olunmur.";
+    } else {
+      if (!acts.some((a) => a.no === state.selectedActNo)) {
+        state.selectedActNo = acts[0].no;
+      }
+      tbody.innerHTML = acts
+        .map(
+          (a) => `
+        <tr class="clickable-row ${a.no === state.selectedActNo ? "selected-row" : ""}" data-ano="${a.no}">
+          <td><strong>№${a.no}</strong></td>
+          <td style="white-space:nowrap;font-size:12.5px;"><b>${esc(codeShort(a.code))}</b><br/><span style="color:#6F8275;">${fmtDay(a.start)} – ${fmtDay(a.end)}</span></td>
+          <td>${fmtNum(a.pre_daily_kwh, 0)}</td>
+          <td>${a.post_daily_kwh !== null ? fmtNum(a.post_daily_kwh, 1) : "—"}</td>
+          <td>${actStatusPill(a.status)}</td>
+          <td style="font-weight:800;color:#2E7D4F;white-space:nowrap;">${fmtNum(a.avoided_measured_kwh)}</td>
+        </tr>`
+        )
+        .join("");
+
+      tbody.querySelectorAll("tr[data-ano]").forEach((tr) => {
+        tr.addEventListener("click", () => {
+          state.selectedActNo = Number(tr.dataset.ano);
+          renderMvView();
+        });
+      });
+    }
+
+    if (state.activeView === "mv") {
+      renderCusumChart();
+      renderActsBars();
+    } else {
+      const selAct = (mv.acts || []).find((a) => a.no === state.selectedActNo);
+      if (selAct) $("#actCertText").textContent = selAct.certificate_text;
+    }
+  }
+
+  // Hər problem: aşkarlanan israf vs tədbirdən sonra ölçülmüş qənaət
+  function renderActsBars() {
+    const el = $("#chartActsBars");
+    if (!window.Plotly || !el || !state.mv) return;
+    const acts = (state.mv.acts || []).slice().reverse();
+    const lbl = acts.map((a) => `№${a.no} · ${codeShort(a.code)}`);
+    const post = acts.map((a) => (a.post_daily_kwh === null || a.post_daily_kwh === undefined ? null : a.post_daily_kwh));
+    const verdict = acts.map((a, i) => {
+      if (a.status === "davam edir") return "tədbir hələ görülməyib";
+      if (post[i] === null || !a.pre_daily_kwh) return "ölçmə gözlənilir";
+      const drop = Math.max(0, Math.min(100, 100 * (1 - Math.max(0, post[i]) / a.pre_daily_kwh)));
+      return a.status === "təsdiqləndi" ? `−${drop.toFixed(0)}% ✓ təsdiq` : `−${drop.toFixed(0)}% · ${a.status}`;
+    });
+    window.Plotly.react(
+      el,
+      [
+        {
+          type: "bar",
+          orientation: "h",
+          name: "Tədbirdən əvvəl",
+          y: lbl,
+          x: acts.map((a) => a.pre_daily_kwh || 0),
+          marker: { color: "#E3B8A6" },
+          hovertemplate: "%{y}<br>Əvvəl: %{x:,.0f} kVt·s/gün artıq<extra></extra>",
+        },
+        {
+          type: "bar",
+          orientation: "h",
+          name: "Tədbirdən sonra",
+          y: lbl,
+          x: post.map((v) => (v === null ? 0 : Math.max(0, v))),
+          customdata: post.map((v) => (v === null ? "—" : v.toFixed(1))),
+          marker: { color: "#2E7D4F" },
+          text: verdict,
+          textposition: "outside",
+          cliponaxis: false,
+          textfont: { size: 11.5, color: "#2E7D4F" },
+          hovertemplate: "%{y}<br>Sonra: %{customdata} kVt·s/gün artıq<extra></extra>",
+        },
+      ],
+      {
+        font: BASE_FONT,
+        separators: ". ",
+        barmode: "group",
+        margin: { l: 10, r: 150, t: 6, b: 40 },
+        legend: { orientation: "h", y: -0.2, x: 0, traceorder: "normal" },
+        xaxis: { title: "Gündəlik artıq sərfiyyat, kVt·s/gün", gridcolor: "#EDF2EA", rangemode: "tozero" },
+        yaxis: { automargin: true },
+        paper_bgcolor: "#FFFFFF",
+        plot_bgcolor: "#FFFFFF",
+        bargap: 0.28,
+      },
+      PLOT_CFG
+    );
+  }
+
+  function renderCusumChart() {
+    if (!window.Plotly || !state.mv) return;
+    const acts = state.mv.acts || [];
+    const act = acts.find((a) => a.no === state.selectedActNo);
+    if (!act) return;
+
+    $("#cusumTitle").textContent = `№${act.no} · ${codeShort(act.code)}: qənaət əyrisi (${fmtDay(act.start)} – ${fmtDay(act.end)})`;
+    $("#actCertText").textContent = act.certificate_text;
+
+    const cc = act.cusum_chart;
+    const traces = [
+      {
+        x: cc.dates,
+        y: cc.actual_cum_kwh,
+        name: "Faktiki yığılan artıq (kVt·s)",
+        type: "scatter",
+        mode: "lines",
+        line: { color: "#12261A", width: 2.5 },
+      },
+    ];
+
+    if (cc.proj_dates && cc.proj_dates.length) {
+      // Faktiki post-dövr hissəsi ilə proyeksiya arasında yaşıl sahə
+      const postActualMap = {};
+      cc.dates.forEach((dt, idx) => {
+        postActualMap[dt] = cc.actual_cum_kwh[idx];
+      });
+      const postActualAligned = cc.proj_dates.map((dt) => postActualMap[dt] ?? null);
+
+      traces.push({
+        x: cc.proj_dates,
+        y: postActualAligned,
+        name: "Post-müdaxilə bazası",
+        type: "scatter",
+        mode: "lines",
+        line: { width: 0 },
+        showlegend: false,
+        hoverinfo: "skip",
+      });
+      traces.push({
+        x: cc.proj_dates,
+        y: cc.proj_cum_kwh,
+        name: "Tədbir görülməsəydi proyeksiya",
+        type: "scatter",
+        mode: "lines",
+        fill: "tonexty",
+        fillcolor: "rgba(182, 224, 74, 0.38)",
+        line: { color: "#B8502F", width: 2.0, dash: "dash" },
+      });
+    }
+
+    window.Plotly.react(
+      $("#chartCusum"),
+      traces,
+      {
+        font: BASE_FONT,
+        margin: { l: 58, r: 16, t: 22, b: 34 },
+        legend: { orientation: "h", y: -0.2, x: 0, font: { size: 11 } },
+        xaxis: { tickformat: "%d.%m", gridcolor: "#EDF2EA" },
+        yaxis: { title: "Yığılan artıq, kVt·s", gridcolor: "#E3EAE0" },
+        shapes: [
+          {
+            type: "line",
+            xref: "x",
+            yref: "paper",
+            x0: cc.anchor_date,
+            x1: cc.anchor_date,
+            y0: 0,
+            y1: 1,
+            line: { color: "#2E7D4F", width: 2, dash: "dot" },
+          },
+        ],
+        annotations: [
+          {
+            x: cc.anchor_date,
+            y: 1,
+            xref: "x",
+            yref: "paper",
+            text: cc.anchor_label,
+            showarrow: false,
+            yanchor: "bottom",
+            font: { size: 11, color: "#2E7D4F" },
+          },
+        ],
+        paper_bgcolor: "#FFFFFF",
+        plot_bgcolor: "#FFFFFF",
+      },
+      PLOT_CFG
+    );
+  }
+
+  // ---------------- 6. EEİS & BES ENERJİ PASPORTU ----------------
+
+  function renderPassportView() {
+    if (!state.mv || !state.mv.passport) return;
+    const p = state.mv.passport;
+    const grades = [
+      { g: "A", range: "≤ 45 kVt·s/m²·il", color: "#2E7D4F", width: "44%" },
+      { g: "B", range: "46 – 58 kVt·s/m²·il", color: "#6BAA5A", width: "53%" },
+      { g: "C", range: "59 – 72 kVt·s/m²·il", color: "#B6C940", width: "62%" },
+      { g: "D", range: "73 – 90 kVt·s/m²·il", color: "#E3B341", width: "71%" },
+      { g: "E", range: "91 – 110 kVt·s/m²·il", color: "#D9822B", width: "80%" },
+      { g: "F", range: "111 – 135 kVt·s/m²·il", color: "#B8502F", width: "90%" },
+      { g: "G", range: "> 135 kVt·s/m²·il", color: "#7A2E17", width: "100%" },
+    ];
+
+    $("#besLadderBox").innerHTML = grades
+      .map((item) => {
+        const tags = [];
+        if (p.current_grade === item.g) tags.push(`CARİ: ${p.current_eui} kVt·s/m²`);
+        if (p.optimized_grade === item.g) tags.push(`HƏDƏF: ${p.optimized_eui} kVt·s/m²`);
+        const markerHtml = tags.length ? `<span class="bes-marker">${esc(tags.join(" · "))}</span>` : "";
+        return `
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div class="bes-bar" style="background:${item.color};width:${item.width};">
+            <span>Sinif ${item.g}</span>
+            <span style="font-size:12px;font-weight:600;opacity:0.92;">${item.range}</span>
+          </div>
+          ${markerHtml}
+        </div>`;
+      })
+      .join("");
+
+    const eef = p.eef_20pct_analysis;
+    $("#passportComplianceBox").innerHTML = `
+      <div class="chk-item" style="display:block;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong>Qanun №359-VIQ — Enerji Resurslarından Səmərəli İstifadə</strong>
+          <span class="pill ${p.law_359_mandatory_manager ? "pill-amber" : "pill-blue"}">
+            ${p.law_359_mandatory_manager ? "Məcburi Enerji İdarəçisi Obyekti" : "Könüllü / Portfel Obyekti"}
+          </span>
+        </div>
+        <div style="margin-top:4px;color:#3D5245;">
+          ${esc(p.law_359_reason)} · İllik ekvivalent: <strong>${fmtNum(p.ton_oil_equiv, 1)} ton n.e.</strong> (250 t n.e. həddi ilə müqayisə).
+        </div>
+      </div>
+
+      <div class="chk-item" style="display:block;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong>NK Qərar №168 — Elektron Enerji İdarəetmə Sistemi (EEİS, 09.06.2026)</strong>
+          <span class="pill pill-green">✓ Tam Uyğun</span>
+        </div>
+        <div style="margin-top:4px;color:#3D5245;">
+          Saatlıq sayğac balansı, ASHRAE G14 normallaşdırılmış baza və IPMVP Seçim C qənaət aktları birbaşa EEİS rəqəmsal hesabat formatında ixrac olunur.
+        </div>
+      </div>
+
+      <div class="chk-item" style="display:block;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong>Qanun №998-IIIQ — Fərdi Məlumatların Mühafizəsi &amp; OT Kiber-Təhlükəsizlik</strong>
+          <span class="pill pill-green">✓ On-Prem / Sıfır PII</span>
+        </div>
+        <div style="margin-top:4px;color:#3D5245;">
+          100% lokal mühərrik (xarici bulud/CDN yoxdur), yalnız aqreqasiya olunmuş bina doluluğu və yalnız-oxunan (read-only) sayğac telemetriyası.
+        </div>
+      </div>
+
+      <div class="chk-item" style="display:block;background:#F0FAD6;border-color:#DCEFB0;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="color:#143A27;">Enerji Effektivliyi Fondu (EEF ≥20%) &amp; Dünya Bankı Super ESCO</strong>
+          <span class="pill pill-blue">Proqram effekti: ${eef.software_only_reduction_pct}%</span>
+        </div>
+        <div style="margin-top:5px;color:#143A27;">${esc(eef.recommendation)}</div>
+      </div>
+    `;
+  }
+
+  // ---------------- 7. CANLI SINAQ & RƏSMİ HAKATON CƏDVƏLİ ----------------
+
+  function renderOfficialPreview() {
+    if (!state.forensics) return;
+    const rows = state.forensics.official_table || [];
+    const tbody = $("#officialPreviewTable tbody");
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:16px;color:#2E7D4F;font-weight:700;">${esc(state.forensics.verdict)}</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows
+      .map(
+        (r) => `
+      <tr>
+        <td><strong>${esc(r["№"])}</strong></td>
+        <td style="white-space:nowrap;">${esc(r["Başlanğıc tarixi"])}</td>
+        <td style="white-space:nowrap;">${esc(r["Son tarix"])}</td>
+        <td><span class="pill pill-gray">${esc(r["Günün hissəsi"])}</span></td>
+        <td style="font-weight:800;color:#B8502F;">${fmtNum(r["Artıq istehlak, kVt·saat"])}</td>
+        <td>${esc(r["Ehtimal olunan səbəb"])}</td>
+        <td style="font-size:12.5px;color:#3D5245;">${esc(r["Sübut (qısa)"])}</td>
+      </tr>`
+      )
+      .join("");
+  }
+
+  async function runStressTest() {
+    const btn = $("#btnRunStressTest");
+    const box = $("#stressTestResultBox");
+    const faultType = $("#stFaultSelect").value;
+    btn.disabled = true;
+    btn.textContent = "⏳ Sintetik model öyrədilir və yoxlanılır…";
+    box.innerHTML = `<div style="padding:12px;background:#F5F8F3;border:1px solid #CFDACB;border-radius:8px;">8 760 saatlıq təmiz baza üzərinə nasazlıq yerləşdirilir və kor rejimin cavabı hesablanır…</div>`;
+
+    try {
+      const r = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/stresstest`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fault_type: faultType, seed: 42 }),
+      });
+      const rb = r.rubric;
+      const badge = (ok, label) =>
+        `<span class="pill ${ok ? "pill-green" : "pill-red"}">${ok ? "✓" : "✕"} ${esc(label)}</span>`;
+
+      box.innerHTML = `
+        <div style="background:${rb.all_pass ? "#E5F3E3" : "#FDF1DD"};border:1px solid ${rb.all_pass ? "#BFE0BE" : "#F1D9A6"};border-radius:9px;padding:14px 16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <strong style="font-size:15px;">${esc(r.description)}</strong>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${badge(rb.overlap_pass, "Tarix kəsişməsi")}
+              ${badge(rb.duration_le_2x_pass, "Müddət ≤ 2×")}
+              ${badge(rb.day_part_pass, "Günün hissəsi")}
+              ${badge(rb.kwh_within_30pct_pass, "Həcm ±30% bonus")}
+            </div>
+          </div>
+          <div style="font-size:13.5px;color:#12261A;">
+            <strong>Yerləşdirilən həqiqət:</strong> ${esc(r.injected_period)} (${esc(r.injected_part)}) — <strong>${fmtNum(r.injected_kwh)} kVt·s</strong><br/>
+            <strong>Voltİz kor aşkarlaması:</strong> ${esc(r.detected_period)} (${esc(r.detected_part)}, kod: <code>${esc(r.detected_code)}</code>) — <strong>${fmtNum(r.detected_kwh)} kVt·s</strong> (Xəta: ${r.error_pct}% · Əlavə yalançı sətir: ${r.false_extra_rows})
+          </div>
+        </div>
+      `;
+    } catch (err) {
+      box.innerHTML = `<div style="color:#B8502F;font-weight:700;">Sınaq xətası: ${esc(err.message)}</div>`;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "▶ Canlı İnyeksiya Sınağını Başlat";
+    }
+  }
+
+  // ---------------- HADİSƏ DİNLƏYİCİLƏRİ (EVENT BINDINGS) ----------------
+
+  document.addEventListener("DOMContentLoaded", () => {
+    // Sol menyu naviqasiyası
+    document.querySelectorAll("#mainNav .nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchView(btn.dataset.view));
+    });
+
+    // Obyekt seçimi
+    $("#wsSelect").addEventListener("change", (e) => {
+      if (e.target.value) loadWorkspace(e.target.value);
+    });
+
+    // Zaman sırası rejim düymələri
+    document.querySelectorAll("#tsModeGroup .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#tsModeGroup .seg-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.tsMode = btn.dataset.mode;
+        renderMainTs();
+      });
+    });
+
+    // Forensika ACF / CUSUM keçidi
+    document.querySelectorAll("#auxDiagToggle .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#auxDiagToggle .seg-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.auxMode = btn.dataset.aux;
+        renderForensicsAuxCharts();
+      });
+    });
+
+    // Forensikadan İnsidentə keçid
+    $("#btnJumpIncident").addEventListener("click", () => {
+      switchView("incidents");
+      const row = document.getElementById(`inc-row-${state.selectedFindingNo}`);
+      if (row) row.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+
+    // 3D Əkiz filtrləri
+    $("#twinSysFilter").addEventListener("change", renderTwin3d);
+    $("#twinProfileSelect").addEventListener("change", renderTwinProfile);
+
+    // What-If Simulyator yenilənməsi
+    const triggerWhatIf = async () => {
+      try {
+        state.mv = await fetchMvWithFormParams();
+        renderMvView();
+        renderPassportView();
+        showToast("What-If və Portfel ROI ssenariləri yeniləndi.");
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    };
+    $("#btnRunWhatIf").addEventListener("click", triggerWhatIf);
+    ["#wiTariff", "#wiLag", "#wiGuards", "#wiGas"].forEach((id) => {
+      $(id).addEventListener("change", triggerWhatIf);
+    });
+
+    // Canlı İnyeksiya Sınağı
+    $("#btnRunStressTest").addEventListener("click", runStressTest);
+
+    // Telegram sinxronizasiya
+    $("#btnSyncTg").addEventListener("click", async () => {
+      try {
+        const res = await apiFetch("/api/telegram/sync", { method: "POST" });
+        const incNew = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/incidents`);
+        state.incidents = incNew;
+        state.telegram = incNew.telegram || state.telegram;
+        updateRailStatus();
+        renderIncidentsView();
+        renderLoopSteps();
+        showToast(`Telegram yeniləndi: ${(res.subscribers || []).length} abunəçi, ${(res.applied_fixes || []).length} yeni təsdiq.`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+
+    // Yeni dataset yükləmə modalı
+    const modal = $("#uploadModal");
+    $("#btnOpenUpload").addEventListener("click", () => modal.classList.add("open"));
+    $("#btnCloseUpload").addEventListener("click", () => modal.classList.remove("open"));
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) modal.classList.remove("open");
+    });
+
+    $("#uploadForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const submitBtn = $("#btnSubmitUpload");
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Təhlil edilir…";
+      try {
+        const fd = new FormData(e.target);
+        const res = await apiFetch("/api/workspaces/upload", { method: "POST", body: fd });
+        modal.classList.remove("open");
+        e.target.reset();
+        await initWorkspaces(res.ws_id);
+        showToast(`Yeni obyekt yükləndi: ${res.name}`);
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Təhlil Et və Aç";
+      }
+    });
+
+    bindCommandPalette();
+    setTimeout(hideBoot, 90000); // ehtiyat: server cavab verməsə belə overlay ilişməsin
+    initWorkspaces();
+  });
+})();

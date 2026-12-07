@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Voltİz Enterprise CLI — Canlı Hakaton Dataset İxracı (<=25 sətir rəsmi Excel + M&V Hesabatı)."""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import sys
+import time
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+
+from voltiz import baseline, exporter, forensics, ingest, mv_esco  # noqa: E402
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Voltİz Enterprise — Analitik CLI Mühərriki")
+    ap.add_argument("dataset", help="Saatlıq sayğac faylı (.xlsx və ya .csv)")
+    ap.add_argument("--equipment", default=None, help="Avadanlıqlar üzrə illik istehlak (.xlsx, istəyə bağlı)")
+    ap.add_argument("--building", default=None, help="Obyektin adı")
+    ap.add_argument("--area", type=float, default=None, help="Sahə (m²)")
+    ap.add_argument("--out", default="exports", help="Çıxış qovluğu")
+    args = ap.parse_args()
+
+    t0 = time.time()
+    bds = ingest.load_building_dataset(args.dataset, equipment_path=args.equipment, building_name=args.building, area_m2=args.area)
+    model = baseline.fit_baseline(bds.df)
+    bundle = forensics.run_forensics(bds, model)
+    mv_data = mv_esco.compute_mv_and_passport(bds, model, bundle)
+
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    off_xlsx = out_dir / "Tapintilar_cedveli.xlsx"
+    off_csv = out_dir / "Tapintilar_cedveli.csv"
+    full_xlsx = out_dir / "VoltIz_Analitik_Hesabat.xlsx"
+
+    off_xlsx.write_bytes(exporter.build_official_hackathon_xlsx(bundle))
+    bundle.official_dataframe().to_csv(off_csv, index=False, encoding="utf-8-sig")
+    full_xlsx.write_bytes(exporter.build_full_enterprise_xlsx(bds, model, bundle, mv_data))
+
+    wh_v = model.validation.get("WH", model.validation["overall"])
+    print("=" * 92)
+    print(f"Voltİz Enterprise — {bds.building_name} ({bds.area_m2:,.0f} m² | {len(bds.df)} saat)")
+    print(f"ASHRAE G14 Baza Model: WH CV(RMSE)={wh_v['cvrmse_pct']:.2f}% | NMBE={wh_v['nmbe_pct']:+.3f}% | R²={model.validation['overall']['r2']:.4f}")
+    print(f"Hökm: {bundle.verdict}")
+    print("-" * 92)
+    for f in bundle.findings:
+        print(f"  #{f.no:02d}  {f.start:%Y-%m-%d} → {f.end:%Y-%m-%d}  [{f.part:13s}]  {f.waste_kwh:8,.0f} kVt·s  {f.code:15s}  {f.cause_text}")
+    print("-" * 92)
+    for sc in mv_data["scenarios"]:
+        print(f"  {sc['key']:12s}: {sc['kwh']:9,.0f} kVt·saat/il  |  {sc['total_azn']:8,.0f} AZN/il  |  {sc['co2_tonnes']:5.1f} t CO₂  |  Geri ödəmə: {sc['payback_months']} ay")
+    print(f"IPMVP Seçim C Aktları: {mv_data['acts_summary']['measurable']} ölçülə bilən aktdan {mv_data['acts_summary']['confirmed']}-i təsdiqləndi.")
+    print(f"BES Enerji Pasportu: Cari sinif [{mv_data['passport']['current_grade']}] ({mv_data['passport']['current_eui']} kVt·s/m²) → Optimallaşmış [{mv_data['passport']['optimized_grade']}] ({mv_data['passport']['optimized_eui']} kVt·s/m²)")
+    print(f"İxrac tamamlandı ({time.time() - t0:.1f} san): {off_xlsx.resolve()}")
+    print("=" * 92)
+
+
+if __name__ == "__main__":
+    main()

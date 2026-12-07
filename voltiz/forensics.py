@@ -1,0 +1,801 @@
+"""6-Detektorlu Anomaliya Forensikası, Meyl/Kəsişmə İzləyicisi, ACF Periodoqram və Mühəndis Yoxlama Siyahıları."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from .baseline import BaselineModel, WORK_HOURS, assign_regime
+from .ingest import BuildingDataset
+
+TARIFF_COMMERCIAL = 0.125
+CO2_KG_PER_KWH = 0.632
+
+FAULT_CATALOG: dict[str, dict[str, Any]] = {
+    "CHILLER_DEGRADE": {
+        "title": "Çiller/VRF soyutma səmərəliliyi tədricən pisləşir (freon sızması / kondensator çirklənməsi)",
+        "owner": "Soyutma sistemi servis podratçısı",
+        "lag_days": 4,
+        "system": "chiller_vrf",
+        "guardrail": "Çiller sağlamlıq indeksi: kVt/°C meyli (b) +10% artdıqda avtomatik servis iş sifarişi açılır.",
+        "checklist": [
+            "Xarici kondensator batareyalarının toz/çirk tutulmasını yoxlayın və yuyun",
+            "Soyuducu konturda freon təzyiqini və superheat/subcooling dəyərlərini ölçün",
+            "Kompressor fazaları üzrə cərəyan balansını kleşşi-ampermetrlə yoxlayın",
+            "Çiller çıxış/giriş su temperatur fərqini (ΔT) yoxlayın",
+        ],
+    },
+    "COOL_SETPOINT": {
+        "title": "Soyutma setpointi aşağı salınıb və ya VRF pultları əl ilə ötürülüb (override)",
+        "owner": "BMS operatoru",
+        "lag_days": 1,
+        "system": "chiller_vrf",
+        "guardrail": "Setpoint kilidi: soyutma mövsümündə mərkəzi icazə həddi ≥24 °C, əl ilə dəyişiklik jurnala düşür.",
+        "checklist": [
+            "BMS-də mərkəzi soyutma setpointini 24 °C standartına qaytarın",
+            "Mərtəbə VRF divar pultlarında yerli 18–20 °C override rejimlərini sıfırlayın",
+            "Soyutma mövsümünün sonu (payız keçidi) üçün xarici temperatur blokunu aktivləşdirin",
+        ],
+    },
+    "SIMUL_HC": {
+        "title": "Keçid mövsümündə eyni vaxtda isitmə və soyutma (sistemlərin toqquşması)",
+        "owner": "Baş energetik / BMS operatoru",
+        "lag_days": 1,
+        "system": "ahu_vav",
+        "guardrail": "Mövsüm keçid interloku: 3 günlük hava proqnozuna görə isitmə və soyutma eyni anda icazə almır.",
+        "checklist": [
+            "AHU qurğularında qızdırıcı və soyuducu su klapanlarının eyni anda açıq (sızma) olmadığını yoxlayın",
+            "Xarici temperatur 12–22 °C ölü zonasında qazanxana dövrəsini və ya çilleri dayandırın",
+            "Günəş düşən və kölgə fasad zonalarında VRF rejim toqquşmasını yoxlayın",
+        ],
+    },
+    "HEATER": {
+        "title": "Soyuq havada fərdi elektrik qızdırıcılarının kütləvi qoşulması (mərkəzi isitmə çatışmır)",
+        "owner": "Qazanxana operatoru + mərtəbə məsulları",
+        "lag_days": 2,
+        "system": "heaters_plugs",
+        "guardrail": "«Üşüyürəm» rəqəmsal siqnalı + ağıllı rozetka: işçi qızdırıcı qoşmaq əvəzinə soyuq zonanı bildirir.",
+        "checklist": [
+            "Qazanxananın çıxış su temperaturunu və dövriyyə nasoslarının təzyiqini yoxlayın",
+            "Şimal fasad və yuxarı mərtəbə radiatorlarında hava tıxacını (purging) təmizləyin",
+            "Mərtəbə paylayıcı şitlərdə rozetka xətlərinin səhər 08:00–10:00 cərəyan pikini ölçün",
+        ],
+    },
+    "OVERHEAT": {
+        "title": "Həddən artıq və ya vaxtından əvvəl mərkəzi isitmə (yüksək setpoint)",
+        "owner": "Qazanxana operatoru",
+        "lag_days": 1,
+        "system": "boiler_pumps",
+        "guardrail": "Xarici temperatura bağlı avtomatik isitmə əyrisi + otaq setpoint limiti ≤21 °C.",
+        "checklist": [
+            "Qazanxana hava kompensasiya əyrisini (outdoor reset curve) yoxlayın",
+            "Otaq/zona termostatlarının ≤21 °C həddində olduğunu təsdiqləyin",
+            "Mülayim günlərdə (>11 °C) gündüz isitmə kəsimini aktivləşdirin",
+        ],
+    },
+    "WEEKEND": {
+        "title": "Qeyri-iş günlərində HVAC və işıqlandırma gecə (setback) rejiminə keçmir",
+        "owner": "BMS operatoru",
+        "lag_days": 1,
+        "system": "ahu_vav",
+        "guardrail": "Rəsmi bayram/həftəsonu təqvimi və turniket sayğacı ilə BMS gecə rejiminin avto-sinxronizasiyası.",
+        "checklist": [
+            "BMS illik təqvimində şənbə-bazar və rəsmi bayram günlərini yoxlayın",
+            "Qeyri-iş günlərində AHU ventilyatorlarının, dəhliz işıqlarının və dövriyyə nasoslarının statusunu yoxlayın",
+            "Mühafizə postundan kənar mərtəbələrdə boş-bina rejimini aktivləşdirin",
+        ],
+    },
+    "NIGHT_AC": {
+        "title": "Gecə saatlarında soyutma / kondisioner avadanlığı söndürülmür",
+        "owner": "BMS operatoru / növbətçi mühəndis",
+        "lag_days": 1,
+        "system": "chiller_vrf",
+        "guardrail": "Saat 19:00-dan sonra server otağı xaric bütün VRF/split xətlərinin avtomatik gecə kilidi.",
+        "checklist": [
+            "İş saatından sonra açıq qalan VRF/split kondisioner zonalarını mərtəbə üzrə yoxlayın",
+            "BMS gecə söndürmə taymerinin (after-hours sweep) aktiv olduğunu təsdiqləyin",
+            "Server otağı dəqiq kondisionerləri xaricindəki soyutma xətlərini ayırın",
+        ],
+    },
+    "NIGHT_SCHED": {
+        "title": "İş vaxtından kənar (gecə/həftəsonu) nasos, AHU və ya işıqlandırma sönmür",
+        "owner": "BMS operatoru",
+        "lag_days": 1,
+        "system": "boiler_pumps",
+        "guardrail": "Turniket çıxış siqnalı (<15 nəfər) ilə gecə setback rejiminin məcburi işə düşməsi.",
+        "checklist": [
+            "Qazanxana dövriyyə nasoslarının və AHU-ların gecə cədvəlini yoxlayın",
+            "Gecə növbətçi gəzintisində yanılı qalan işıq və avadanlıq xətlərini qeyd edin",
+        ],
+    },
+    "CYCLING": {
+        "title": "Periodik özü qoşulan avadanlıq (boyler, su qızdırıcısı və ya təzyiq itirən kompressor)",
+        "owner": "Elektrik-mexanik mühəndisi",
+        "lag_days": 2,
+        "system": "heaters_plugs",
+        "guardrail": "Ağıllı rozetka / kontaktor taymeri ilə qeyri-iş saatlarında boyler və su dispenserlərinin kəsilməsi.",
+        "checklist": [
+            "Mətbəx boylerləri, su qızdırıcıları və isti su dispenserlərinin gecə termostat dövriyyəsini yoxlayın",
+            "Hava/su təzyiq kompressorunda sızma səbəbindən periodik işə düşməni yoxlayın",
+            "İş vaxtından kənar avtomatik söndürmə taymeri quraşdırın",
+        ],
+    },
+    "CONSTANT": {
+        "title": "Sutka boyu (24/7) izahsız sabit əlavə yük — elektrik sızması və ya daimi qoşulu qurğu",
+        "owner": "Baş elektrik mühəndisi",
+        "lag_days": 2,
+        "system": "lighting_it",
+        "guardrail": "Paylayıcı şitlərdə diferensial sızma cərəyanı (RCD/УЗО) monitorinqi və faza balansı auditi.",
+        "checklist": [
+            "Baş və mərtəbə elektrik panellərində yerə sızma cərəyanını, УЗО/RCD-ni və torpaqlanmanı yoxlayın",
+            "İşləməyən, lakin şəbəkədə boşda qoşulu qalan nasos/kompressor/qızdırıcı xətlərini kleşşi-ampermetrlə ölçün",
+            "Son günlərdə icazəsiz qoşulmuş 24/7 yükü (server, qızdırıcı, boyler) müəyyən edin",
+        ],
+    },
+    "EARLY_START": {
+        "title": "HVAC sisteminin səhər tezdən həddindən artıq erkən işə salınması (05:00–07:59)",
+        "owner": "BMS operatoru",
+        "lag_days": 1,
+        "system": "ahu_vav",
+        "guardrail": "Optimal start alqoritmi: sabit 05:00 əvəzinə xarici temperatura görə 30–75 dəq əvvəl işə düşmə.",
+        "checklist": [
+            "BMS-də AHU, çiller və qazanxananın səhər start saatını 05:00-dan optimal start rejiminə keçirin",
+            "Qeyri-iş günlərində səhər pre-conditioning rejimini bloklayın",
+        ],
+    },
+}
+
+
+@dataclass
+class FindingRecord:
+    no: int
+    code: str
+    start: pd.Timestamp
+    end: pd.Timestamp
+    alarm_day: pd.Timestamp
+    part: str  # gecə / səhər tezdən / iş saatları / axşam / bütün gün / qeyri-iş günü
+    hours_list: list[int]
+    wd_in: bool
+    nw_in: bool
+    waste_kwh: float
+    waste_azn: float
+    mean_excess_kw: float
+    w_per_m2: float
+    w_per_room: float
+    confidence: str
+    severity: str
+    cause_text: str
+    evidence_text: str
+    physical_equiv: str
+    owner: str
+    guardrail: str
+    lag_days: int
+    system: str
+    checklist: list[str]
+    hourly_profile: dict[str, Any] = field(default_factory=dict)
+    temp_scatter: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ForensicsBundle:
+    verdict: str
+    has_anomalies: bool
+    findings: list[FindingRecord]
+    hourly: pd.DataFrame
+    cooling_drift: list[dict[str, Any]]
+    offhour_acf: list[dict[str, Any]]
+    night_cusum: list[dict[str, Any]]
+    weekend_stats: dict[str, Any]
+
+    def official_dataframe(self) -> pd.DataFrame:
+        rows = []
+        for f in self.findings:
+            rows.append({
+                "№": f.no,
+                "Başlanğıc tarixi": f.start.strftime("%Y-%m-%d"),
+                "Son tarix": f.end.strftime("%Y-%m-%d"),
+                "Günün hissəsi": f.part,
+                "Artıq istehlak, kVt·saat": int(round(f.waste_kwh, -1)) if f.waste_kwh >= 200 else int(round(f.waste_kwh)),
+                "Ehtimal olunan səbəb": f.cause_text,
+                "Sübut (qısa)": f.evidence_text,
+            })
+        return pd.DataFrame(rows, columns=[
+            "№", "Başlanğıc tarixi", "Son tarix", "Günün hissəsi",
+            "Artıq istehlak, kVt·saat", "Ehtimal olunan səbəb", "Sübut (qısa)",
+        ])
+
+
+def _fmt_az(x: float) -> str:
+    return f"{x:,.0f}".replace(",", " ")
+
+
+def _compute_cooling_slope_intercept(hourly: pd.DataFrame, model: BaselineModel) -> list[dict[str, Any]]:
+    """Soyutma mövsümündə həftəlik kWh_cool = a + b*(T - Tc) sürüşməsini hesablayır."""
+    if "WH" not in model.regimes:
+        return []
+    wh_fit = model.regimes["WH"]
+    tc = wh_fit.tc
+    sub = hourly[(hourly["work"]) & (hourly["h"].isin(WORK_HOURS)) & (hourly["temp"] > tc - 1.5)].copy()
+    if len(sub) < 40:
+        return []
+    # Saat sabiti + insan yükünü çıxıb xalis soyutma+artıq yükü tapırıq
+    h_map = {hr: float(wh_fit.beta[i]) for i, hr in enumerate(wh_fit.hours)}
+    occ_b = float(wh_fit.beta[len(wh_fit.hours)])
+    sub["cool_load"] = sub["kwh"] - sub["h"].map(h_map).fillna(0.0) - occ_b * sub["occ"]
+    sub["cdh"] = np.maximum(0.0, sub["temp"] - tc)
+    sub["week"] = sub["date"].dt.to_period("W").apply(lambda p: p.start_time)
+
+    out = []
+    b_clean = float(wh_fit.beta[len(wh_fit.hours) + 2])
+    for wk, grp in sub.groupby("week"):
+        if len(grp) < 18 or float(grp["cdh"].std()) < 0.6:
+            continue
+        X = np.column_stack([np.ones(len(grp)), grp["cdh"].to_numpy(float)])
+        y = grp["cool_load"].to_numpy(float)
+        beta, *_ = np.linalg.lstsq(X, y, rcond=None)
+        a_val, b_val = float(beta[0]), float(beta[1])
+        mean_res = float((grp["kwh"] - grp["base"]).mean())
+        out.append({
+            "week": pd.Timestamp(wk).strftime("%Y-%m-%d"),
+            "intercept_kw": round(a_val, 2),
+            "slope_kw_per_c": round(b_val, 2),
+            "baseline_slope_kw_per_c": round(b_clean, 2),
+            "mean_excess_kw": round(mean_res, 2),
+            "mean_temp_c": round(float(grp["temp"].mean()), 1),
+        })
+    return out
+
+
+def _compute_offhour_acf(hourly: pd.DataFrame) -> list[dict[str, Any]]:
+    """İş saatı xaricindəki qalıqların dəqiq saat fərqi üzrə 1..12s avtokorrelyasiyasını (illik və 14-günlük pik) hesablayır."""
+    is_off = (~hourly["work"] | ~hourly["h"].isin(WORK_HOURS)).to_numpy(bool)
+    if int(is_off.sum()) < 72:
+        return []
+    res_all = (hourly["kwh"] - hourly["base"]).to_numpy(float)
+    r_off = np.where(is_off, res_all, np.nan)
+    med24 = pd.Series(r_off).rolling(24, center=True, min_periods=4).median().to_numpy()
+    d_off = r_off - med24
+    valid_vals = d_off[~np.isnan(d_off)]
+    if len(valid_vals) < 72:
+        return []
+    mean_v = float(np.mean(valid_vals))
+    d_centered = d_off - mean_v
+    n_valid = len(valid_vals)
+    conf_95 = round(1.96 / np.sqrt(max(n_valid, 1)), 4)
+
+    n_tot = len(hourly)
+    win_h = 14 * 24
+    step_h = 48
+
+    out = []
+    for lag in range(1, 13):
+        a = d_centered[:-lag]
+        b = d_centered[lag:]
+        m = (~np.isnan(a)) & (~np.isnan(b))
+        if int(m.sum()) < 30:
+            c_full = 0.0
+        else:
+            av, bv = a[m], b[m]
+            denom = float(np.sqrt(np.sum(av ** 2) * np.sum(bv ** 2))) + 1e-9
+            c_full = float(np.sum(av * bv) / denom)
+
+        peak_w = c_full
+        for s in range(0, max(1, n_tot - win_h + 1), step_h):
+            e = min(n_tot, s + win_h)
+            w_res = r_off[s:e]
+            w_valid_r = w_res[~np.isnan(w_res)]
+            if len(w_valid_r) < 96 or float(np.mean(np.maximum(0.0, w_valid_r))) < 2.2:
+                continue
+            wa = d_off[s : e - lag]
+            wb = d_off[s + lag : e]
+            wm = (~np.isnan(wa)) & (~np.isnan(wb))
+            if int(wm.sum()) < 60:
+                continue
+            wav = wa[wm] - float(np.mean(wa[wm]))
+            wbv = wb[wm] - float(np.mean(wb[wm]))
+            w_den = float(np.sqrt(np.sum(wav ** 2) * np.sum(wbv ** 2))) + 1e-9
+            cw = float(np.sum(wav * wbv) / w_den)
+            if cw > peak_w:
+                peak_w = cw
+
+        out.append({
+            "lag_h": lag,
+            "acf": round(c_full, 4),
+            "peak_window_acf": round(peak_w, 4),
+            "threshold_95": conf_95,
+        })
+    return out
+
+
+def _compute_night_cusum(hourly: pd.DataFrame, model: BaselineModel) -> list[dict[str, Any]]:
+    """Gecə (00:00–05:59) qalıqları üzrə birtərəfli CUSUM seriyasını qaytarır."""
+    night = hourly[hourly["h"].between(0, 5)].copy()
+    if night.empty:
+        return []
+    sig = model.regimes.get("WO", next(iter(model.regimes.values()))).sigma_kwh
+    daily_n = night.groupby("date").agg(res_kw=("res", "mean"), temp=("temp", "mean")).reset_index()
+    k_allow = 0.5 * sig / np.sqrt(6.0)
+    s_pos = 0.0
+    out = []
+    for row in daily_n.itertuples():
+        s_pos = max(0.0, s_pos + float(row.res_kw) - k_allow)
+        out.append({
+            "date": pd.Timestamp(row.date).strftime("%Y-%m-%d"),
+            "night_excess_kw": round(float(row.res_kw), 2),
+            "cusum_kw": round(s_pos, 2),
+            "alarm_limit_kw": round(4.5 * sig / np.sqrt(6.0), 2),
+        })
+    return out
+
+
+def _weekend_setback_analysis(hourly: pd.DataFrame, model: BaselineModel) -> dict[str, Any]:
+    night_hrs = [0, 1, 2, 3, 4, 5, 6, 7, 20, 21, 22, 23]
+    nwn = hourly[(~hourly["work"]) & (hourly["h"].isin(night_hrs))].copy()
+    wdn = hourly[(hourly["work"]) & (hourly["h"].isin(night_hrs))].copy()
+    if nwn.empty or wdn.empty or "NW" not in model.regimes or "WO" not in model.regimes:
+        return {"significant": False, "gap_kw": 0.0, "excess_kwh_year": 0.0, "days": 0, "months_pos": 0, "months_total": 0}
+
+    wo_like = nwn.copy()
+    wo_like["work"] = True
+    gap_hourly = model.regimes["NW"].predict(nwn) - model.regimes["WO"].predict(wo_like)
+    per_day = pd.Series(gap_hourly, index=nwn["date"].values).groupby(level=0).mean() * 24.0
+    raw_nw_m = nwn[nwn["h"] <= 4].groupby(nwn["date"].dt.month)["kwh"].mean()
+    raw_wd_m = wdn[wdn["h"] <= 4].groupby(wdn["date"].dt.month)["kwh"].mean()
+    m_diff = (raw_nw_m - raw_wd_m).dropna()
+    m_pos = int((m_diff > 0.5).sum())
+    m_tot = int(len(m_diff))
+    gap_kw = float(np.mean(gap_hourly))
+    total_kwh = float(per_day.clip(lower=0.0).sum())
+    nw_04 = float(nwn[nwn["h"] <= 4]["kwh"].mean())
+    wd_04 = float(wdn[wdn["h"] <= 4]["kwh"].mean())
+    sig = bool(gap_kw >= 2.2 and total_kwh >= 3500.0 and m_tot >= 3 and (m_pos / max(m_tot, 1)) >= 0.75)
+    return {
+        "significant": sig,
+        "gap_kw": round(gap_kw, 2),
+        "excess_kwh_year": round(total_kwh, 1),
+        "days": int(len(per_day)),
+        "months_pos": m_pos,
+        "months_total": m_tot,
+        "nw_night_kw": round(nw_04, 2),
+        "wd_night_kw": round(wd_04, 2),
+    }
+
+
+def _build_forensic_charts(hourly: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp, wd_in: bool, nw_in: bool) -> tuple[dict[str, Any], dict[str, Any]]:
+    mask_type = (hourly["work"] & wd_in) | ((~hourly["work"]) & nw_in)
+    ep = hourly[mask_type & hourly["date"].between(start, end)]
+    clean = hourly[mask_type & hourly["is_clean"]]
+    if clean.empty:
+        clean = hourly[mask_type]
+
+    prof_ep = ep.groupby("h").agg(actual=("kwh", "mean"), base=("base", "mean")).reindex(range(24)).fillna(0.0)
+    prof_std = clean.groupby("h")["res"].std().reindex(range(24)).fillna(5.0)
+    hourly_profile = {
+        "hours": list(range(24)),
+        "actual_kw": [round(float(x), 2) for x in prof_ep["actual"]],
+        "baseline_kw": [round(float(x), 2) for x in prof_ep["base"]],
+        "upper_2sigma_kw": [round(float(b + 2.0 * s), 2) for b, s in zip(prof_ep["base"], prof_std)],
+    }
+
+    ep_sample = ep[ep["h"].isin(WORK_HOURS if wd_in and not nw_in else range(24))]
+    cl_sample = clean[clean["h"].isin(WORK_HOURS if wd_in and not nw_in else range(24))]
+    if len(cl_sample) > 350:
+        cl_sample = cl_sample.iloc[:: max(1, len(cl_sample) // 350)]
+    if len(ep_sample) > 250:
+        ep_sample = ep_sample.iloc[:: max(1, len(ep_sample) // 250)]
+
+    temp_scatter = {
+        "clean_temp": [round(float(x), 2) for x in cl_sample["temp"]],
+        "clean_kwh": [round(float(x), 2) for x in cl_sample["kwh"]],
+        "episode_temp": [round(float(x), 2) for x in ep_sample["temp"]],
+        "episode_kwh": [round(float(x), 2) for x in ep_sample["kwh"]],
+    }
+    return hourly_profile, temp_scatter
+
+
+def _physical_equivalent_text(code: str, mean_kw: float, bds: BuildingDataset) -> str:
+    rooms = max(bds.floors * bds.rooms_per_floor, 1)
+    w_m2 = mean_kw * 1000.0 / max(bds.area_m2, 1.0)
+    w_room = mean_kw * 1000.0 / rooms
+    per_floor = mean_kw / max(bds.floors, 1)
+    extra = ""
+    if code in ("HEATER", "NIGHT_HEAT"):
+        units = max(1, int(round(mean_kw / 1.8)))
+        extra = f"; fiziki ekvivalent ≈{units} ədəd 1.8 kVt fərdi qızdırıcı"
+    elif code in ("COOL_SETPOINT", "NIGHT_AC"):
+        units = max(1, int(round(mean_kw / 1.5)))
+        extra = f"; fiziki ekvivalent ≈{units} ədəd 1.5 kVt kondisioner xətti"
+    return f"Orta artıq +{mean_kw:.1f} kVt (mərtəbəyə {per_floor:.1f} kVt, {w_m2:.1f} Vt/m², otağa {w_room:.0f} Vt){extra}"
+
+
+def run_forensics(bds: BuildingDataset, model: BaselineModel) -> ForensicsBundle:
+    hourly = bds.df.copy()
+    hourly["reg"] = assign_regime(hourly)
+    hourly["base"] = model.predict(hourly)
+    hourly["res"] = hourly["kwh"] - hourly["base"]
+    sig_map = {k: v.sigma_kwh for k, v in model.regimes.items()}
+    hourly["sigma"] = hourly["reg"].map(sig_map).fillna(float(hourly["res"].std() or 5.0))
+    clean_mask = np.zeros(len(hourly), dtype=bool)
+    for rk, ex in model.excluded_days.items():
+        clean_mask |= (hourly["reg"].values == rk) & (~hourly["date"].isin(ex).values)
+    hourly["is_clean"] = clean_mask
+
+    cooling_drift = _compute_cooling_slope_intercept(hourly, model)
+    offhour_acf = _compute_offhour_acf(hourly)
+    night_cusum = _compute_night_cusum(hourly, model)
+    wk_stats = _weekend_setback_analysis(hourly, model)
+
+    candidates: list[dict[str, Any]] = []
+    wh_fit = model.regimes.get("WH")
+    th_wh = wh_fit.th if wh_fit else 9.0
+    tc_wh = wh_fit.tc if wh_fit else 22.5
+
+    # 1. İş saatları (WH) epizod blokları — arada >=2 normal iş günü olduqda avtomatik bölünür
+    wh = hourly[hourly["reg"] == "WH"]
+    if not wh.empty:
+        wh_d = wh.groupby("date").agg(
+            actual=("kwh", "sum"),
+            base=("base", "sum"),
+            excess=("res", "sum"),
+            temp=("temp", "mean"),
+            occ=("occ", "mean"),
+            hrs=("h", "size"),
+            sigma=("sigma", "first"),
+        ).reset_index().sort_values("date").reset_index(drop=True)
+        wh_d["z"] = wh_d["excess"] / (wh_d["sigma"] * np.sqrt(wh_d["hrs"]))
+
+        blocks: list[tuple[int, int, int]] = []
+        cur_start: int | None = None
+        alarm_i: int = 0
+        last_good: int = 0
+        quiet = 0
+        for i, row in wh_d.iterrows():
+            z = float(row.z)
+            prev_z = float(wh_d["z"].iloc[i - 1]) if i > 0 else 0.0
+            if cur_start is None:
+                if z >= 3.8 or (z >= 2.45 and prev_z >= 2.45):
+                    cur_start = (i - 1) if (z < 3.8 and prev_z >= 2.45 and i > 0) else i
+                    alarm_i = i
+                    last_good = i
+                    quiet = 0
+            else:
+                if z >= 1.45:
+                    last_good = i
+                    quiet = 0
+                else:
+                    quiet += 1
+                    if quiet >= 2:
+                        blocks.append((cur_start, last_good, alarm_i))
+                        cur_start = None
+        if cur_start is not None:
+            blocks.append((cur_start, last_good, alarm_i))
+
+        for i0, i1, ia in blocks:
+            seg_days = wh_d.iloc[i0: i1 + 1]
+            pos_kwh = float(seg_days["excess"].clip(lower=0.0).sum())
+            n_days = len(seg_days)
+            if pos_kwh < 1200.0 or (n_days == 1 and float(seg_days["z"].max()) < 5.2):
+                continue
+            d_start = pd.Timestamp(seg_days["date"].iloc[0])
+            d_end = pd.Timestamp(seg_days["date"].iloc[-1])
+            d_alarm = pd.Timestamp(wh_d["date"].iloc[ia])
+            mean_t = float(seg_days["temp"].mean())
+            total_hrs = int(seg_days["hrs"].sum())
+            mean_kw = pos_kwh / max(total_hrs, 1)
+            pct_over = pos_kwh / max(float(seg_days["base"].sum()), 1.0) * 100.0
+
+            y_seq = seg_days["excess"].to_numpy(float)
+            trend = float(np.polyfit(np.arange(len(y_seq)), y_seq, 1)[0] * len(y_seq) / max(np.mean(y_seq), 1.0)) if len(y_seq) >= 5 else 0.0
+
+            if mean_t > tc_wh - 1.0:
+                code = "CHILLER_DEGRADE" if (n_days >= 10 and trend > 0.30) else "COOL_SETPOINT"
+            elif mean_t < th_wh + 2.0:
+                code = "HEATER" if mean_t < 7.2 else "OVERHEAT"
+            else:
+                code = "SIMUL_HC"
+
+            ev = (
+                f"{n_days} iş günü ({mean_t:.1f} °C orta temp.): baza {_fmt_az(seg_days['base'].sum())} → "
+                f"faktiki {_fmt_az(seg_days['actual'].sum())} kVt·saat (+{pct_over:.0f}%, orta +{mean_kw:.1f} kVt, "
+                f"z_max={seg_days['z'].max():.1f})"
+            )
+            if code == "CHILLER_DEGRADE":
+                k_edge = max(2, len(y_seq) // 3)
+                e_start = float(np.mean(y_seq[:k_edge]))
+                e_end = float(np.mean(y_seq[-k_edge:]))
+                ev += f"; orta gündəlik artıq {_fmt_az(e_start)} → {_fmt_az(e_end)} kVt·saat artan meyl"
+            candidates.append({
+                "code": code,
+                "start": d_start,
+                "end": d_end,
+                "alarm": d_alarm,
+                "part": "iş saatları",
+                "hours": list(WORK_HOURS),
+                "wd_in": True,
+                "nw_in": False,
+                "kwh": pos_kwh,
+                "mean_kw": mean_kw,
+                "evidence": ev,
+                "confidence": "yüksək" if float(seg_days["z"].max()) >= 6.0 else "orta",
+            })
+
+    # 2. Gecə / Səhər tezdən / Sutka boyu (24/7) davamlı iş-xarici bloklar (CUSUM + günlük ardıcıllıq)
+    wo = hourly[hourly["reg"] != "WH"]
+    if not wo.empty:
+        # Gecə saatları (23, 0..4) və səhər erkən start (5..7)
+        for sub_name, sub_hrs, min_kwh, z_thr in [
+            ("gecə", [23, 0, 1, 2, 3, 4], 900.0, 2.8),
+            ("səhər tezdən", [5, 6, 7], 850.0, 3.2),
+        ]:
+            part_df = hourly[hourly["h"].isin(sub_hrs) & (hourly["work"] if sub_name == "səhər tezdən" else True)]
+            if part_df.empty:
+                continue
+            gd = part_df.groupby("date").agg(
+                actual=("kwh", "sum"), base=("base", "sum"), excess=("res", "sum"),
+                temp=("temp", "mean"), hrs=("h", "size"), sigma=("sigma", "mean"),
+            ).reset_index().sort_values("date").reset_index(drop=True)
+            gd["z"] = gd["excess"] / (gd["sigma"] * np.sqrt(gd["hrs"]))
+
+            c0 = None
+            lg = 0
+            q = 0
+            for idx, r in gd.iterrows():
+                if c0 is None:
+                    if float(r.z) >= z_thr and idx + 1 < len(gd) and float(gd["z"].iloc[idx + 1]) >= z_thr * 0.8:
+                        c0 = idx
+                        lg = idx
+                        q = 0
+                else:
+                    if float(r.z) >= 1.5:
+                        lg = idx
+                        q = 0
+                    else:
+                        q += 1
+                        if q >= 2:
+                            seg = gd.iloc[c0: lg + 1]
+                            pk = float(seg["excess"].clip(lower=0.0).sum())
+                            if len(seg) >= 4 and pk >= min_kwh:
+                                mt = float(seg["temp"].mean())
+                                mk = pk / max(int(seg["hrs"].sum()), 1)
+                                cd = "EARLY_START" if sub_name == "səhər tezdən" else ("NIGHT_AC" if mt > 21.0 else "NIGHT_SCHED")
+                                # Əgər eyni tarixdə həm gündüz, həm gecə oxşar sabit yük varsa -> CONSTANT (bütün gün)
+                                d0_s, d1_s = pd.Timestamp(seg["date"].iloc[0]), pd.Timestamp(seg["date"].iloc[-1])
+                                wh_overlap = hourly[(hourly["reg"] == "WH") & hourly["date"].between(d0_s, d1_s)]
+                                wh_kw = float(wh_overlap["res"].mean()) if len(wh_overlap) else 0.0
+                                if sub_name == "gecə" and 0.55 <= (wh_kw / max(mk, 0.1)) <= 1.65 and mk >= 2.2:
+                                    all_sub = hourly[hourly["date"].between(d0_s, d1_s)]
+                                    pk_all = float(all_sub["res"].clip(lower=0.0).sum())
+                                    mk_all = pk_all / max(len(all_sub), 1)
+                                    candidates.append({
+                                        "code": "CONSTANT",
+                                        "start": d0_s,
+                                        "end": d1_s,
+                                        "alarm": d0_s + pd.Timedelta(days=1),
+                                        "part": "bütün gün",
+                                        "hours": list(range(24)),
+                                        "wd_in": True,
+                                        "nw_in": True,
+                                        "kwh": pk_all,
+                                        "mean_kw": mk_all,
+                                        "evidence": f"{len(seg)} gün sutka boyu (24/7) sabit +{mk_all:.1f} kVt yük (havadan və insan sayından asılı deyil)",
+                                        "confidence": "yüksək",
+                                    })
+                                else:
+                                    candidates.append({
+                                        "code": cd,
+                                        "start": d0_s,
+                                        "end": d1_s,
+                                        "alarm": d0_s + pd.Timedelta(days=1),
+                                        "part": sub_name,
+                                        "hours": sub_hrs,
+                                        "wd_in": True,
+                                        "nw_in": sub_name != "səhər tezdən",
+                                        "kwh": pk,
+                                        "mean_kw": mk,
+                                        "evidence": f"{len(seg)} gün ({sub_name}) orta +{mk:.1f} kVt normadan artıq sərfiyyat ({mt:.1f} °C)",
+                                        "confidence": "yüksək" if pk >= 1500 else "orta",
+                                    })
+                            c0 = None
+            if c0 is not None:
+                seg = gd.iloc[c0: lg + 1]
+                pk = float(seg["excess"].clip(lower=0.0).sum())
+                if len(seg) >= 4 and pk >= min_kwh:
+                    d0_s, d1_s = pd.Timestamp(seg["date"].iloc[0]), pd.Timestamp(seg["date"].iloc[-1])
+                    mt = float(seg["temp"].mean())
+                    mk = pk / max(int(seg["hrs"].sum()), 1)
+                    cd = "EARLY_START" if sub_name == "səhər tezdən" else ("NIGHT_AC" if mt > 21.0 else "NIGHT_SCHED")
+                    candidates.append({
+                        "code": cd,
+                        "start": d0_s,
+                        "end": d1_s,
+                        "alarm": d0_s + pd.Timedelta(days=1),
+                        "part": sub_name,
+                        "hours": sub_hrs,
+                        "wd_in": True,
+                        "nw_in": sub_name != "səhər tezdən",
+                        "kwh": pk,
+                        "mean_kw": mk,
+                        "evidence": f"{len(seg)} gün ({sub_name}) orta +{mk:.1f} kVt normadan artıq sərfiyyat ({mt:.1f} °C)",
+                        "confidence": "orta",
+                    })
+
+    # 3. Periodik dövriyyə detektoru (ACF lag 2..8h — boyler / çaydan / kompressor)
+    if offhour_acf:
+        lag1_peak = next((x["peak_window_acf"] for x in offhour_acf if x["lag_h"] == 1), 0.0)
+        lags_2_8 = [x for x in offhour_acf if 2 <= x["lag_h"] <= 8]
+        best_lag = max(lags_2_8, key=lambda x: x["peak_window_acf"]) if lags_2_8 else None
+        if (
+            best_lag
+            and best_lag["peak_window_acf"] >= 0.42
+            and best_lag["peak_window_acf"] >= lag1_peak + 0.18
+        ):
+            L = int(best_lag["lag_h"])
+            off_sub = hourly[~hourly["h"].isin(WORK_HOURS)].copy()
+            off_sub["pos_res"] = off_sub["res"].clip(lower=0.0)
+            by_d = off_sub.groupby("date").agg(
+                osc=("res", "std"),
+                ex=("pos_res", "sum"),
+                hrs=("h", "size"),
+            ).reset_index().sort_values("date").reset_index(drop=True)
+            by_d["osc"] = by_d["osc"].fillna(0.0)
+            med_osc = max(float(by_d["osc"].median()), 2.0)
+            flag_cyc = (by_d["osc"] > med_osc * 1.45) & (by_d["ex"] > 35.0)
+
+            # Ən güclü ardıcıl dövri blok tapılır (1 sakit gün boşluğuna icazə ilə)
+            c0 = None
+            lg = 0
+            q = 0
+            cyc_blocks: list[tuple[int, int]] = []
+            for idx_d, is_f in enumerate(flag_cyc.tolist()):
+                if c0 is None:
+                    if is_f:
+                        c0 = idx_d
+                        lg = idx_d
+                        q = 0
+                else:
+                    if is_f:
+                        lg = idx_d
+                        q = 0
+                    else:
+                        q += 1
+                        if q >= 2:
+                            cyc_blocks.append((c0, lg))
+                            c0 = None
+            if c0 is not None:
+                cyc_blocks.append((c0, lg))
+
+            for b0, b1 in cyc_blocks:
+                seg_c = by_d.iloc[b0 : b1 + 1]
+                if len(seg_c) < 4:
+                    continue
+                d0_c, d1_c = pd.Timestamp(seg_c["date"].iloc[0]), pd.Timestamp(seg_c["date"].iloc[-1])
+                span_df = off_sub[off_sub["date"].between(d0_c, d1_c)]
+                cyc_kwh = float(span_df.groupby("date")["res"].sum().clip(lower=0.0).sum())
+                if cyc_kwh >= 500.0:
+                    mk_c = cyc_kwh / max(len(span_df), 1)
+                    candidates.append({
+                        "code": "CYCLING",
+                        "start": d0_c,
+                        "end": d1_c,
+                        "alarm": d0_c + pd.Timedelta(days=2),
+                        "part": "gecə",
+                        "hours": [0, 1, 2, 3, 4, 5, 6, 7, 18, 19, 20, 21, 22, 23],
+                        "wd_in": True,
+                        "nw_in": True,
+                        "kwh": cyc_kwh,
+                        "mean_kw": mk_c,
+                        "evidence": (
+                            f"ACF periodoqramında hər {L} saatdan bir təkrarlanan pik "
+                            f"(pik ACF={best_lag['peak_window_acf']:.2f}); cəmi +{_fmt_az(cyc_kwh)} kVt·saat"
+                        ),
+                        "confidence": "yüksək",
+                    })
+
+    # 4. Xroniki Qeyri-iş günü (həftə sonu / bayram) baza yükü fərqi
+    if wk_stats["significant"]:
+        d_min = pd.Timestamp(hourly["date"].min())
+        d_max = pd.Timestamp(hourly["date"].max())
+        candidates.append({
+            "code": "WEEKEND",
+            "start": d_min,
+            "end": d_max,
+            "alarm": d_min + pd.Timedelta(days=21),
+            "part": "qeyri-iş günü",
+            "hours": list(range(24)),
+            "wd_in": False,
+            "nw_in": True,
+            "kwh": float(wk_stats["excess_kwh_year"]),
+            "mean_kw": float(wk_stats["gap_kw"]),
+            "evidence": (
+                f"Eyni 2–6 nəfər və temperaturda qeyri-iş gecəsi {wk_stats['nw_night_kw']:.1f} kVt vs iş günü gecəsi "
+                f"{wk_stats['wd_night_kw']:.1f} kVt (+{wk_stats['gap_kw']:.1f} kVt × {wk_stats['days']} gün; "
+                f"{wk_stats['months_total']} ayın {wk_stats['months_pos']}-də müsbət)"
+            ),
+            "confidence": "orta",
+        })
+
+    # Dublikat/üst-üstə düşən kiçik gecə sətirlərini təmizlə (məs. CONSTANT və ya CYCLING varsa eyni dövrdəki NIGHT_SCHED silinir)
+    filtered: list[dict[str, Any]] = []
+    for c in sorted(candidates, key=lambda x: (-x["kwh"], x["start"])):
+        dup = False
+        for kept in filtered:
+            overlap = (c["start"] <= kept["end"]) and (kept["start"] <= c["end"])
+            if overlap and kept["code"] in ("CONSTANT", "CYCLING") and c["code"] in ("NIGHT_SCHED", "NIGHT_AC", "EARLY_START"):
+                dup = True
+                break
+            if overlap and kept["part"] == c["part"] and kept["code"] == c["code"]:
+                dup = True
+                break
+        if not dup:
+            filtered.append(c)
+
+    # Xronoloji sırala və <= 25 sətirlə məhdudlaşdır
+    filtered = sorted(filtered[:25], key=lambda x: (x["start"], 0 if x["part"] == "qeyri-iş günü" else 1))
+
+    if not filtered:
+        return ForensicsBundle(
+            verdict="Əhəmiyyətli enerji israfı aşkarlanmadı — bina normal fiziki baza küyü daxilində işləyir.",
+            has_anomalies=False,
+            findings=[],
+            hourly=hourly,
+            cooling_drift=cooling_drift,
+            offhour_acf=offhour_acf,
+            night_cusum=night_cusum,
+            weekend_stats=wk_stats,
+        )
+
+    records: list[FindingRecord] = []
+    rooms_total = max(bds.floors * bds.rooms_per_floor, 1)
+    for idx, item in enumerate(filtered, start=1):
+        cat = FAULT_CATALOG[item["code"]]
+        hp, ts_sc = _build_forensic_charts(hourly, item["start"], item["end"], item["wd_in"], item["nw_in"])
+        phys_eq = _physical_equivalent_text(item["code"], item["mean_kw"], bds)
+        sev = "kritik" if item["kwh"] >= 4500 else ("yüksək" if item["kwh"] >= 1500 else "orta")
+        records.append(FindingRecord(
+            no=idx,
+            code=item["code"],
+            start=item["start"],
+            end=item["end"],
+            alarm_day=item["alarm"],
+            part=item["part"],
+            hours_list=item["hours"],
+            wd_in=item["wd_in"],
+            nw_in=item["nw_in"],
+            waste_kwh=round(float(item["kwh"]), 1),
+            waste_azn=round(float(item["kwh"]) * TARIFF_COMMERCIAL, 1),
+            mean_excess_kw=round(float(item["mean_kw"]), 2),
+            w_per_m2=round(float(item["mean_kw"]) * 1000.0 / max(bds.area_m2, 1.0), 2),
+            w_per_room=round(float(item["mean_kw"]) * 1000.0 / rooms_total, 1),
+            confidence=item["confidence"],
+            severity=sev,
+            cause_text=f"{cat['title']} (fərziyyə)",
+            evidence_text=item["evidence"],
+            physical_equiv=phys_eq,
+            owner=cat["owner"],
+            guardrail=cat["guardrail"],
+            lag_days=int(cat["lag_days"]),
+            system=cat["system"],
+            checklist=list(cat["checklist"]),
+            hourly_profile=hp,
+            temp_scatter=ts_sc,
+        ))
+
+    tot_waste = sum(r.waste_kwh for r in records)
+    ann_kwh = float(hourly["kwh"].sum())
+    pct = tot_waste / max(ann_kwh, 1.0) * 100.0
+    verdict = (
+        f"{len(records)} əsaslandırılmış israf halı aşkarlandı: cəmi ≈{_fmt_az(tot_waste)} kVt·saat "
+        f"(illik sərfiyyatın {pct:.1f}%-i, ≈{_fmt_az(tot_waste * TARIFF_COMMERCIAL)} AZN)."
+    )
+    return ForensicsBundle(
+        verdict=verdict,
+        has_anomalies=True,
+        findings=records,
+        hourly=hourly,
+        cooling_drift=cooling_drift,
+        offhour_acf=offhour_acf,
+        night_cusum=night_cusum,
+        weekend_stats=wk_stats,
+    )

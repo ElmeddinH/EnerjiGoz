@@ -4,6 +4,10 @@ Komanda **Khan Vision**. Layihə **Energy & AI Hackathon** (Energetika Nazirliyi
 Məhsul binanın saatlıq sayğac datasında enerji israfını tapır, səbəbini deyir və məsul şəxsə göndərir (Telegram). Sonra qənaəti ölçür (IPMVP qənaət aktı).
 İstifadəçi ilə **Azərbaycan dilində**, qısa danış. Cavabda cədvəldən istifadə et. UI mətnləri də Azərbaycan dilindədir.
 
+**Sessiyanın əvvəlində `docs/KONTEKST.md`-ni oxu.** Orada yarışın tələbləri, münsif brifinqi, dünya təcrübəsi, komanda,
+verilmiş qərarlar və səbəbləri, rəqəmlərin tarixçəsi var. Münsif sualları: `docs/sual_cavab_banki.md`.
+Yeni vacib qərar verilsə, `docs/KONTEKST.md`-nin 5-ci bölməsinə bir sətir əlavə et.
+
 ## Münsif meyarları
 Aşkarlama 20 · texniki işləklik 20 · qənaət 25 · tətbiq və miqyas 20 · innovasiya 10 · təqdimat 5.
 11 dekabrda YENİ dataset verilir, quruluşu eynidir. `python run.py yeni.xlsx` rəsmi cədvəli (≤25 sətir) avtomatik çıxarmalıdır.

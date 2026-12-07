@@ -6,6 +6,9 @@ Branch: `voltiz-enterprise` (repo: `ElmeddinH/EnerjiGoz`). `main` branch-ı Stre
 
 İstifadəçi ilə **Azərbaycan dilində**, qısa danış, cavabda cədvəl istifadə et. UI mətnləri də Azərbaycan dilindədir.
 
+**Sessiyanın əvvəlində `docs/VEZIYYET.md`-ni oxu** — tarixçə, qərarlar və bilinən problemlər (P1–P11) oradadır.
+Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.py`); düzəliş üçün `/duzelt <tapşırıq>`.
+
 ## İşə salma
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
@@ -15,6 +18,16 @@ python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl 
 ```
 Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım deyil, brauzerdə **Ctrl+F5** kifayətdir
 (`index.html`-də `styles.css?v=N` / `app.js?v=N` versiyasını artır).
+
+## Diaqnostika və jurnallar
+| Nə | Harada |
+|---|---|
+| Bir əmrlik yoxlama (mühit, statik, bütün API-lər, ixrac, jurnallar) | `.venv\Scripts\python scripts/yoxla.py` · `--tests` testlərlə · `--tez` API-siz |
+| Son nəticə | `logs/yoxlama_son.md` |
+| Server xətaları (traceback) | `logs/server.log` |
+| Brauzer JS xətaları və uğursuz API çağırışları | `logs/client_errors.log` — UI xətasını görmək üçün buranı oxu |
+| Sağlamlıq | `GET /api/health` |
+`.env` Claude Code üçün bağlıdır (`.claude/settings.json` deny) — tokeni yalnız istifadəçi yazır.
 
 ## Struktur
 | Fayl | Nə edir |
@@ -30,6 +43,8 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `voltiz/exporter.py` | Rəsmi 7 sütunlu cədvəl və tam M&V Excel |
 | `static/index.html`, `styles.css`, `app.js` | SPA: 7 bölmə (İş Masası, Forensika, 3D Əkiz, İnsident, M&V, Pasport, Canlı Sınaq) |
 | `tests/test_voltiz.py` | 8 test (API, ixrac, oflayn/token invariantları) |
+| `scripts/yoxla.py` | Diaqnostika (yuxarıya bax) |
+| `.vscode/` | Tapşırıqlar (server, diaqnostika, testlər), debug konfiqurasiyası, `.venv` interpretatoru |
 
 ## Dizayn sistemi (08.12.2026)
 Videodakı "Agro Invest" üslubu: meşə yaşılı ikon relsi (72px), lime vurğu `#CDF26B`, nanə fonu `#EEF3EC`, ağ kartlar radius 20, pill düymələr.
@@ -40,7 +55,7 @@ Köhnə UI ehtiyat nüsxəsi: `_backup_ui_v1/` (gitignore-dadır, yalnız lokal)
 ## Qaydalar (pozma)
 1. **Rəqəm əl ilə yazılmır** — UI-dakı hər rəqəm API-dən gəlir. 2025 datası üçün Voltİz nəticəsi: **7 tapıntı, 88 829 kVt·s (7.4%), ≈11 104 AZN**, qənaət 4 782–7 972 AZN/il, aktlar 5/5.
    Diqqət: `main`-dəki EnerjiGöz 93 964 kVt·s (7.8%) verir — iki mühərrik fərqlidir. Nümayişdə hansının istifadə olunacağı komanda qərarıdır.
-2. **Hər dəyişiklikdən sonra** `python -m unittest discover -s tests` keçməlidir.
+2. **Hər dəyişiklikdən sonra** `python scripts/yoxla.py --tests` 0 xəta ilə keçməlidir.
 3. **Oflayn**: CDN, xarici şrift, xarici API yoxdur (test_07 `https://cdn.` və `fonts.googleapis` axtarır). Plotly `static/vendor/`-dadır.
 4. **Token heç vaxt koda/commit-ə düşmür** — yalnız `.env` (gitignore). test_07 token regex-i ilə yoxlayır; koda 8–11 rəqəmli + `:` ardıcıllığı yazma.
 5. **test_08** `GET /` cavabında "Voltİz" sözünü axtarır — `<title>`-da qalmalıdır.

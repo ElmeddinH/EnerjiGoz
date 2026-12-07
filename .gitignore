@@ -7,3 +7,4 @@ data/voltiz.db-*
 data/uploads/
 exports/
 _backup_ui_v1/
+logs/

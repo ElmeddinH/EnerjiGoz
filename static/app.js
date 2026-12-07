@@ -116,10 +116,40 @@
     }, 3600);
   }
 
+  // Brauzer xətalarını serverə (logs/client_errors.log) göndərir — Claude Code / mühəndis oxuya bilsin
+  let clientLogCount = 0;
+  function reportClientError(payload) {
+    if (clientLogCount > 50) return;
+    clientLogCount += 1;
+    try {
+      const body = JSON.stringify(Object.assign({ view: state.activeView, url: location.pathname }, payload));
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon("/api/client-log", new Blob([body], { type: "application/json" }));
+      } else {
+        fetch("/api/client-log", { method: "POST", headers: { "Content-Type": "application/json" }, body }).catch(() => {});
+      }
+    } catch (_e) {}
+  }
+  window.addEventListener("error", (e) => {
+    reportClientError({
+      type: "js-error",
+      message: e.message,
+      source: e.filename,
+      line: e.lineno,
+      col: e.colno,
+      stack: e.error && e.error.stack,
+    });
+  });
+  window.addEventListener("unhandledrejection", (e) => {
+    const r = e.reason || {};
+    reportClientError({ type: "promise", message: r.message || String(r), stack: r.stack });
+  });
+
   async function apiFetch(url, opts = {}) {
     const res = await fetch(url, opts);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+      reportClientError({ type: "api", message: `${res.status} ${(opts.method || "GET")} ${url}: ${data.error || ""}` });
       throw new Error(data.error || `HTTP xətası (${res.status})`);
     }
     return data;

@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from dataclasses import asdict
 import hashlib
+import json
+import logging
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
+import time
+import traceback
 from typing import Any
 
 import numpy as np
@@ -23,6 +28,18 @@ DATA_DIR = ROOT / "data"
 UPLOAD_DIR = DATA_DIR / "uploads"
 STATIC_DIR = ROOT / "static"
 STORE = storage.OperationalStore(DATA_DIR / "voltiz.db")
+
+LOG_DIR = ROOT / "logs"
+LOG_DIR.mkdir(exist_ok=True)
+
+# Server və brauzer xətaları fayla yazılır ki, Claude Code / mühəndis onları oxuya bilsin (logs/ gitignore-dadır)
+LOG = logging.getLogger("voltiz")
+if not LOG.handlers:
+    LOG.setLevel(logging.INFO)
+    _fh = RotatingFileHandler(LOG_DIR / "server.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+    _fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    LOG.addHandler(_fh)
+CLIENT_LOG = LOG_DIR / "client_errors.log"
 
 # Yaddaşda təhlil olunmuş iş mühiti keşi (ws_id -> {bds, model, bundle, twin_data})
 WORKSPACE_CACHE: dict[str, dict[str, Any]] = {}
@@ -444,8 +461,45 @@ async def api_export_full(request: Request) -> Response:
     )
 
 
+async def api_client_log(request: Request) -> JSONResponse:
+    """Brauzerdəki JS xətalarını logs/client_errors.log faylına yazır (oflayn, yalnız lokal)."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {"raw": (await request.body())[:2000].decode("utf-8", "replace")}
+    if not isinstance(body, dict):
+        body = {"raw": str(body)[:2000]}
+    entry = {"ts": time.strftime("%Y-%m-%d %H:%M:%S")}
+    for key in ("type", "message", "source", "line", "col", "stack", "view", "url"):
+        if key in body:
+            entry[key] = str(body[key])[:4000]
+    try:
+        if CLIENT_LOG.exists() and CLIENT_LOG.stat().st_size > 1_000_000:
+            CLIENT_LOG.replace(LOG_DIR / "client_errors.old.log")
+        with CLIENT_LOG.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+    return JSONResponse({"ok": True})
+
+
+async def api_health(request: Request) -> JSONResponse:
+    try:
+        ws_ids = [w.get("ws_id") for w in STORE.list_workspaces()]
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
+    return JSONResponse({"ok": True, "workspaces": ws_ids, "cached": sorted(WORKSPACE_CACHE.keys())})
+
+
+async def _unhandled_error(request: Request, exc: Exception) -> JSONResponse:
+    LOG.error("500 %s %s\n%s", request.method, request.url.path, "".join(traceback.format_exception(exc)))
+    return JSONResponse({"error": f"Daxili xəta: {type(exc).__name__}: {exc}"}, status_code=500)
+
+
 routes = [
     Route("/", index_page, methods=["GET"]),
+    Route("/api/health", api_health, methods=["GET"]),
+    Route("/api/client-log", api_client_log, methods=["POST"]),
     Route("/api/workspaces", api_list_workspaces, methods=["GET"]),
     Route("/api/workspaces/upload", api_upload_workspace, methods=["POST"]),
     Route("/api/workspaces/{ws_id}/dashboard", api_dashboard, methods=["GET"]),
@@ -461,7 +515,7 @@ routes = [
     Mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static"),
 ]
 
-app = Starlette(debug=False, routes=routes)
+app = Starlette(debug=False, routes=routes, exception_handlers={Exception: _unhandled_error})
 
 
 if __name__ == "__main__":

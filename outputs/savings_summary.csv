@@ -1,4 +1,4 @@
-﻿scenario,episodes_kwh,weekend_kwh,total_kwh,azn,t_co2
-konservativ,34194.1,9256.6,43450.7,5431.3,27.4
-baza,59930.6,16661.9,76592.5,9574.1,48.3
-yüksək,64623.5,18513.3,83136.8,10392.1,52.4
+﻿Ssenari,"Qənaət, kVt·saat/il",AZN/il,t CO₂/il
+baza,79905,9988,50.5
+konservativ,49273,6159,31.1
+aşkar israf (tavan),93964,11746,59.4

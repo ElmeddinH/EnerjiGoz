@@ -172,9 +172,18 @@ def _nnls(A, b, it=50):
     return np.maximum(x, 0)
 
 
+# Gecə (iş vaxtından kənar) fiziki hədləri: qrupun iş vaxtı maksimumuna nisbətən.
+# Yalnız sayğac datası gecə yükünü qruplar arasında ayıra bilmir (hamısı sabitdir), ona görə tipik ofis qrafikləri
+# (ASHRAE 90.1 / PNNL prototip ofis məntiqi) ilə bağlanır:
+#   işıq/lift/İT: təhlükəsizlik işığı, şəbəkə avadanlığı, lift gözləmə rejimi ≈10%;
+#   rozetka yükü: soyuducular, kompüter/printer gözləmə rejimi, daimi qoşulu cihazlar ≈30%;
+#   AHU: insan yoxdursa fanlar dayanır — yalnız sanitar/tüstü ventilyasiyası ≈5%.
+OFF_RATIO = {('light_base', 'light_occ'): 0.10, ('plug_base', 'plug_sockets'): 0.30, ('ahu_off', 'ahu_on'): 0.05}
+
+
 def simulate(df: pd.DataFrame, base_kwh: np.ndarray, bld: Building, th: float = 9.0, tc: float = 22.5,
-             share_weight: float = 3.0) -> Building:
-    """Qrafikləri binanın normal istehlakına (base_kwh) və illik paylara birlikdə kalibrləyir."""
+             share_weight: float = 3.0, off_weight: float = 30.0) -> Building:
+    """Qrafikləri binanın normal istehlakına (base_kwh), illik paylara və gecə fiziki hədlərinə birlikdə kalibrləyir."""
     S = schedules(df, th, tc)
     cols = list(S.columns)
     A = S.values
@@ -189,6 +198,13 @@ def simulate(df: pd.DataFrame, base_kwh: np.ndarray, bld: Building, th: float = 
     for g, _, _ in GROUPS:
         r = np.array([A[:, j].sum() if COL_GROUP[c] == g else 0.0 for j, c in enumerate(cols)])
         rows.append(r * w); rhs.append(bld.shares.get(g, 0.0) * total * w)
+    # gecə hədləri: β_gecə − nisbət × β_gündüz = 0 (yumşaq şərt, böyük çəki ilə)
+    wo = off_weight * np.sqrt(n) * y_ok.std() / max(y_ok.mean(), 1e-9)
+    for (lo, hi), ratio in OFF_RATIO.items():
+        r = np.zeros(len(cols))
+        r[cols.index(lo)] = 1.0
+        r[cols.index(hi)] = -ratio
+        rows.append(r * wo); rhs.append(0.0)
     beta = _nnls(np.vstack([A, np.array(rows)]), np.concatenate([y_ok, np.array(rhs)]))
     part = pd.DataFrame(S.values * beta, index=df.index, columns=cols)
     sim = pd.DataFrame({g: part[[c for c in cols if COL_GROUP[c] == g]].sum(axis=1) for g, _, _ in GROUPS})

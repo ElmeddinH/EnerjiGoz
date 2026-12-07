@@ -4,6 +4,8 @@ __pycache__/
 .streamlit/secrets.toml
 .venv/
 outputs/bench_cache/
+outputs/bench_rows.csv
+outputs/bench_scenarios.csv
 outputs/_t.csv
 wheels/
 # Telegram: token və şəxsi məlumat (abunəçilər, cavablar) repoya düşməsin
@@ -11,6 +13,7 @@ wheels/
 outputs/telegram_state.json
 outputs/telegram_state.json.tmp
 outputs/feedback.csv
+outputs/actions.json
 
 # Məşq datasetləri və GİZLİ cavab açarları
 mesq/

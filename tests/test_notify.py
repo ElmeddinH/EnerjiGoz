@@ -77,7 +77,7 @@ class Flow(unittest.TestCase):
         method, payload = self.calls[-1]
         self.assertEqual(method, 'sendMessage')
         self.assertLessEqual(len(payload['text']), notify.MAX_LEN)
-        btns = payload['reply_markup']['inline_keyboard'][0]
+        btns = [b for row in payload['reply_markup']['inline_keyboard'] for b in row]
         self.assertEqual(len(btns), 3)
         self.assertTrue(all(len(b['callback_data'].encode()) <= 64 for b in btns))
 

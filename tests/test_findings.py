@@ -163,5 +163,24 @@ class ElectricalConstantLoad(unittest.TestCase):
         self.assertLessEqual(fp, 1)
 
 
+
+class AdjacentProblems(unittest.TestCase):
+    """07.12: sona yaxın, aralarında həftə sonu + 2 normal iş günü olan iki gecə problemi bir sətirdə birləşirdi."""
+    def test_two_night_problems_near_end_are_split(self):
+        from enerjigoz import baseline
+        df = bench.clean_building(3)
+        df = df[df.date < pd.Timestamp(2025, 7, 1)].copy()                 # yarım il
+        wins = [(pd.Timestamp('2025-06-09'), pd.Timestamp('2025-06-16'), 25.0),
+                (pd.Timestamp('2025-06-21'), pd.Timestamp('2025-06-27'), 18.0)]
+        truth = []
+        for s, e, kw in wins:
+            m = df.date.between(s, e) & df.h.isin([23, 0, 1, 2, 3, 4]) & df.work
+            df.loc[m, 'kwh'] += kw
+            truth.append(dict(kind='x', start=s, end=e, part='gecə', kwh=float(m.sum() * kw)))
+        t = findings.analyze(df, baseline.fit(df)).table
+        sc, _ = bench.score(t, pd.DataFrame(truth))
+        self.assertTrue(sc.found.all(), t[['start', 'end', 'part', 'kwh']])
+        self.assertTrue(sc.kwh_ok.all())
+
 if __name__ == '__main__':
     unittest.main()

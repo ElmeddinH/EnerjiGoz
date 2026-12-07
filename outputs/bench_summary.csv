@@ -1,2 +1,2 @@
 ﻿scenarios,anomalies,recall_pct,kwh30_pct,fp_per_scenario,fp_zero,date,note
-70,194,94.0,90.0,0.09,0.42,2026-12-07,"70 ssenari (--n 70) + 12 anomaliyasız (--zero 12), pandas 3.0; nümayiş noutbukunda QURULUM.bat -KorTest ilə yenidən ölçün"
+70,194,94.0,90.0,0.10,0.42,2026-12-07,"70 ssenari (--n 70) + 12 anomaliyasız (--zero 12), pandas 3.0, detektor 07.12 axşam (nisbi sakit gün + təqvim fasiləsi); nümayiş noutbukunda QURULUM.bat -KorTest ilə yenidən ölçün"

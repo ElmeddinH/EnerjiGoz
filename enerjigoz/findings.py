@@ -35,6 +35,8 @@ GAP = 2            # merge blocks across <= GAP quiet days
 QUIET_SPLIT = 3    # ...but split a block at >= QUIET_SPLIT consecutive raw-quiet days (z < Z_EDGE): the 3-day smoothing
                    # can bridge a short normal spell between two separate problems; a merged row longer than 2x either
                    # real one fails the official rule, while split rows of one problem are summed (no penalty)
+QUIET_REL = 0.15  # ...where "quiet" is z < max(Z_EDGE, QUIET_REL x the block's median active z)
+QUIET_CAL = 4     # ...or 2 quiet days when the active days around them are > QUIET_CAL calendar days apart
 S_MIN = 5.0        # block significance  sum(z)/sqrt(n)
 Z_DAY = 6.0        # single-day significance
 E_MIN = 150.0      # minimum excess kWh of a block finding
@@ -128,6 +130,7 @@ def _part_table(h: pd.DataFrame) -> pd.DataFrame:
 def _blocks(s: pd.DataFrame) -> list[tuple[int, int]]:
     """Index ranges [i, j] (inclusive) in the part's day sequence."""
     z = s.z.values
+    dates = pd.to_datetime(s.date).reset_index(drop=True)
     sm = pd.Series(z).rolling(3, center=True, min_periods=1).mean().values
     act = (sm >= SM_IN) | (z >= Z_DAY * 0.6)
     idx = np.where(act)[0]
@@ -140,15 +143,21 @@ def _blocks(s: pd.DataFrame) -> list[tuple[int, int]]:
         else:
             out.append((a, b)); a = b = i
     out.append((a, b))
-    # split at runs of raw-quiet days inside a block
+    # split at runs of raw-quiet days inside a block. "Quiet" is relative to the block's own level: one noisy day
+    # (z≈1.3) between two strong problems (z≈10) must not glue them into one row longer than 2x either of them
     split = []
     for a, b in out:
+        zb = z[a:b + 1]
+        level = float(np.median(zb[zb >= SM_IN])) if (zb >= SM_IN).any() else 0.0
+        q = max(Z_EDGE, QUIET_REL * level)
         start, run = a, 0
         for i in range(a, b + 1):
-            if z[i] < Z_EDGE:
+            if z[i] < q:
                 run += 1
             else:
-                if run >= QUIET_SPLIT and i - run > start:
+                # 3 quiet days in the part's sequence, or 2 if the pause spans >= QUIET_CAL calendar days (a weekend)
+                long_pause = run >= 2 and i - run - 1 >= a and (dates[i] - dates[i - run - 1]).days > QUIET_CAL
+                if (run >= QUIET_SPLIT or long_pause) and i - run > start:
                     split.append((start, i - run - 1)); start = i
                 run = 0
         split.append((start, b))

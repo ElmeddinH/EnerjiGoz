@@ -8,13 +8,13 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from enerjigoz import building, export, findings, mv, notify, pipeline, savings
+from enerjigoz import building, export, findings, loop, mv, notify, pipeline, savings
 from enerjigoz.diagnose import CATALOG, ESCALATE_DAYS, severity as diag_severity
 
 st.set_page_config(page_title='EnerjiGöz', page_icon='⚡', layout='wide')
 SAMPLE = os.environ.get('ENERJIGOZ_DATA') or os.path.join(os.path.dirname(__file__), 'data', 'Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx')
 ROOT = os.path.dirname(os.path.abspath(__file__))
-STATE_DIR = os.path.join(ROOT, 'outputs')
+STATE_DIR = os.environ.get('ENERJIGOZ_STATE_DIR') or os.path.join(ROOT, 'outputs')   # testlər üçün dəyişdirilə bilər
 SEV_COLOR = {'kritik': '#C00000', 'yüksək': '#E07B00', 'orta': '#B8A000', 'məlumat': '#7F7F7F'}
 fmt = pipeline.fmt
 
@@ -91,18 +91,29 @@ with st.sidebar.expander('📨 Telegram bildirişləri', expanded=False):
         token = st.text_input('Bot tokeni', type='password', key='tg_token_input',
                               help=f'Yalnız bu sessiyada saxlanır. Daimi: {notify.TOKEN_ENV} mühit dəyişəni və ya .env faylı.').strip() or None
     tg_state = notify.load_state(STATE_DIR)
+
+    def tg_sync(quiet=False):
+        """Abunəçilər + düymə cavabları. Cavab sistemə tətbiq olunur (loop.py): tədbir tarixi = "bu gün"."""
+        try:
+            r_ = notify.sync(token, STATE_DIR)
+        except notify.TelegramError as e:
+            if not quiet:
+                st.error(f'Telegram: {e}')
+            return
+        tg_state['chats'] = r_['chats']
+        for fb in r_['feedback']:
+            loop.record(STATE_DIR, fb['ref'], fb['verdict'], fb['kim'], today, source='telegram')
+        if r_['new_chats']:
+            st.success('Yeni abunəçi: ' + ', '.join(r_['new_chats']))
+        if r_['feedback']:
+            st.info(f"{len(r_['feedback'])} yeni cavab: " + '; '.join(f"{f['kim']} — {f['nəticə']}" for f in r_['feedback']))
+
     if token:
         c_a, c_b = st.columns(2)
         if c_a.button('🔄 Yenilə', help='Yeni abunəçilər (/start) və düymə cavabları'):
-            try:
-                r_ = notify.sync(token, STATE_DIR)
-                tg_state['chats'] = r_['chats']
-                if r_['new_chats']:
-                    st.success('Yeni abunəçi: ' + ', '.join(r_['new_chats']))
-                if r_['feedback']:
-                    st.info(f"{len(r_['feedback'])} yeni cavab")
-            except notify.TelegramError as e:
-                st.error(f'Telegram: {e}')
+            tg_sync()
+        elif ss.get('tg_auto_on'):
+            tg_sync(quiet=True)      # avtomatik rejimdə hər yenilənmədə cavabları oxu
         if c_b.button('🤖 Botu yoxla'):
             try:
                 ss['tg_bot'] = notify.bot_info(token)
@@ -113,12 +124,17 @@ with st.sidebar.expander('📨 Telegram bildirişləri', expanded=False):
     st.caption(f"Abunəçi: {len(tg_state['chats'])}" + (' — ' + ', '.join(v['name'] for v in tg_state['chats'].values())
                                                       if tg_state['chats'] else ''))
     tg_auto = st.checkbox('Yeni xəbərdarlıqları avtomatik göndər', value=False, disabled=not (token and tg_state['chats']),
-                          help='"Bu gün" sürgüsü irəli çəkiləndə həmin günlərdə yaranan xəbərdarlıqlar və eskalasiyalar göndərilir.')
+                          help='"Bu gün" sürgüsü irəli çəkiləndə həmin günlərdə yaranan xəbərdarlıqlar və eskalasiyalar göndərilir; '
+                               'düymə cavabları avtomatik oxunur, "düzəldildi" cavabından sonra qənaət aktı özü gəlir.')
+    ss['tg_auto_on'] = bool(tg_auto)
     fb_rows = notify.read_feedback(STATE_DIR)
     if fb_rows:
         st.caption('Son cavablar')
         st.dataframe(pd.DataFrame(fb_rows[-8:][::-1]), hide_index=True, width='stretch')
 tg_ready = bool(token and tg_state['chats'])
+acts_state = loop.load(STATE_DIR)
+iv = loop.interventions(acts_state, off['table'], alerts)
+st.sidebar.caption('🔁 ' + loop.stats_text(acts_state) + (f' · tədbir qeyd olunan tapıntı: {len(iv)}' if iv else ''))
 
 
 def tg_send(text, ref, label):
@@ -154,10 +170,13 @@ with tab0:
         st.dataframe(off['details'], hide_index=True, width='stretch')
     if off['acts']:
         st.markdown('**🧾 Qənaət aktları** — tapıntı bağlandıqdan sonra israfın həqiqətən dayandığını ölçür (IPMVP Seçim C)')
-        st.dataframe(mv.act_table(off['acts']), hide_index=True, width='stretch')
+        st.dataframe(mv.act_table(off['acts'], interventions=iv or None), hide_index=True, width='stretch')
+        if iv:
+            st.caption('Operator "düzəldildi" dedikdə ölçmə tədbir tarixindən başlayır; tədbirdən sonra israf davam edirsə akt təsdiqlənmir.')
         k = st.selectbox('Akt', range(len(off['acts'])), format_func=lambda i: f"№{i + 1} · {off['acts'][i]['start']:%d.%m}–"
                          f"{off['acts'][i]['end']:%d.%m} · {off['acts'][i]['part']}")
-        txt = mv.act_text(mv.act_from(off['acts'][k]), building_name)
+        txt = mv.act_text(mv.act_from(off['acts'][k], intervention=iv.get(k, {}).get('day'), who=iv.get(k, {}).get('who', '')),
+                          building_name)
         st.code(txt, language=None)
         if tg_ready and st.button('📨 Aktı Telegrama göndər', key=f'act{k}'):
             ok, errs = tg_send(txt, None, f'Qənaət aktı №{k + 1}')
@@ -202,18 +221,27 @@ with tab1:
         fresh = seen[(seen.alarm > prev) & (seen.alarm <= today)].sort_values('alarm').head(5)
         for _, a in fresh.iterrows():
             ref = notify.alert_ref(a.alarm, a.seg)
+            sup = loop.suppressed(acts_state, alerts, a)
+            if sup:
+                ss['tg_log'].append(f"Xəbərdarlıq {a.alarm:%d.%m}: göndərilmədi — operator {sup['day']} «yanlış həyəcan» deyib")
+                ss['tg_sent'].add(ref)
+                continue
             if ref not in ss['tg_sent']:
                 tg_send(pipeline.alert_text(a, as_of=today), ref, f'Xəbərdarlıq {a.alarm:%d.%m}')
                 ss['tg_sent'].add(ref)
         for _, a in seen.iterrows():
             esc_day = a.alarm + pd.offsets.BDay(int(CATALOG[a.code].get('lag_days', 1)) + ESCALATE_DAYS)
             ref = 'E' + notify.alert_ref(a.alarm, a.seg)
+            if loop.verdict(acts_state, ref) in (loop.FOUND, loop.FALSE):
+                continue          # operator cavab verib: tədbir görülüb və ya yanlış həyəcan — eskalasiya lazım deyil
             if prev < esc_day <= today and a.end >= esc_day and ref not in ss['tg_sent']:
                 known = today >= a.diagnosis_day or a.code_initial == a.code
                 tg_send(notify.escalation_text(a, building_name, a.title if known else CATALOG[a.code_initial]['title']),
                         ref, f'Eskalasiya {a.alarm:%d.%m}')
                 ss['tg_sent'].add(ref)
-        for p_ in off['acts']:
+        for i_, p_ in enumerate(off['acts']):
+            if i_ in iv:
+                continue          # operatorun tədbiri var — akt aşağıdakı dövrə blokunda tədbir tarixindən ölçülür
             close_day = p_['end'] + pd.Timedelta(days=10)
             ref = f"A{p_['start']:%Y%m%d}-{p_['no']}"
             if prev < close_day <= today and ref not in ss['tg_sent']:
@@ -221,6 +249,24 @@ with tab1:
                 if a_['status'] not in ('davam edir',):
                     tg_send(mv.act_text(a_, building_name), None, f"Qənaət aktı №{p_['no']}")
                     ss['tg_sent'].add(ref)
+    # qapalı dövrə: operator cavablarının nəticələri (bir dəfə göndərilir; actions.json-da qeyd olunur)
+    if tg_auto and tg_ready:
+        for _, a in seen.iterrows():
+            ref = notify.alert_ref(a.alarm, a.seg)
+            e_ = acts_state.get(ref)
+            if e_ and e_['verdict'] == loop.NOTFOUND and 'N' not in e_.get('sent', []):
+                tg_send(loop.notfound_text(a, building_name, a.title), 'N' + ref, f'Eskalasiya (səbəb tapılmadı) {a.alarm:%d.%m}')
+                loop.mark_sent(STATE_DIR, ref, 'N')
+        for i_, v_ in iv.items():
+            a_ = mv.act_from(off['acts'][i_], today, intervention=v_['day'], who=v_['who'])
+            if a_['status'] in ('gözlənilir', 'davam edir'):
+                continue
+            tag = f'akt{i_}'
+            if tag not in acts_state.get(v_['ref'], {}).get('sent', []):
+                tg_send(mv.act_text(a_, building_name), None, f'Qənaət aktı №{i_ + 1} (tədbirdən sonra)')
+                if a_['status'] == 'təsdiqlənmədi':
+                    tg_send(loop.failed_text(a_, building_name), None, f'Tədbir işləmədi №{i_ + 1}')
+                loop.mark_sent(STATE_DIR, v_['ref'], tag)
     if ss['tg_log']:
         with st.expander(f"📨 Telegram jurnalı ({len(ss['tg_log'])})"):
             st.text('\n'.join(ss['tg_log'][-20:][::-1]))
@@ -230,7 +276,11 @@ with tab1:
         status = '🟢 bağlanıb' if a.end < today else '🔴 açıq'
         known = today >= a.diagnosis_day or a.code_initial == a.code
         title = a.title if known else CATALOG[a.code_initial]['title']
-        with st.expander(f"{a.alarm:%d.%m} · {a.sev_now.upper()} · {title} · {status} · indiyədək {fmt(a.so_far)} kVt·saat",
+        ref = notify.alert_ref(a.alarm, a.seg)
+        e_ = acts_state.get(ref)
+        sup = None if e_ else loop.suppressed(acts_state, alerts, a)
+        tag = f" · operator: {loop.LABEL[e_['verdict']]} {pd.Timestamp(e_['day']):%d.%m}" if e_ else (' · 🔕 operator susdurub' if sup else '')
+        with st.expander(f"{a.alarm:%d.%m} · {a.sev_now.upper()} · {title} · {status} · indiyədək {fmt(a.so_far)} kVt·saat{tag}",
                          expanded=bool(a.end >= today)):
             msg = pipeline.alert_text(a, as_of=today)
             st.code(msg, language=None)
@@ -243,19 +293,24 @@ with tab1:
                     st.caption(f"📋 Rəsmi cədvəl №{j + 1}: {rr.start:%d.%m}–{rr.end:%d.%m} · {rr.part} · {pipeline.fmt(rr.kwh)} kVt·saat — "
                                f"{'yekun səbəb' if not same else 'səbəb'}: {rr.cause.split(':')[0]}"
                                + ('' if same else ' (canlı xəbərdarlıq ilk günün fərziyyəsidir; yekun cədvəl bütün dövrə baxır)'))
-            ref = notify.alert_ref(a.alarm, a.seg)
-            cc = st.columns(3)
+            if e_:
+                st.caption(f"🔁 Operator ({e_['who']}, {e_['source']}): {loop.LABEL[e_['verdict']]} — {pd.Timestamp(e_['day']):%d.%m.%Y}"
+                           + (' → qənaət aktı bu tarixdən ölçülür (Rəsmi cədvəl tabı)' if e_['verdict'] == loop.FOUND else '')
+                           + (' → oxşar xəbərdarlıqlar 14 gün avtomatik göndərilmir' if e_['verdict'] == loop.FALSE else '')
+                           + (' → dərhal növbəti məsula ötürülür' if e_['verdict'] == loop.NOTFOUND else ''))
+            elif sup:
+                st.caption(f"🔕 Avtomatik göndərilmir: oxşar xəbərdarlığa {sup['day']} «yanlış həyəcan» cavabı verilib ({sup['who']})")
+            cc = st.columns(4)
             if cc[0].button('📨 Telegram-a göndər', key=f'tg{ref}', disabled=not tg_ready,
                             help=None if tg_ready else 'Sol paneldə token daxil edin və abunəçiləri yeniləyin'):
                 ok, errs = tg_send(msg, ref, f'Xəbərdarlıq {a.alarm:%d.%m}')
                 ss['tg_sent'].add(ref)
                 (st.error if errs else st.success)(f'{ok} alıcıya göndərildi' + (f" · {'; '.join(errs)}" if errs else ''))
-            if cc[1].button('✅ Səbəb tapıldı', key=f'ok{ref}'):
-                notify.record_feedback(STATE_DIR, ref, 'found', 'operator paneli', source='panel')
-                st.success('Jurnala yazıldı')
-            if cc[2].button('↩ Yanlış siqnal', key=f'fp{ref}'):
-                notify.record_feedback(STATE_DIR, ref, 'false', 'operator paneli', source='panel')
-                st.info('Jurnala yazıldı')
+            for col, (vk, lab_) in zip(cc[1:], [(loop.FOUND, '✅ Düzəldildi'), (loop.NOTFOUND, '❓ Tapılmadı'), (loop.FALSE, '↩ Yanlış')]):
+                if col.button(lab_, key=f'{vk}{ref}'):
+                    notify.record_feedback(STATE_DIR, ref, vk, 'operator paneli', source='panel')
+                    loop.record(STATE_DIR, ref, vk, 'operator paneli', today, source='panel')
+                    st.rerun()
 
 # ---------------- tab 2: findings ----------------
 with tab2:

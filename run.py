@@ -8,8 +8,9 @@ Nəticələr (outputs/):
     Tapintilar_cedveli.csv   eyni cədvəl CSV kimi
     alerts.csv            hər israf epizodu: tarixlər, səbəb, ciddilik, kVt·saat, AZN
     alerts.txt            operatora gedəcək xəbərdarlıq mesajları (Telegram/e-poçt mətni)
-    savings_summary.csv   3 ssenari üzrə illik qənaət (kVt·saat, AZN, t CO2)
-    savings_by_episode.csv
+    savings_summary.csv   RƏSMİ qənaət: tapıntılar üzrə geriyə test (konservativ / baza / tavan) — slayd rəqəmləri bunlardır
+    qenaet_aktlari.csv    hər tapıntı üçün qənaət aktı (IPMVP Seçim C, bağlandıqdan sonra ölçülmüş)
+    canli_muherrik_qenaet.csv, canli_muherrik_epizodlar.csv  gündəlik xəbərdarlıq mühərrikinin öz geriyə testi (yalnız müqayisə)
     model.json            baza modelin parametrləri və ASHRAE Guideline 14 göstəriciləri
     avadanliq_simulyasiyasi.csv  6 avadanlıq qrupunun saatlıq simulyasiya olunmuş yükü (12 mərtəbə × 55 otaq bina modeli)
     daily.csv             gündəlik faktiki/baza/artıq cədvəli
@@ -52,8 +53,9 @@ def main():
     with open(os.path.join(a.out, 'alerts.txt'), 'w', encoding='utf-8') as f:
         for m in r.alerts.message:
             f.write(m + '\n\n')
-    r.summary.round(1).to_csv(os.path.join(a.out, 'savings_summary.csv'), index=False, encoding='utf-8-sig')
-    r.per_episode.round(1).to_csv(os.path.join(a.out, 'savings_by_episode.csv'), index=False, encoding='utf-8-sig')
+    # gündəlik xəbərdarlıq mühərrikinin geriyə testi — rəsmi rəqəm DEYİL (rəsmi: savings_summary.csv, aşağıda)
+    r.summary.round(1).to_csv(os.path.join(a.out, 'canli_muherrik_qenaet.csv'), index=False, encoding='utf-8-sig')
+    r.per_episode.round(1).to_csv(os.path.join(a.out, 'canli_muherrik_epizodlar.csv'), index=False, encoding='utf-8-sig')
     r.daily.drop(columns=[c for c in r.daily.columns if c.startswith('r') and c[1:].isdigit()]) \
         .round({c: 2 for c in ('kwh', 'base', 'excess', 'var', 'temp', 'z')}).to_csv(os.path.join(a.out, 'daily.csv'), index=False, encoding='utf-8-sig')
     model = {k: {'coef': {kk: float(vv) for kk, vv in m.coef.items()}, 'sigma_kwh': m.sigma}
@@ -65,6 +67,7 @@ def main():
 
     print(f'EnerjiGöz — {a.building}: {len(r.df)} saat oxundu, model {r.bl.metrics["WH"]["cvrmse_pct"]:.1f}% CV(RMSE) (iş saatları)')
     big = r.alerts[r.alerts.severity != 'məlumat']
+    print('--- Canlı xəbərdarlıq mühərriki (gündəlik, yalnız o günə qədərki data). RƏSMİ rəqəmlər aşağıdadır ---')
     print(f'{len(big)} əhəmiyyətli israf epizodu (+{len(r.alerts) - len(big)} kiçik siqnal):')
     for _, x in big.iterrows():
         print(f'  {x.start:%d.%m}–{x.end:%d.%m}  {x.severity:7s}  {pipeline.fmt(x.excess_kwh):>7s} kVt·saat  {x.title}')
@@ -76,7 +79,7 @@ def main():
         print(f'Təkrarlanan: qeyri-iş günü fərqi əhəmiyyətli deyil ({w["gap_kw"]:+.1f} kVt, {w["months_positive"]}/{w["months"]} ay müsbət) — israf sayılmır')
     else:
         print('Təkrarlanan: datada qeyri-iş günü yoxdur, müqayisə aparılmadı')
-    print('Qənaət (2025 üzrə geriyə test):')
+    print('Mühərrikin öz geriyə testi (müqayisə üçün, slayda getmir):')
     for _, s in r.summary.iterrows():
         print(f'  {s.scenario:12s} {pipeline.fmt(s.total_kwh):>7s} kVt·saat  {pipeline.fmt(s.azn):>6s} AZN  {s.t_co2:5.1f} t CO2')
     # ---- rəsmi tapıntılar cədvəli
@@ -110,7 +113,10 @@ def main():
                 if x.status not in ('davam edir', 'gözlənilir') else ''
             print(f'  {x.no:2d}. {x.status:13s} {extra}')
     ss = export.savings_summary(fd)
-    print('Qənaət (tapıntılar üzrə geriyə test):')
+    ss.to_csv(os.path.join(a.out, 'savings_summary.csv'), index=False, encoding='utf-8-sig')
+    if len(fd.table):
+        mv.act_table(fd).to_csv(os.path.join(a.out, 'qenaet_aktlari.csv'), index=False, encoding='utf-8-sig')
+    print('RƏSMİ QƏNAƏT (tapıntılar üzrə geriyə test; slayd/Excel/nitqdə bu rəqəmlər):')
     for _, x in ss.iterrows():
         print(f"  {x['Ssenari']:20s} {pipeline.fmt(x['Qənaət, kVt·saat/il']):>7s} kVt·saat  {pipeline.fmt(x['AZN/il']):>6s} AZN  {x['t CO₂/il']:5.1f} t CO2")
     print('=' * 100)

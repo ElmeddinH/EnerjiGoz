@@ -65,9 +65,21 @@ Yanlış sətir ssenari başına orta 0,17 olub. 12 anomaliyasız ssenaridə bu 
 
 ## 📨 Telegram bildirişləri (`enerjigoz/notify.py`)
 
-Xəbərdarlıq məsul şəxsin telefonuna gedir. Altında üç düymə olur: **✅ Səbəb tapıldı · ❓ Səbəb tapılmadı · ↩ Yanlış həyəcan**.
-Cavablar `outputs/feedback.csv` jurnalına yazılır. Tədbir müddəti keçib israf davam edərsə, **⏫ eskalasiya** mesajı gedir.
+Xəbərdarlıq məsul şəxsin telefonuna gedir. Altında üç düymə olur: **✅ Səbəb tapıldı, düzəldildi · ❓ Səbəb tapılmadı · ↩ Yanlış həyəcan**.
 Əlavə paket lazım deyil (standart `urllib`).
+
+### 🔁 Qapalı dövrə: cavab sistemi dəyişir (`enerjigoz/loop.py`)
+
+| Cavab | Sistem nə edir |
+|---|---|
+| ✅ **düzəldildi** | Tədbir tarixi qeyd olunur → **qənaət aktı həmin tarixdən ölçülür** (IPMVP Seçim C) → ≥5 gün sonra akt özü Telegram-a gəlir. Tədbirdən sonra israf davam edirsə: akt "təsdiqlənmədi" + **⏫ TƏDBİR İŞLƏMƏDİ** mesajı baş energetikə. Həmin xəbərdarlığın eskalasiyası dayanır |
+| ❓ **tapılmadı** | Gözləmədən **eskalasiya**: servis podratçısı / baş energetik, elektrik yoxlama vərəqi ilə |
+| ↩ **yanlış həyəcan** | Eskalasiya dayanır; eyni səbəb + eyni günün hissəsi üzrə yeni xəbərdarlıqlar **14 gün avtomatik göndərilmir** (panelda 🔕 qeydi ilə görünür). Sol paneldə **operator dəqiqliyi** hesablanır |
+
+Telegram-a yalnız xülasə gedir (tarix, kVt·saat, səbəb, yoxlama siyahısı) — xam sayğac datası bina daxilində qalır.
+Kanal adapterdir: eyni mətnlər e-poçt / SMS / BMS-ə də ötürülə bilər.
+Vəziyyət `outputs/actions.json` və `outputs/feedback.csv`-dədir (`.gitignore`). Uçdan-uca test: `tests/test_app_loop.py`
+(saxta Telegram serveri: xəbərdarlıq → "düzəldildi" → akt bir dəfə göndərilir, eskalasiya getmir).
 
 1. **Token.** @BotFather-dən alın. Kodda və ya çatda saxlamayın. `.env.example` faylını `.env` adı ilə kopyalayıb
    `ENERJIGOZ_TG_TOKEN=...` yazın, ya da tətbiqin sol panelində daxil edin (yalnız həmin sessiyada qalır). `.env` `.gitignore`-dadır.
@@ -77,7 +89,7 @@ Cavablar `outputs/feedback.csv` jurnalına yazılır. Tədbir müddəti keçib i
    - "Canlı monitorinq": hər xəbərdarlıqda **📨 Telegram-a göndər** düyməsi var;
    - "Yeni xəbərdarlıqları avtomatik göndər" seçilsə, "Bu gün" sürgüsü irəli çəkiləndə yeni xəbərdarlıqlar və eskalasiyalar özü gedir;
    - "Rəsmi cədvəl": cədvəlin xülasəsi və ya hər sətir **mühəndis yoxlama siyahısı** ilə göndərilir.
-4. Düymə cavablarını görmək üçün yenidən **🔄 Yenilə** basın.
+4. Düymə cavabları: **🔄 Yenilə**; avtomatik rejimdə hər yenilənmədə özü oxunur. Paneldə də eyni düymələr var: ✅ Düzəldildi · ❓ Tapılmadı · ↩ Yanlış.
 
 **Diqqət:** eyni bot tokeni ilə iki proqram eyni vaxtda yeniləmə oxuya bilməz. Komanda yoldaşının köhnə prototipi işləyirsə,
 onu bağlayın. Botda webhook qurulubsa, Telegram `getUpdates` sorğusunu rədd edir.
@@ -102,12 +114,14 @@ Təşkilatçının məlumatı (07.12.2026): 18 600 m², **12 mərtəbə**, mərt
 (cəmi 660 otaq, ≈28 m²). İş saatları B.e.–Cümə 08:00–18:00. Otaq sahəsi və avadanlıq iş saatları **simulyasiya** olunur:
 
 - **Qrafiklər** ASHRAE 90.1 ofis qrafikləri məntiqi ilə qurulur, amma binanın öz datasından götürülür.
-  - Datada 08:00-dan əvvəl əvvəlcədən işə salma yoxdur. 18:00–19:00-da yük insan sayı ilə birlikdə düşür. Gecə baza ≈40 kVt-dır.
+  - Datada 08:00-dan əvvəl əvvəlcədən işə salma yoxdur. 18:00–19:00-da yük insan sayı ilə birlikdə düşür. Gecə baza ≈30–45 kVt-dır.
   - Server 24/7 işləyir. Qazanxana nasosları isitmə mövsümündə işləyir. Çiller/VRF isti saatlarda işləyir.
-  - İşıqlandırma və rozetkalar insan sayı ilə dəyişir, boş saatlarda ≈5–10% qalır.
+  - **Gecə fiziki hədləri** (`building.OFF_RATIO`, 07.12): sayğac gecə yükünü qruplar arasında ayıra bilmir, ona görə tipik ofis qrafikləri ilə
+    bağlanır — işıq/lift/İT gündüz maksimumunun ≈10%-i, rozetka (soyuducu, gözləmə rejimi) ≈30%, AHU ≈5% (insan yoxdursa fanlar dayanır).
+    Əvvəl gecə AHU 21 kVt, işıq və rozetka ≈0 çıxırdı; indi gecə: server 11, rozetka 7, AHU 4, işıq 4 kVt (+ qışda qazanxana 18).
 - **Kalibrləmə:** qrafiklərin miqyası iki şərtə birlikdə uyğunlaşdırılır: normal saatlıq istehlak və alt-sayğacların illik payları.
-  2025: saatlıq R² = 0.93; paylar ±3 bənd (çiller 32.6→29.4%, AHU 21.8→22.7%, qazanxana 14.3→14.8%, qızdırıcı/rozetka 12.5→13.2%,
-  işıq/İT 10.3→10.9%, server 8.5→9.0%).
+  2025: saatlıq R² = 0.93; paylar ±3.5 bənd (çiller 32.6→29.2%, AHU 21.8→22.6%, qazanxana 14.3→15.0%, qızdırıcı/rozetka 12.5→13.2%,
+  işıq/İT 10.3→10.8%, server 8.5→9.2%).
 - **Nə verir:** hər tapıntı üçün ehtimal olunan avadanlıq qrupu və miqyas (mərtəbəyə kVt, otaq başına Vt).
   Fiziki ekvivalent də göstərilir: "≈30 fərdi qızdırıcı, otaqların ≈5%-i", "çiller eyni iş üçün +36% enerji".
   Bunlar Excel-in "Ətraflı" və "Bina və avadanlıq" vərəqlərində, Telegram mesajında və "Model" tabında görünür.
@@ -134,7 +148,7 @@ Yeni dataset rəsmi Excel formatında qurulub `run.py` ilə tam işə salındı.
 | 6 anomaliya | 6/6 |
 | **Anomaliyasız data** | Əvvəl `run.py` çökürdü (boş Excel). Düzəldildi: "anomaliya yoxdur" hökmü, qənaət 0 |
 | Səhər tezdən erkən start (05–07) və həftə sonu gündüz kondisioner | 8/8. Səhər tezdən halı üçün yeni səbəb: **EARLY_START** |
-| Yarım il (yanvar–iyun) | Bir variantda sona yaxın, 8 gün aralıqla iki anomaliya bir sətirdə birləşdi (məhdudiyyət) |
+| Yarım il (yanvar–iyun) | Əvvəl sona yaxın iki anomaliya bir sətirdə birləşirdi. **Düzəldildi (07.12, axşam)** — aşağıya bax |
 
 **Kor test bu mühitdə (pandas 3.0, 07.12):** 70 ssenari, 194 anomaliya. Tapıldı **94%**, kVt·saat ±30% **90%**.
 Yanlış sətir ssenari başına 0.09, anomaliyasız ssenarilərdə 0.42 (hamısı kiçik, "orta" etibarlılıq).
@@ -142,6 +156,14 @@ Son düzəliş: blokun içində ardıcıl ≥3 normal gün olarsa, blok bölün�
 Əvvəl iki ayrı problem bir sətirdə birləşə bilirdi. Rəsmi qaydaya görə bölünmüş sətirlər toplanır, birləşmiş sətir isə 2× qaydasını pozur.
 Bu düzəliş tapılmanı 93%-dən 94%-ə, həcm dəqiqliyini 89%-dən 90%-ə qaldırdı.
 05.12 nəticəsindən (95% / 91%) fərq ssenarilərin fərqli generasiyasındandır. **Slayd üçün rəqəmləri nümayiş noutbukunda yenidən ölçün.**
+
+**Düzəliş (07.12, axşam) — sona yaxın birləşən problemlər.** "Sakit gün" həddi indi blokun öz səviyyəsinə nisbidir
+(`QUIET_REL` = blokun median z-nin 15%-i): iki güclü problem (z≈10–17) arasındakı bir küylü gün (z≈1.3) onları artıq birləşdirmir.
+Həftə sonunu da əhatə edən fasilədə 2 sakit iş günü kifayətdir (`QUIET_CAL`). Hədəfli test (iki gecə problemi, arada 3–6 gün, 3 toxum):
+yarım illik datada 3/9 → **9/9**, tam illikdə (dekabr sonu) 3/9 → **6/9** — cəmi 6/18 → **15/18** ssenaridə hər iki problem ayrıca tapılır.
+Qalan 3 halda problemlər arasında cəmi 1 normal iş günü var: bunu ayırmaq mümkün deyil (məhdudiyyət).
+Əsas kor test dəyişmədi: **94% / 90%**, yanlış sətir 0.10 (əvvəl 0.09), anomaliyasız 0.42. Reqressiya testi: `tests/test_findings.py::AdjacentProblems`.
+2025 datasında 12.08–26.09 sətri iki sətrə bölündü (12–20.08 və 25.08–26.09): 21–22.08 artıq gündə ≈800 → ≈40 kVt·saat düşür.
 
 ## ⚡ Nümayiş noutbuku: iki klik
 
@@ -160,8 +182,10 @@ Tapıntı bağlandıqdan sonra sistem israfın həqiqətən dayandığını öl�
 
 Statuslar: ✅ təsdiqləndi · 🟡 qismən · ❌ təsdiqlənmədi · ⏳ gözlənilir (<5 gün) · 🔴 davam edir.
 Akt "Rəsmi cədvəl" tabında, Excel-in "Qənaət aktları" vərəqində və Telegramda görünür.
-Canlı rejimdə sürgü tapıntının bitməsindən 10 gün sonraya keçəndə akt avtomatik göndərilir.
-2025: 5 tapıntının 5-i təsdiqləndi (bağlanandan sonra gündəlik artıq −4…+46 kVt·saat, küy ±88). Həftə sonu halı "davam edir".
+Canlı rejimdə: operator **"düzəldildi"** dedisə, ölçmə tədbir tarixindən başlayır və akt ≥5 gün sonra özü gedir (qapalı dövrə, yuxarıda);
+cavab yoxdursa, sürgü tapıntının bitməsindən 10 gün sonraya keçəndə sistemin öz ölçməsi göndərilir.
+2025: ölçülə bilən 6 tapıntının 5-i təsdiqləndi (bağlanandan sonra gündəlik artıq −4…+46 kVt·saat). 12–20.08 sətri ölçülə bilmir:
+4 gün sonra eyni saatlarda ikinci problem başlayır ("gözlənilir"). Həftə sonu halı il boyu "davam edir".
 Geriyə test qənaəti "əvvəldən işləsəydi nə qorunardı" sualına cavab verir. Akt isə "tədbirdən sonra israf dayandımı" sualına cavab verir:
 Enerji Səmərəliliyi Fondunun "ölçülmüş azalma" tələbi məhz bunu soruşur.
 
@@ -208,8 +232,8 @@ streamlit run app.py
 # 2) Komanda sətri: bütün nəticələr outputs/ qovluğuna (~20 san)
 python run.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx
 
-# 3) Testlər: sintetik bina, dayanıqlıq və hakaton datası (11 test, ~1 dəq)
-python -m unittest discover -s tests -v   # 16 test, ~3 dəq
+# 3) Testlər: sintetik bina, dayanıqlıq, hakaton datası, Telegram, qapalı dövrə
+python -m unittest discover -s tests -v   # 37 test, ~4 dəq
 ```
 
 **Başqa bina** tətbiqin sol panelindən yüklənir və ya `python run.py fayl.csv --building "B binası"` ilə işə salınır.
@@ -234,20 +258,22 @@ Tətbiqi başqa nümunə faylla açmaq üçün: `ENERJIGOZ_DATA=fayl.csv streaml
 | 07–25.04 | isitmə+soyutma | 4 500 | 4 491 |
 | 06–24.10 | gecə rejimi | 1 071 | 1 118 |
 
-## A binası üzrə nəticə (`python run.py`)
+## A binası üzrə nəticə (`python run.py`, 07.12.2026) — slayd/Excel/nitqdə YALNIZ bu rəqəmlər
 
-| Dövr | Səbəb | Artıq, kVt·saat |
-|---|---|---|
-| 16.01–31.01 | Fərdi elektrik qızdırıcıları | 5 537 |
-| 08.04–06.05 | Eyni vaxtda isitmə və soyutma | 13 001 |
-| 23.06–16.07 | Çiller səmərəliliyinin pisləşməsi | 22 519 |
-| 12.08–20.08, 25.08–26.09 | Soyutma setpointi aşağı | 23 520 |
-| 04.11–28.11 | Həddən artıq isitmə | 9 763 |
-| Hər qeyri-iş günü | Həftə sonu rejimi işləmir (+6,4 kVt, gecə fərqi 12 ayın hamısında müsbət) | ≈19 200/il |
+| № | Dövr | Günün hissəsi | Səbəb | Artıq, kVt·saat |
+|---|---|---|---|---|
+| 1 | 01.01–31.12 | qeyri-iş günü | Həftə sonu HVAC/işıq gecə rejiminə keçmir (+6.8 kVt, 45 həftənin 45-də) | 20 340 |
+| 2 | 21.01–31.01 | iş saatları | Fərdi elektrik qızdırıcıları | 5 355 |
+| 3 | 08.04–06.05 | iş saatları | Eyni vaxtda isitmə və soyutma | 13 583 |
+| 4 | 23.06–16.07 | iş saatları | Çiller səmərəliliyinin pisləşməsi | 22 557 |
+| 5 | 12.08–20.08 | iş saatları | Soyutma setpointi aşağı | 4 946 |
+| 6 | 25.08–26.09 | iş saatları | Soyutma setpointi aşağı (21–22.08 normal, sonra yenidən) | 18 580 |
+| 7 | 12.11–28.11 | iş saatları | Həddən artıq isitmə | 8 604 |
+| | | | **Cəmi** | **93 964 = illik istehlakın 7.8%, ≈11 746 AZN** |
 
-Həftə sonu fərqi metoddan asılıdır: 5 fərqli hesablama 12–19 MVt·saat/il verir. Tapıntılar cədvəlində orta qiymət olaraq 15 500 götürülüb.
-
-**Geriyə test (2025):** baza ssenaridə ≈76 600 kVt·saat/il, ≈9 570 AZN, ≈48 t CO₂. Bu, aşkar israfın ≈80%-idir. Konservativ ssenari 43 400, yüksək ssenari 83 100 kVt·saat/il verir.
+**Qənaət (tapıntılar üzrə geriyə test, `outputs/savings_summary.csv`):** konservativ **49 273**, baza **79 905**, tavan (aşkar israfın hamısı) **93 964** kVt·saat/il
+(baza ≈9 988 AZN, 50.5 t CO₂). **Qənaət aktları:** ölçülə bilən 6 tapıntının 5-i təsdiqləndi.
+Gündəlik xəbərdarlıq mühərrikinin öz geriyə testi (`outputs/canli_muherrik_qenaet.csv`, 76 593 / 43 451) yalnız müqayisə üçündür — slayda getmir.
 
 Fərziyyələr:
 - **Tarif:** 0,125 AZN/kVt·saat (Tarif Şurası, 29.12.2024, №19, qeyri-məişət "digər").

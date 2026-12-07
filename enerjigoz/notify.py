@@ -24,10 +24,11 @@ from datetime import datetime
 TOKEN_ENV = 'ENERJIGOZ_TG_TOKEN'
 API = 'https://api.telegram.org/bot{token}/{method}'
 MAX_LEN = 4000                       # Telegram limiti 4096 simvol
-VERDICTS = {'found': '✅ Səbəb tapıldı', 'notfound': '❓ Səbəb tapılmadı', 'false': '↩ Yanlış həyəcan'}
+VERDICTS = {'found': '✅ Səbəb tapıldı, düzəldildi', 'notfound': '❓ Səbəb tapılmadı', 'false': '↩ Yanlış həyəcan'}
 WELCOME = ('⚡ EnerjiGöz: xəbərdarlıqlara abunə oldunuz.\n'
            'İsraf aşkarlananda səbəb, tədbir və məsul şəxs bura gələcək. '
-           'Yoxlamadan sonra düymə ilə nəticəni qeyd edin. Çıxmaq üçün /stop.')
+           'Yoxlamadan sonra düymə ilə nəticəni qeyd edin: "düzəldildi" cavabından sonra sistem qənaəti ölçür '
+           'və aktı bura göndərir. Çıxmaq üçün /stop.')
 
 
 class TelegramError(Exception):
@@ -86,7 +87,8 @@ def bot_info(token: str) -> dict:
 
 
 def _keyboard(ref: str) -> dict:
-    return {'inline_keyboard': [[{'text': v, 'callback_data': f'fb|{ref}|{k}'[:64]} for k, v in VERDICTS.items()]]}
+    # hər düymə ayrı sətirdə — telefonda oxunaqlı; "düzəldildi" qənaət aktının ölçməsini başladır (loop.py)
+    return {'inline_keyboard': [[{'text': v, 'callback_data': f'fb|{ref}|{k}'[:64]}] for k, v in VERDICTS.items()]}
 
 
 def send(token: str, chat_id, text: str, ref: str | None = None) -> int:
@@ -202,7 +204,7 @@ def sync(token: str, state_dir: str) -> dict:
             if len(parts) == 3 and parts[0] == 'fb':
                 _, ref, verdict = parts
                 who = _who(cq.get('from', {}))
-                fb.append(record_feedback(state_dir, ref, verdict, who))
+                fb.append({**record_feedback(state_dir, ref, verdict, who), 'ref': ref, 'verdict': verdict})
                 _safe(token, 'answerCallbackQuery', {'callback_query_id': cq.get('id'),
                                                      'text': f"Qeyd olundu: {VERDICTS.get(verdict, verdict)}"})
                 m = cq.get('message') or {}
@@ -241,7 +243,8 @@ def finding_text(row, building: str, tariff: float) -> str:
              f"Sübut: {row.evidence}"]
     if getattr(row, 'physical', ''):
         lines += [f"Ehtimal olunan avadanlıq: {row.equip}", f"Miqyas: {row.physical}"]
-    lines += [f"Nə yoxlamalı: {row.check}", "Yoxlamadan sonra nəticəni aşağıdakı düymə ilə qeyd edin."]
+    lines += [f"Nə yoxlamalı: {row.check}",
+              "Yoxlamadan sonra nəticəni düymə ilə qeyd edin: «düzəldildi» → sistem qənaəti tədbir tarixindən ölçüb akt göndərəcək."]
     return '\n'.join(lines)
 
 

@@ -59,6 +59,11 @@ class ClosedLoop(unittest.TestCase):
             self.assertIn('Tədbir: 07.05.2025', akt[0])
             self.assertIn('təsdiqləndi', akt[0])
             self.assertFalse(any('ESKALASİYA' in p['text'] for p in sent))   # tədbir görülüb → eskalasiya yoxdur
+            queue.append({'update_id': 2, 'message': {'chat': {'id': 42, 'type': 'private'}, 'from': {'first_name': 'Nüsrət'},
+                                                      'text': '/status'}})
+            go(dt.date(2025, 5, 28))
+            st_ = [p['text'] for p in sent if p['text'].startswith('📊')]
+            self.assertTrue(st_ and '28.05.2025' in st_[-1] and 'operator dəqiqliyi 100%' in st_[-1], st_)
 
 
 if __name__ == '__main__':

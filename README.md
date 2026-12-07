@@ -81,10 +81,15 @@ Kanal adapterdir: eyni mətnlər e-poçt / SMS / BMS-ə də ötürülə bilər.
 Vəziyyət `outputs/actions.json` və `outputs/feedback.csv`-dədir (`.gitignore`). Uçdan-uca test: `tests/test_app_loop.py`
 (saxta Telegram serveri: xəbərdarlıq → "düzəldildi" → akt bir dəfə göndərilir, eskalasiya getmir).
 
-1. **Token.** @BotFather-dən alın. Kodda və ya çatda saxlamayın. `.env.example` faylını `.env` adı ilə kopyalayıb
-   `ENERJIGOZ_TG_TOKEN=...` yazın, ya da tətbiqin sol panelində daxil edin (yalnız həmin sessiyada qalır). `.env` `.gitignore`-dadır.
-2. **Abunə.** Telefonda botu açın (`assets/telegram_qr.png`), **/start** yazın. Tətbiqdə sol panel → 📨 Telegram → **🔄 Yenilə**.
-   `/stop` abunəlikdən çıxarır.
+**Bot: [@EnerjiGozKhanBot](https://t.me/EnerjiGozKhanBot)** — komandanın öz botu (07.12.2026, Elməddinin hesabında). Köhnə @enerjigozbot
+istifadə olunmur (tokeni qrup çatında açıq paylaşılmışdı).
+
+1. **Token.** Telegram → @BotFather söhbətində `@EnerjiGozKhanBot` üçün verilən token. Kodda və ya çatda saxlamayın. `.env.example` faylını
+   `.env` adı ilə kopyalayıb `ENERJIGOZ_TG_TOKEN=...` yazın, ya da tətbiqin sol panelində daxil edin (yalnız həmin sessiyada qalır).
+   `.env` `.gitignore`-dadır. Token sızarsa: @BotFather → `/revoke` → yeni tokeni `.env`-ə yazın.
+2. **Abunə.** Telefonda botu açın (`assets/telegram_qr.png` → t.me/EnerjiGozKhanBot), **/start** yazın. Tətbiqdə sol panel → 📨 Telegram → **🔄 Yenilə**.
+   Komandalar: `/status` — "bu gün"ə qədər açıq israf halları, ilin əvvəlindən israf, rəsmi qənaət, operator cavabları;
+   `/help` — düymələr nə edir; `/stop` — abunəlikdən çıx. (Bot tətbiq işləyəndə cavab verir: yeniləmələri tətbiq oxuyur.)
 3. **Göndərmə:**
    - "Canlı monitorinq": hər xəbərdarlıqda **📨 Telegram-a göndər** düyməsi var;
    - "Yeni xəbərdarlıqları avtomatik göndər" seçilsə, "Bu gün" sürgüsü irəli çəkiləndə yeni xəbərdarlıqlar və eskalasiyalar özü gedir;

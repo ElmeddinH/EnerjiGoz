@@ -92,10 +92,27 @@ with st.sidebar.expander('📨 Telegram bildirişləri', expanded=False):
                               help=f'Yalnız bu sessiyada saxlanır. Daimi: {notify.TOKEN_ENV} mühit dəyişəni və ya .env faylı.').strip() or None
     tg_state = notify.load_state(STATE_DIR)
 
+    def status_text():
+        """/status cavabı: "bu gün"ə qədər açıq epizodlar, ilin əvvəlindən israf, rəsmi qənaət, operator cavabları."""
+        seen_ = alerts[(alerts.alarm <= today) & (alerts.severity != 'məlumat')]
+        open_ = seen_[seen_.end >= today]
+        ytd_ = daily[daily.date <= today]
+        w_ = ytd_.excess.clip(lower=0)[ytd_.z > 2].sum()
+        sv_ = off['savings'].set_index('Ssenari')
+        lines = [f'📊 EnerjiGöz — {building_name}, {today:%d.%m.%Y}',
+                 f'Açıq israf halı: {len(open_)}' + (':' if len(open_) else '')]
+        for a_ in open_.itertuples():
+            lines.append(f'  • {a_.alarm:%d.%m}-dən: {a_.title}')
+        lines += [f'İlin əvvəlindən israf: {fmt(w_)} kVt·saat ≈ {fmt(w_ * savings.TARIFF_AZN_PER_KWH)} AZN',
+                  f"Rəsmi cədvəl: {len(off['table'])} sətir; qənaət (konservativ / baza): "
+                  f"{fmt(sv_.loc['konservativ', 'Qənaət, kVt·saat/il'])} / {fmt(sv_.loc['baza', 'Qənaət, kVt·saat/il'])} kVt·saat/il",
+                  loop.stats_text(loop.load(STATE_DIR))]
+        return '\n'.join(lines)
+
     def tg_sync(quiet=False):
         """Abunəçilər + düymə cavabları. Cavab sistemə tətbiq olunur (loop.py): tədbir tarixi = "bu gün"."""
         try:
-            r_ = notify.sync(token, STATE_DIR)
+            r_ = notify.sync(token, STATE_DIR, status_fn=status_text)
         except notify.TelegramError as e:
             if not quiet:
                 st.error(f'Telegram: {e}')

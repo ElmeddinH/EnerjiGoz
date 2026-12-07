@@ -31,6 +31,15 @@ WELCOME = ('⚡ EnerjiGöz: xəbərdarlıqlara abunə oldunuz.\n'
            'və aktı bura göndərir. Çıxmaq üçün /stop.')
 
 
+BOT_USERNAME = 'EnerjiGozKhanBot'     # komandanın öz botu (07.12.2026); token yalnız .env / mühit dəyişənində
+HELP = ('ℹ️ EnerjiGöz düymələri:\n'
+        '✅ Səbəb tapıldı, düzəldildi — tədbir tarixi qeyd olunur, sistem qənaəti həmin gündən ölçür və ≥5 gün sonra '
+        'QƏNAƏT AKTI göndərir. İsraf davam edirsə — «tədbir işləmədi» xəbərdarlığı baş energetikə gedir.\n'
+        '❓ Səbəb tapılmadı — gözləmədən növbəti məsula (servis / baş energetik) ötürülür.\n'
+        '↩ Yanlış həyəcan — oxşar xəbərdarlıqlar 14 gün avtomatik göndərilmir, operator dəqiqliyi hesablanır.\n\n'
+        '/status — açıq israf halları və qənaət · /stop — abunəlikdən çıx')
+
+
 class TelegramError(Exception):
     pass
 
@@ -172,8 +181,8 @@ def _who(u: dict) -> str:
     return n or u.get('username') or str(u.get('id', ''))
 
 
-def sync(token: str, state_dir: str) -> dict:
-    """Yeni yeniləmələri oxuyur: /start → abunə, /stop → çıxış, düymə → cavab jurnalı.
+def sync(token: str, state_dir: str, status_fn=None) -> dict:
+    """Yeni yeniləmələri oxuyur: /start → abunə, /stop → çıxış, /help, /status (status_fn() mətni), düymə → cavab jurnalı.
     Qaytarır: {'chats': {...}, 'new_chats': [...], 'feedback': [...]}"""
     st = load_state(state_dir)
     payload = {'timeout': 0, 'allowed_updates': ['message', 'callback_query']}
@@ -193,6 +202,14 @@ def sync(token: str, state_dir: str) -> dict:
                 if st['chats'].pop(cid, None) is not None:
                     _safe(token, 'sendMessage', {'chat_id': cid, 'text': 'EnerjiGöz: abunəlik dayandırıldı.'})
                 continue
+            if text.startswith('/help'):
+                _safe(token, 'sendMessage', {'chat_id': cid, 'text': HELP})
+            elif text.startswith('/status'):
+                try:
+                    body = status_fn() if status_fn else 'Status hazırda əlçatan deyil: EnerjiGöz tətbiqi işləmir.'
+                except Exception as e:          # status mətni heç vaxt sinxronizasiyanı dayandırmasın
+                    body = f'Status hazırlanmadı: {e}'
+                _safe(token, 'sendMessage', {'chat_id': cid, 'text': body[:MAX_LEN]})
             if cid not in st['chats']:
                 st['chats'][cid] = {'name': name, 'username': chat.get('username', ''),
                                     'since': datetime.now().strftime('%Y-%m-%d %H:%M')}

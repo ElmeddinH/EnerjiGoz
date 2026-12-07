@@ -8,5 +8,5 @@ EnerjiGöz — işə salma
 
 Yeni data (11 dekabr):  .venv\Scripts\python.exe run.py yeni_data.xlsx --out outputs\yeni
 Tam yoxlama:            QURULUM.bat   (testlər daxil, ~5 dəq)   |   QURULUM.bat -KorTest
-Telegram:               .env.example faylını .env adı ilə kopyalayıb YENİ tokeni yazın.
+Telegram:               bot @EnerjiGozKhanBot. .env.example faylını .env adı ilə kopyalayıb @BotFather-dəki tokeni yazın.
 Tələb: Windows, Python 3.12 (python.org). wheels\ qovluğu Python 3.12 üçündür.

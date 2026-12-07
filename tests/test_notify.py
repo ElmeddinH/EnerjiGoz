@@ -71,6 +71,19 @@ class Flow(unittest.TestCase):
         self.assertEqual(last_get[1]['offset'], 7)
         self.assertNotIn('42', r['chats'])
 
+    def test_help_and_status_commands(self):
+        ups = [{'update_id': 1, 'message': {'chat': {'id': 7, 'type': 'private'}, 'from': {'first_name': 'A'}, 'text': '/help'}},
+               {'update_id': 2, 'message': {'chat': {'id': 7, 'type': 'private'}, 'from': {'first_name': 'A'}, 'text': '/status'}}]
+        with mock.patch.object(notify, '_call', self.fake(ups)):
+            notify.sync('t', self.d, status_fn=lambda: 'STATUS-OK')
+        texts = [p['text'] for m, p in self.calls if m == 'sendMessage']
+        self.assertTrue(any('düzəldildi' in t for t in texts))
+        self.assertIn('STATUS-OK', texts)
+        # tətbiq yoxdursa və ya status xəta verirsə, sinxronizasiya dayanmır
+        with mock.patch.object(notify, '_call', self.fake([dict(ups[1], update_id=3)])):
+            notify.sync('t', self.d, status_fn=lambda: 1 / 0)
+        self.assertTrue(any('hazırlanmadı' in p['text'] for m, p in self.calls if m == 'sendMessage'))
+
     def test_send_has_feedback_buttons_and_length_limit(self):
         with mock.patch.object(notify, '_call', self.fake([])):
             notify.send('t', 1, 'a' * 5000, ref='20250101-WO')

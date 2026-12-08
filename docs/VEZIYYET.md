@@ -1,7 +1,7 @@
 # Voltİz — vəziyyət, tarixçə və bilinən problemlər
 
 > Claude Code: sessiyanın əvvəlində bu faylı oxu. Problem düzələndə "Bilinən problemlər"də statusu yenilə; yeni qərar olanda "Qərarlar"a bir sətir əlavə et.
-> Son yenilənmə: 08.12.2026, 07:18
+> Son yenilənmə: 08.12.2026, 07:47
 
 ## 1. Tarixçə (qısa)
 | Tarix | Harada | Nə edildi |
@@ -16,13 +16,17 @@
 | 08.12 05:00 | Claude Code (VS Code) | 3D əkiz Mərhələ A: `voltiz/bina_qur.py` (parametrik GLB + bina.json), `/model.glb`, `/bina.json`, `/floor_load`, three.js görünüşü (`static/twin3d.js`, `static/vendor/three/`), Forensika → 3D vurğulama, `docs/BINA_JSON.md`. Commit-lər 1f88cfd, 45a4d4f, a4ee953, 6268272. Saat sürgüsü (`twinHour`) sonraya qalır |
 | 08.12 05:20 | Claude Code (VS Code) | P3 həll edildi: dizayn matrisi bir dəfə (43980f2), təkrar fit/nöqtə yox (7cae0f7), proses hovuzu (5635d19), arxa fonda əvvəlcədən təhlil + kilid + `/api/health` mərhələsi (809a3b6), model disk keşi (bcd7979). İlk təhlil A 24.5 → 5.6 san, B 45.9 → 8.0 san; keşdən A 0.8, B 0.3 san. Hər addımda qızıl nüsxə FƏRQ YOX, nəticə bit-bit eyni. Testlər 14 → 23 |
 | 08.12 07:01 | Claude Code (VS Code) | T1 / P12: `ingest.norm_text` (NFKD → casefold), iş günü sütunu yoxdur/eyni dəyərdədir → təqvim + `data_warnings` + hero altında sarı zolaq. A-nın da sütun adı oxunmurdu (21 bayram iş günü sayılırdı): A 88 829 → 93 646 kVt·s (7.8%), B 2 679 → 8 076 kVt·s; qızıl nüsxə komanda təsdiqi ilə yeniləndi. №1 UI adı "Həftəsonu və bayram günləri rejimi". Testlər 23 → 30 |
+| 08.12 07:18–07:23 | Claude Code (VS Code) | T2 (8bca9eb): M&V statusu "normallaşdı" / "tədbirlə təsdiqləndi", İcraçı sahəsi, qənaət ikiyə bölündü, `demo_hazirla.py`. T3 (4b92a46): naviqasiya, GG.AA.İİİİ tarix, İnsident statusu/audit AZ, Pareto top-3, "təkrarlanıb". T5 (3a718dd): `requests` pin |
+| 08.12 07:37 | Claude Code (VS Code) | T6 (7be036d): Nazirlik DEMO portfeli — 30 sintetik obyekt + A/B, oflayn xəritə (Natural Earth), prioritet = israf × əminlik; 51/51 yerləşdirilən nasazlıq tapıldı, 6 təmiz obyektdə 0 tapıntı. Bölmə 8 |
+| 08.12 07:43 | Claude Code (VS Code) | T4 (70ec9f8): 3D — Ctrl+təkər zoom, yük qabarcıqları, "İndi enerji haradadır?", tapıntı zolağında öz rəqəmləri, Fasad default; `yoxla --temizle`. Testlər 30 → 37 |
+| 08.12 07:45 | Claude Code (VS Code) | Nümayiş bazası `demo_hazirla.py` ilə quruldu (köhnə DB → `data/_arxiv/`): A №3 və №4 tədbirlə təsdiqli, "7 epizoddan 5-də normala qayıtdı · 2-i tədbirlə təsdiqli"; server yenidən açıldı |
 
 ## 2. Qərarlar
 - Voltİz EnerjiGöz-dən **ayrı** məhsuldur; `main` (Streamlit EnerjiGöz) ilə birləşdirilmir. Branch: `voltiz-enterprise`.
 - UI dili: münsif üçün sadə Azərbaycan dili; texniki termin yalnız ⓘ izahı ilə. Kodlar (`WEEKEND` …) UI-da görünmür.
 - Default zaman qrafiki — **həftəlik** (gündəlik xətt mişar dişi kimi oxunmurdu); natamam həftələr atılır.
 - M&V qrafiki "israf vs qənaət" yox, **"tədbirdən əvvəl/sonra gündəlik artıq"** göstərir (fərqli uzunluqlu dövrləri müqayisə etmək yanıldıcı idi).
-- Nümayiş axını: Hero → "İsraf haradan gəlir?" → №4 Çiller → M&V "Tədbir işlədimi?".
+- Nümayiş axını: Hero → "İsraf haradan gəlir?" → №4 Çiller (3D-də fokus) → M&V "Tədbir işlədimi?" → Nazirlik Portfeli (miqyas). Nümayişdən əvvəl `DEMO_HAZIRLA.bat` (server bağlı).
 - Redaktə qaydası: bir anda **yalnız bir yerdə** (VS Code Claude Code **və ya** claude.ai söhbəti). Hər tamamlanmış işdən sonra commit + push.
 - **3D bina parametrikdir, real kontur deyil.** Sahə, mərtəbə və otaq/mərtəbə sayından avtomatik qurulur (`voltiz/bina_qur.py`, fərziyyələr `bina.json → ferziyyeler`-də, sxem `docs/BINA_JSON.md`-də). Mərtəbə və avadanlıq yükü simulyasiyadır. Bölgüdə yeni əmsal yoxdur: paylanan yüklər mərtəbələrə bərabər, `ahu_vav` N+1 qurğuya bərabər, qalanları öz yerinə; cəm `typical_profiles`-ə bərabərdir (test).
 - **İş günü datadan oxunur, təqvim yalnız ehtiyatdır.** Mətnlər `norm_text`-dən keçir ("İ".lower() problemi); sütun yoxdursa və ya bütün saatlar eyni dəyərdədirsə — B.e.–Cümə təqvimi, `server.log`-da WARNING, dashboard-da `data_warnings` (yalnız xəbərdarlıq olanda), UI-da sarı zolaq. Rəsmi bayram siyahısı hələ əlavə edilmir. A və B-nin yeni nəticələri etalondur (08.12 təsdiq).

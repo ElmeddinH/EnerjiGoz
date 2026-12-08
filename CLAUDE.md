@@ -81,7 +81,7 @@ Köhnə UI ehtiyat nüsxəsi: `_backup_ui_v1/` (gitignore-dadır, yalnız lokal)
 8. UI mətni münsif üçün sadə olmalıdır: texniki termin lazımdırsa, yanına `tip("açar")` ilə izah qoy; kod adları (`WEEKEND`) əvəzinə `codeLabel()` / `codeShort()`.
 9. Yeni paket əlavə etmə (nümayiş noutbuku internetsizdir); lazımdırsa, əvvəl soruş.
 
-## Vəziyyət (08.12.2026)
-Görülüb: dizayn yenilənməsi, oxunaqlılıq qatı (sual formalı KPI-lar, həftəlik qrafik, "İsraf haradan gəlir?" Pareto, problem təqvimi, əvvəl/sonra M&V qrafiki).
-Qalır: `.env`-ə Telegram tokeni (dövrənin 2-ci addımı), №1 (həftəsonu) üçün tədbir/ölçmə, nümayiş məşqi.
-Nümayiş axını: Hero → "İsraf haradan gəlir?" → №4 Çiller → M&V "Tədbir işlədimi?".
+## Vəziyyət (08.12.2026, 07:47)
+Görülüb: dizayn, oxunaqlılıq qatı; T1 (İ/i normallaşdırma, bayramlar), T2 (dürüst M&V statusu + icraçı + demo bazası), T3 (UI düzəlişləri), T5 (requests), T6 (Nazirlik DEMO portfeli), T4 (3D əkiz düzəlişləri). Ətraflı: `docs/HESABAT.md`.
+Qalır: `.env`-ə Telegram tokeni (dövrənin 2-ci addımı), №1 (həftəsonu) üçün tədbir/ölçmə, 3D və portfelin brauzerdə vizual yoxlanışı, internetsiz quraşdırma sınağı (P11), nümayiş məşqi.
+Nümayiş axını: Hero → "İsraf haradan gəlir?" → №4 Çiller (3D fokus) → M&V "Tədbir işlədimi?" → Nazirlik Portfeli. Əvvəlcə `DEMO_HAZIRLA.bat` (server bağlı), sonra `VoltIz_BASLAT.bat`.

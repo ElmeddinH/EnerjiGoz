@@ -97,7 +97,7 @@ təmiz quraşdırmada portfel üçün `python scripts/portfel_qur.py` bir dəfə
 
 </details>
 
-## T4 — 3D əkiz Mərhələ A düzəlişləri · 08.12.2026 07:43 · bu bölmənin commit-i: "T4: ..."
+## T4 — 3D əkiz Mərhələ A düzəlişləri · 08.12.2026 07:43 · `70ec9f8`
 | | |
 |---|---|
 | A. Təkər | adi təkər səhifəni sürüşdürür, zoom yalnız Ctrl + təkər (toxunuşda iki barmaq); küncdə ipucu |
@@ -109,3 +109,11 @@ təmiz quraşdırmada portfel üçün `python scripts/portfel_qur.py` bir dəfə
 
 Qeyd: keçid ayları üçün qərar — aprel qış profilinə (SIMUL_HC №3 aprel–may: qazanxana görünür), may/oktyabr yay profilinə. P8-dəki "qış tapıntısı yay gün tipində 0 kVt" problemi bununla həll olunur.
 Açıq risk: 3D vizual yoxlama brauzerdə edilməyib (qabarcıq ölçüsü/şəffaflığı göz ilə tənzimlənə bilər: `twin3d.js` → `span * 0.075`).
+
+## Yekun · 08.12.2026 07:47
+| Addım | Nəticə |
+|---|---|
+| Tapşırıqlar | T1 `ed7acd1`, T2 `8bca9eb`, T3 `4b92a46`, T5 `3a718dd`, T6 `7be036d`, T4 `70ec9f8` — hamısı push edilib |
+| Nümayiş bazası | `demo_hazirla.py`: köhnə DB → `data/_arxiv/voltiz_20261208_074426.db`; A 7 tapıntı, №3 və №4 tədbirlə təsdiqli; "7 epizoddan 5-də normala qayıtdı · 2-i tədbirlə təsdiqli" |
+| Server | yenidən açıldı; `/api/health` ok, A və B keşdən hazır; A: 93 646.4 kVt·s (7.8%), 11 705.8 AZN, aktlar 5/7; portfel 36 obyekt; `app.js?v=17`, `styles.css?v=15` |
+| Açıq risklər | brauzerdə vizual yoxlama edilməyib (3D, portfel); Telegram tokeni boşdur (400, 401 deyil); `client_errors.log`-da köhnə serverdən 404 /api/portfolio qeydləri — `yoxla.py --temizle`; təmiz quraşdırmada `portfel_qur.py` bir dəfə |

@@ -8,6 +8,7 @@ data/_arxiv/
 data/uploads/
 data/bina_cache/
 data/model_cache/
+data/portfel/
 exports/
 _backup_ui_v1/
 logs/

@@ -226,6 +226,8 @@
       } else if (viewName === "mv" && state.mv) {
         renderCusumChart();
         renderActsBars();
+      } else if (viewName === "portfolio") {
+        renderPortfolioView();
       }
       if (window.Plotly) {
         document.querySelectorAll(`#view-${viewName} .js-plotly-plot`).forEach((gd) => {
@@ -2212,6 +2214,230 @@
     `;
   }
 
+  // ---------------- 8. NAZİRLİK PORTFELİ (T6) ----------------
+  // Bütün rəqəmlər /api/portfolio-dan (scripts/portfel_qur.py əvvəlcədən hesablayır); burada yalnız cəmlənir və süzülür.
+  const BES_COLORS = { A: "#2E7D4F", B: "#6BAA5A", C: "#B6C940", D: "#E3B341", E: "#D9822B", F: "#B8502F", G: "#7A2E17" };
+  const pf = { data: null, geo: null, filter: { city: "all", kind: "all", grade: "all" }, color: "waste", sel: null, loading: null };
+
+  async function loadPortfolio() {
+    if (pf.data) return;
+    if (!pf.loading) {
+      pf.loading = Promise.all([
+        apiFetch("/api/portfolio"),
+        fetch("/static/vendor/geo/azerbaijan.geojson").then((r) => (r.ok ? r.json() : null)),
+      ]).then(([d, g]) => {
+        pf.data = d;
+        pf.geo = g;
+        const w = d.conf_weights || {};
+        GLOSSARY.prioritet = `Auditor prioriteti = israf (AZN) × əminlik. Əminlik — tapıntıların israfa görə çəkili orta etibarlılığı: ${Object.entries(w).map(([k, v]) => `${k} ${v}`).join(", ")}. Çox israf + yüksək əminlik = auditor ilk ora getməlidir.`;
+      });
+    }
+    await pf.loading;
+  }
+
+  function pfFiltered() {
+    const f = pf.filter;
+    return (pf.data.objects || []).filter(
+      (o) => (f.city === "all" || o.city === f.city) && (f.kind === "all" || o.kind === f.kind) && (f.grade === "all" || o.bes_grade === f.grade)
+    );
+  }
+
+  async function renderPortfolioView() {
+    try {
+      await loadPortfolio();
+    } catch (err) {
+      $("#pfBadge").textContent = `Portfel yüklənmədi: ${err.message}`;
+      return;
+    }
+    const d = pf.data;
+    $("#pfBadge").textContent = d.badge || "DEMO PORTFEL";
+    if (!d.ready) {
+      $("#pfKpis").innerHTML = `<div class="kpi-tile info" style="grid-column:1/-1;"><div class="kpi-label">Portfel hazır deyil</div><div class="kpi-sub">${esc(d.hint || "")}</div></div>`;
+      return;
+    }
+    $("#pfPrioTip").innerHTML = tip("prioritet");
+    renderPfFilters();
+    const objs = pfFiltered();
+    const conn = objs.filter((o) => o.connected);
+    const off = objs.filter((o) => !o.connected);
+    const sum = (arr, k) => arr.reduce((a, o) => a + (Number(o[k]) || 0), 0);
+    const grades = Object.keys(BES_COLORS);
+    const gCount = Object.fromEntries(grades.map((g) => [g, conn.filter((o) => o.bes_grade === g).length]));
+    const gMax = Math.max(1, ...Object.values(gCount));
+    const top = conn.slice().sort((a, b) => b.priority - a.priority)[0];
+    $("#pfKpis").innerHTML = `
+      <div class="kpi-tile info"><div class="kpi-label">Neçə obyekt?</div><div class="kpi-val">${fmtNum(objs.length)}</div>
+        <div class="kpi-sub">${fmtNum(conn.length)} təhlil olunub · ${fmtNum(off.length)} qoşulmayıb · ${fmtNum(conn.filter((o) => o.source === "real").length)} real dataset</div></div>
+      <div class="kpi-tile waste"><div class="kpi-label">Cəmi israf</div><div class="kpi-val red">${fmtNum(sum(conn, "waste_kwh") / 1000, 1)} <span class="kpi-unit">MVt·s</span></div>
+        <div class="kpi-sub">≈ ${fmtNum(sum(conn, "waste_azn"))} AZN · ${fmtNum(sum(conn, "findings_count"))} tapıntı</div></div>
+      <div class="kpi-tile save"><div class="kpi-label">Qənaət potensialı</div><div class="kpi-val green">${fmtNum(sum(conn, "savings_cons_azn"))}–${fmtNum(sum(conn, "savings_base_azn"))} <span class="kpi-unit">AZN/il</span></div>
+        <div class="kpi-sub">Ehtiyatlı – gözlənilən ssenari ${tip("scen")}</div></div>
+      <div class="kpi-tile info"><div class="kpi-label">BES sinfi paylanması ${tip("bes")}</div>
+        <div class="pf-bes-dist">${grades.map((g) => `<div title="${g}: ${gCount[g]} obyekt"><span>${gCount[g] || ""}</span><i style="height:${(22 * gCount[g]) / gMax}px;background:${BES_COLORS[g]}"></i>${g}</div>`).join("")}</div></div>
+      <div class="kpi-tile waste"><div class="kpi-label">Auditor ilk hara?</div><div class="kpi-val" style="font-size:18px;">${top ? esc(top.id) : "—"}</div>
+        <div class="kpi-sub">${top ? `${esc(top.city || "ünvansız")} · ≈ ${fmtNum(top.waste_azn)} AZN israf` : "—"}</div></div>`;
+    if (!pf.sel || !objs.some((o) => o.id === pf.sel)) pf.sel = top ? top.id : objs[0] && objs[0].id;
+    renderPfMap(objs);
+    renderPfCard();
+    renderPfRank(objs);
+    renderPfProblems(conn);
+  }
+
+  function renderPfFilters() {
+    const all = pf.data.objects || [];
+    const uniq = (k) => Array.from(new Set(all.map((o) => o[k]).filter(Boolean))).sort((a, b) => String(a).localeCompare(String(b), "az"));
+    const group = (key, label, values) =>
+      `<div class="pf-filter-group"><span>${label}</span>${["all", ...values]
+        .map((v) => `<button class="chip ${pf.filter[key] === v ? "active" : ""}" data-k="${key}" data-v="${esc(v)}">${v === "all" ? "Hamısı" : esc(v)}</button>`)
+        .join("")}</div>`;
+    const box = $("#pfFilters");
+    box.innerHTML = group("city", "Şəhər", uniq("city")) + group("kind", "Tip", uniq("kind")) + group("grade", "Sinif", uniq("bes_grade"));
+    box.querySelectorAll(".chip").forEach((b) =>
+      b.addEventListener("click", () => {
+        pf.filter[b.dataset.k] = b.dataset.v;
+        renderPortfolioView();
+      })
+    );
+  }
+
+  function renderPfMap(objs) {
+    const el = $("#pfMap");
+    if (!window.Plotly || !el) return;
+    const traces = [];
+    if (pf.geo) {
+      const xs = [], ys = [];
+      pf.geo.features.forEach((ft) => {
+        const g = ft.geometry;
+        const polys = g.type === "MultiPolygon" ? g.coordinates : [g.coordinates];
+        polys.forEach((p) => {
+          p[0].forEach(([x, y]) => { xs.push(x); ys.push(y); });
+          xs.push(null); ys.push(null);
+        });
+      });
+      traces.push({ type: "scatter", mode: "lines", x: xs, y: ys, fill: "toself", fillcolor: "#E6EDE3", line: { color: "#8FA596", width: 1 }, hoverinfo: "skip", showlegend: false });
+    }
+    const placed = objs.filter((o) => o.lon != null && o.lat != null);
+    const conn = placed.filter((o) => o.connected);
+    const maxA = Math.max(1, ...conn.map((o) => o.annual_kwh || 0));
+    const size = (o) => 9 + 24 * Math.sqrt((o.annual_kwh || 0) / maxA);
+    const maxPct = Math.max(0.1, ...conn.map((o) => o.waste_pct || 0)); // sintetik və real eyni şkalada
+    const hover = (o) =>
+      `<b>${esc(o.name)}</b><br>${esc(o.city || "")} · ${esc(o.kind)}<br>İsraf: ${fmtNum(o.waste_kwh)} kVt·s (${fmtNum(o.waste_pct, 2)}%) · ≈ ${fmtNum(o.waste_azn)} AZN<br>BES sinfi: ${esc(o.bes_grade)} · tapıntı: ${o.findings_count}`;
+    const colorOf = (arr) =>
+      pf.color === "bes"
+        ? { color: arr.map((o) => BES_COLORS[o.bes_grade] || "#999") }
+        : { color: arr.map((o) => o.waste_pct || 0), colorscale: [[0, "#2E7D4F"], [0.5, "#E3B341"], [1, "#B8502F"]], cmin: 0, cmax: maxPct, showscale: true,
+            colorbar: { title: { text: "İsraf %", side: "right" }, thickness: 10, len: 0.6, x: 1.0 } };
+    [["sintetik", "circle"], ["real", "star"]].forEach(([src, sym]) => {
+      const arr = conn.filter((o) => o.source === src);
+      if (!arr.length) return;
+      traces.push({
+        type: "scatter", mode: src === "real" ? "markers+text" : "markers", x: arr.map((o) => o.lon), y: arr.map((o) => o.lat),
+        text: src === "real" ? arr.map((o) => `${o.id} (real)`) : undefined, textposition: "top center", textfont: { size: 11, color: "#12261A" },
+        customdata: arr.map((o) => o.id), hovertext: arr.map(hover), hoverinfo: "text", showlegend: false,
+        marker: Object.assign({ size: arr.map((o) => (src === "real" ? size(o) + 6 : size(o))), symbol: sym, line: { color: "#12261A", width: arr.map((o) => (o.id === pf.sel ? 2.5 : 0.6)) }, opacity: 0.9 },
+          colorOf(arr), src === "real" ? { showscale: false } : {}),
+      });
+    });
+    const offs = placed.filter((o) => !o.connected);
+    if (offs.length) {
+      traces.push({ type: "scatter", mode: "markers", x: offs.map((o) => o.lon), y: offs.map((o) => o.lat), customdata: offs.map((o) => o.id),
+        hovertext: offs.map((o) => `<b>${esc(o.name)}</b><br>${esc(o.note || "")}`), hoverinfo: "text", showlegend: false,
+        marker: { size: 12, symbol: "square", color: "#B9C2BB", line: { color: "#6F8275", width: 1 } } });
+    }
+    const latMid = 40.2;
+    window.Plotly.react(el, traces, {
+      font: BASE_FONT, margin: { l: 4, r: 4, t: 4, b: 4 }, paper_bgcolor: "#FFFFFF", plot_bgcolor: "#F5F8F3", hovermode: "closest",
+      xaxis: { visible: false, range: [44.6, 50.7], fixedrange: false },
+      yaxis: { visible: false, range: [38.3, 42.0], scaleanchor: "x", scaleratio: 1 / Math.cos((latMid * Math.PI) / 180) },
+      annotations: [{ xref: "paper", yref: "paper", x: 0.01, y: 0.02, xanchor: "left", yanchor: "bottom", showarrow: false,
+        text: esc(pf.data.badge || ""), font: { size: 10.5, color: "#6F8275" } }],
+    }, PLOT_CFG);
+    if (!el.dataset.pfBound) {
+      el.dataset.pfBound = "1";
+      el.on("plotly_click", (ev) => {
+        const id = ev && ev.points && ev.points[0] && ev.points[0].customdata;
+        if (id) { pf.sel = id; renderPfMap(pfFiltered()); renderPfCard(); }
+      });
+    }
+  }
+
+  function renderPfCard() {
+    const box = $("#pfCard");
+    const o = (pf.data.objects || []).find((x) => x.id === pf.sel);
+    if (!o) { box.innerHTML = `<p class="panel-subtitle">Obyekt seçin.</p>`; return; }
+    const head = `<span class="pill ${o.source === "real" ? "pill-dark" : "pill-gray"}">${o.source === "real" ? "Real dataset" : "Sintetik obyekt"}</span>
+      <h3>${esc(o.name)}</h3><div class="pf-meta">${esc(o.city || "Ünvan datada yoxdur")} · ${esc(o.kind)} · ${fmtNum(o.area_m2)} m²</div>`;
+    if (!o.connected) {
+      box.innerHTML = head + `<div class="pf-note"><b>${esc(o.note || "")}</b><br>Sənaye obyektində baza modeli istehsal həcmini tələb edir — nəticə göstərilmir, uydurulmur.</div>`;
+      return;
+    }
+    const finds = (o.findings || []).slice().sort((a, b) => b.waste_kwh - a.waste_kwh);
+    box.innerHTML = head + `
+      <div class="mini-stats mini-stats-2">
+        <div class="mini-stat"><span>İsraf</span><b>${fmtNum(o.waste_kwh)} kVt·s</b><small>${fmtNum(o.waste_pct, 2)}% · ≈ ${fmtNum(o.waste_azn)} AZN</small></div>
+        <div class="mini-stat"><span>Prioritet ${tip("prioritet")}</span><b>${fmtNum(o.priority)}</b><small>əminlik ${fmtNum(o.confidence, 2)}</small></div>
+        <div class="mini-stat"><span>BES sinfi</span><b><span class="pf-grade" style="background:${BES_COLORS[o.bes_grade] || "#999"}">${esc(o.bes_grade)}</span></b><small>${fmtNum(o.eui_kwh_m2, 1)} kVt·s/m²</small></div>
+        <div class="mini-stat"><span>Qənaət potensialı</span><b>${fmtNum(o.savings_cons_azn)}–${fmtNum(o.savings_base_azn)}</b><small>AZN/il</small></div>
+      </div>
+      ${finds.length ? finds.map((f) => `<div class="pf-find"><span>${esc(codeLabel(f.code))}<br><small style="color:#6F8275">${fmtDay(f.start)} – ${fmtDay(f.end)} · ${esc(f.part)}</small></span><b>${fmtNum(f.waste_kwh)} kVt·s</b></div>`).join("")
+        : `<div class="pf-find"><span>✓ Problem tapılmadı</span></div>`}
+      ${o.source === "sintetik" && o.injected ? `<div class="pf-note">${o.injected.length ? `Sınaq üçün yerləşdirilmiş nasazlıq: ${o.injected.map((i) => esc(i.desc)).join("; ")}.` : "Təmiz obyekt — heç bir nasazlıq yerləşdirilməyib."} Mühərrik bunu bilmir, datadan özü tapır.</div>` : ""}
+      ${o.location_note ? `<div class="pf-note">${esc(o.location_note)}</div>` : ""}
+      <button class="btn btn-primary pf-open-btn" style="margin-top:12px;width:100%;">İş Masasında aç →</button>`;
+    box.querySelector(".pf-open-btn").addEventListener("click", () => openPortfolioObject(o.id));
+  }
+
+  function renderPfRank(objs) {
+    const tbody = $("#pfRankTable tbody");
+    const conn = objs.filter((o) => o.connected).sort((a, b) => b.priority - a.priority);
+    const off = objs.filter((o) => !o.connected);
+    tbody.innerHTML =
+      conn.map((o, i) => `
+      <tr class="clickable-row ${o.id === pf.sel ? "selected-row" : ""}" data-oid="${esc(o.id)}">
+        <td><span class="no-badge">${i + 1}</span></td>
+        <td><div class="prob-title">${esc(o.id)}${o.source === "real" ? ` <span class="pill pill-dark">real</span>` : ""}</div><div class="prob-sub">${esc(o.kind)}${o.findings_count ? ` · ${o.findings_count} tapıntı` : " · problem yoxdur"}</div></td>
+        <td>${esc(o.city || "—")}</td>
+        <td>${fmtNum(o.area_m2)}</td>
+        <td style="white-space:nowrap;"><b>${fmtNum(o.waste_kwh)}</b> <span class="prob-sub">${fmtNum(o.waste_pct, 2)}%</span></td>
+        <td style="font-weight:700;white-space:nowrap;">${fmtNum(o.waste_azn)}</td>
+        <td>${fmtNum(o.confidence, 2)}</td>
+        <td style="font-weight:800;color:#B8502F;">${fmtNum(o.priority)}</td>
+        <td><span class="pf-grade" style="background:${BES_COLORS[o.bes_grade] || "#999"}">${esc(o.bes_grade)}</span></td>
+        <td><button class="btn btn-sm">Aç →</button></td>
+      </tr>`).join("") +
+      off.map((o) => `
+      <tr class="pf-off"><td>—</td><td><div class="prob-title">${esc(o.id)}</div><div class="prob-sub">${esc(o.kind)}</div></td><td>${esc(o.city || "—")}</td><td>${fmtNum(o.area_m2)}</td>
+        <td colspan="6"><span class="pill pill-gray">${esc(o.note || "")}</span></td></tr>`).join("");
+    tbody.querySelectorAll("tr[data-oid]").forEach((tr) => tr.addEventListener("click", () => openPortfolioObject(tr.dataset.oid)));
+  }
+
+  function renderPfProblems(conn) {
+    const by = {};
+    conn.forEach((o) => (o.findings || []).forEach((f) => {
+      const r = (by[f.code] = by[f.code] || { code: f.code, objs: new Set(), azn: 0 });
+      r.objs.add(o.id);
+      r.azn += f.waste_azn || 0;
+    }));
+    const rows = Object.values(by).sort((a, b) => b.objs.size - a.objs.size || b.azn - a.azn);
+    const maxN = Math.max(1, ...rows.map((r) => r.objs.size));
+    $("#pfProblems").innerHTML = rows.length
+      ? rows.map((r) => `<div class="pf-prob"><div><b>${esc(codeLabel(r.code))}</b><div class="share-bar"><span style="width:${((100 * r.objs.size) / maxN).toFixed(1)}%"></span></div></div>
+          <div><b>${fmtNum(r.objs.size)}</b> obyekt</div><div>≈ <b>${fmtNum(r.azn)}</b> AZN</div></div>`).join("")
+      : `<p class="panel-subtitle">Seçilmiş obyektlərdə problem tapılmayıb.</p>`;
+  }
+
+  async function openPortfolioObject(id) {
+    try {
+      showToast("Obyekt İş Masasında açılır…");
+      const res = await apiFetch(`/api/portfolio/${encodeURIComponent(id)}/open`, { method: "POST" });
+      await initWorkspaces(res.ws_id);
+      switchView("workbench");
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
   // ---------------- 7. CANLI SINAQ & RƏSMİ HAKATON CƏDVƏLİ ----------------
 
   function renderOfficialPreview() {
@@ -2296,6 +2522,15 @@
     // Obyekt seçimi
     $("#wsSelect").addEventListener("change", (e) => {
       if (e.target.value) loadWorkspace(e.target.value);
+    });
+
+    // Portfel: xəritənin rəng rejimi
+    document.querySelectorAll("#pfColorMode .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#pfColorMode .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        pf.color = btn.dataset.mode;
+        if (pf.data) renderPfMap(pfFiltered());
+      });
     });
 
     // Zaman sırası rejim düymələri

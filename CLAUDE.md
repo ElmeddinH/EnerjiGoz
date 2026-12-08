@@ -13,9 +13,10 @@ Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.p
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
 .venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
-python -m unittest discover -s tests    # 31 test, ≈1–2 dəq
+python -m unittest discover -s tests    # 37 test, ≈1–2 dəq
 python scripts/qizil_nusxe.py --muqayise  # nəticə dəyişməyibmi? → "FƏRQ YOX"
 python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
+python scripts/portfel_qur.py    # Nazirlik DEMO portfeli → data/portfel/ (bir dəfə, ~75 san)
 python scripts/demo_hazirla.py   # (DEMO_HAZIRLA.bat) nümayiş bazası: köhnə data/voltiz.db → data/_arxiv/, A №3 və №4 tədbirlə; server bağlı olmalıdır
 ```
 Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım deyil, brauzerdə **Ctrl+F5** kifayətdir
@@ -41,15 +42,18 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `voltiz/mv_esco.py` | IPMVP Seçim C qənaət aktları, 3 ssenari, portfel, BES pasportu |
 | `voltiz/twin.py` | Avadanlıq simulyasiyası; `compute_floor_load` yükü mərtəbələrə/avadanlığa bölür (`/floor_load`) |
 | `voltiz/bina_qur.py` | Parametrik 3D bina (yalnız stdlib): sahə/mərtəbə/otaq → GLB + bina.json; keş `data/bina_cache/`. Sxem: `docs/BINA_JSON.md` |
+| `voltiz/portfel.py` | DEMO portfel (T6): A-nın baza modelindən sintetik obyektlər (sahə, şəhər temperaturu, səmərəlilik, `mv_esco.inject_fault`), seed 2025; hər biri tam pipeline-dan keçir. `scripts/portfel_qur.py` → `data/portfel/portfel.json`; API `/api/portfolio`, `/api/portfolio/{id}/open` |
 | `voltiz/storage.py` | SQLite (`data/voltiz.db`, gitignore) — insidentlər, yoxlama siyahısı, audit |
 | `voltiz/telegram_gateway.py` | Telegram bot (yalnız `.env` tokeni ilə) |
 | `voltiz/exporter.py` | Rəsmi 7 sütunlu cədvəl və tam M&V Excel |
-| `static/index.html`, `styles.css`, `app.js` | SPA: 7 bölmə (İş Masası, Forensika, 3D Əkiz, İnsident, M&V, Pasport, Canlı Sınaq). `?bolme=twin`, `?tapinti=4` |
+| `static/index.html`, `styles.css`, `app.js` | SPA: 8 bölmə (İş Masası, Forensika, 3D Əkiz, İnsident, M&V, Pasport, Canlı Sınaq, Nazirlik Portfeli). `?bolme=twin`, `?bolme=portfolio`, `?tapinti=4` |
 | `static/twin3d.js` | three.js 3D bina görünüşü (ES modul, `app.js` onu `import()` ilə yükləyir; WebGL yoxdursa Plotly qalır) |
+| `static/vendor/geo/azerbaijan.geojson` | Natural Earth 1:10m admin-0 (public domain), Naxçıvan və Qarabağ daxil — `tests/test_portfel.py` yoxlayır |
 | `static/vendor/three/` | three.js r186 (MIT) + OrbitControls, GLTFLoader; `index.html`-də importmap. CDN yoxdur |
 | `tests/test_voltiz.py` | 8 test (API, ixrac, oflayn/token invariantları) |
 | `tests/test_bina.py` | 6 test (GLB başlığı/node-lar/extras, ölçü < 3 MB, fərziyyələr, yük cəmi, endpoint < 5 san) |
 | `tests/test_baseline_parallel.py`, `tests/test_model_cache.py` | 9 test: paralel = ardıcıl (bit-bit), fallback; keş miss→hit eyni, açar data/kod ilə dəyişir |
+| `tests/test_portfel.py` | 6 test: sərhəd nöqtələri, sabit seed + anonim adlar, anomaliyalı/təmiz obyekt real pipeline, portfel API |
 | `tests/test_ingest_norm.py` | 7 test: "İş günü"/"İŞ GÜNÜ" normallaşdırma (`norm_text`), sütun nümunələri kiçik hərflə, iş günü sütunu yoxdur/eyni dəyər → təqvim + `data_warnings` |
 | `scripts/qizil_nusxe.py`, `tests/golden/` | Qızıl nüsxə: optimallaşdırmadan əvvəlki API nəticələri; `--muqayise` |
 | `scripts/yoxla.py` | Diaqnostika (yuxarıya bax) |
@@ -72,7 +76,8 @@ Köhnə UI ehtiyat nüsxəsi: `_backup_ui_v1/` (gitignore-dadır, yalnız lokal)
 4. **Token heç vaxt koda/commit-ə düşmür** — yalnız `.env` (gitignore). test_07 token regex-i ilə yoxlayır; koda 8–11 rəqəmli + `:` ardıcıllığı yazma.
 5. **test_08** `GET /` cavabında "Voltİz" sözünü axtarır — `<title>`-da qalmalıdır.
 6. Mövcud DOM ID-lərini silmə/adını dəyişmə: `app.js` onlara bağlıdır.
-7. Səbəb **fərziyyədir**, 3D əkiz və avadanlıq bölgüsü **simulyasiyadır** — UI-da "ölçülüb" kimi göstərmə. 3D bina **parametrikdir, real kontur deyil**; "SİMULYASİYA" nişanı qalmalıdır.
+7. Portfeldəki obyektlər **sintetikdir** (A və B istisna) — "DEMO PORTFEL" nişanı qalmalıdır; real şirkət/zavod adı yazılmır, sənaye obyektinə nəticə uydurulmur.
+   Səbəb **fərziyyədir**, 3D əkiz və avadanlıq bölgüsü **simulyasiyadır** — UI-da "ölçülüb" kimi göstərmə. 3D bina **parametrikdir, real kontur deyil**; "SİMULYASİYA" nişanı qalmalıdır.
 8. UI mətni münsif üçün sadə olmalıdır: texniki termin lazımdırsa, yanına `tip("açar")` ilə izah qoy; kod adları (`WEEKEND`) əvəzinə `codeLabel()` / `codeShort()`.
 9. Yeni paket əlavə etmə (nümayiş noutbuku internetsizdir); lazımdırsa, əvvəl soruş.
 

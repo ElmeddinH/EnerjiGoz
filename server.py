@@ -24,11 +24,12 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 import uvicorn
 
-from voltiz import baseline, bina_qur, exporter, forensics, ingest, mv_esco, storage, telegram_gateway, twin
+from voltiz import baseline, bina_qur, exporter, forensics, ingest, mv_esco, portfel, storage, telegram_gateway, twin
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 BINA_CACHE_DIR = DATA_DIR / "bina_cache"   # parametrik 3D bina keşi (gitignore)
+PORTFEL_DIR = DATA_DIR / "portfel"  # DEMO portfel (T6): scripts/portfel_qur.py yazır (gitignore)
 MODEL_CACHE_DIR = DATA_DIR / "model_cache"  # baza modeli parametrləri keşi (gitignore; VOLTIZ_MODEL_CACHE=0 söndürür)
 _BINA_LOCK = threading.Lock()
 UPLOAD_DIR = DATA_DIR / "uploads"
@@ -535,6 +536,50 @@ async def api_incident_action(request: Request) -> JSONResponse:
     return JSONResponse({"ok": True, "incident": updated, "acts": mv_data["acts"], "acts_summary": mv_data["acts_summary"]})
 
 
+_PORTFEL_CACHE: dict[str, Any] = {"mtime": None, "data": None}
+
+
+def _load_portfel() -> dict[str, Any] | None:
+    path = PORTFEL_DIR / "portfel.json"
+    if not path.exists():
+        return None
+    mtime = path.stat().st_mtime
+    if _PORTFEL_CACHE["mtime"] != mtime:
+        _PORTFEL_CACHE.update(mtime=mtime, data=json.loads(path.read_text(encoding="utf-8")))
+    return _PORTFEL_CACHE["data"]
+
+
+async def api_portfolio(request: Request) -> JSONResponse:
+    """DEMO portfel: əvvəlcədən hesablanmış nəticələr (hər obyekt Voltİz mühərriki ilə təhlil olunub)."""
+    data = _load_portfel()
+    if data is None:
+        return JSONResponse({"ready": False, "badge": portfel.BADGE,
+                             "hint": "Portfel hələ hesablanmayıb: python scripts/portfel_qur.py işlət"})
+    return JSONResponse({"ready": True, **data})
+
+
+async def api_portfolio_open(request: Request) -> JSONResponse:
+    """Portfel obyektini iş masasında açır: real obyekt → öz iş mühiti; sintetik → CSV-dən iş mühiti (model keşdən)."""
+    obj_id = request.path_params["obj_id"]
+    data = _load_portfel()
+    obj = next((o for o in (data or {}).get("objects", []) if o.get("id") == obj_id), None)
+    if obj is None:
+        return JSONResponse({"error": "Obyekt tapılmadı."}, status_code=404)
+    if not obj.get("connected"):
+        return JSONResponse({"error": f"{obj['name']}: {portfel.INDUSTRIAL_NOTE}"}, status_code=400)
+    if obj.get("ws_id"):
+        if not STORE.get_workspace(obj["ws_id"]):
+            _bootstrap_default_workspaces()
+        return JSONResponse({"ws_id": obj["ws_id"]})
+    csv = PORTFEL_DIR / str(obj["csv"])
+    if not csv.exists():
+        return JSONResponse({"error": "Obyektin datası tapılmadı — scripts/portfel_qur.py-ni yenidən işlət."}, status_code=404)
+    ws_id = "pf_" + obj_id.lower().replace("-", "_")
+    STORE.upsert_workspace(ws_id=ws_id, name=obj["name"], data_path=str(csv), equip_path=None,
+                           area_m2=float(obj["area_m2"]), floors=int(obj["floors"]), rooms_per_floor=int(obj["rooms_per_floor"]))
+    return JSONResponse({"ws_id": ws_id})
+
+
 async def api_telegram_sync(request: Request) -> JSONResponse:
     token = telegram_gateway.load_bot_token(ROOT)
     if not token:
@@ -670,6 +715,8 @@ routes = [
     Route("/api/workspaces/{ws_id}/export/official.xlsx", api_export_official, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/export/full.xlsx", api_export_full, methods=["GET"]),
     Route("/api/telegram/sync", api_telegram_sync, methods=["POST"]),
+    Route("/api/portfolio", api_portfolio, methods=["GET"]),
+    Route("/api/portfolio/{obj_id}/open", api_portfolio_open, methods=["POST"]),
     Mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static"),
 ]
 

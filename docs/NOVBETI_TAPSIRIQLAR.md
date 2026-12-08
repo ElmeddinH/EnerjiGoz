@@ -66,7 +66,7 @@ G) PCFSoftShadowMap → PCFShadowMap.  H) Daxili şkala #2E7D4F → #E3B341 → 
 ## T5 — P10 ✅
 `requests`-i `requirements.txt`-ə əlavə et (artıq .venv-dədir, testlər üçün — icazə verilib), versiyanı .venv-dəki ilə sabitlə. P10-u bağla.
 
-## T6 — NAZİRLİK PORTFEL PANELİ (xəritə + reytinq)  · əvvəl PLAN, təsdiq gözlə
+## T6 — NAZİRLİK PORTFEL PANELİ (xəritə + reytinq)  · əvvəl PLAN, təsdiq gözlə ✅
 Məqsəd: Energetika Nazirliyi / EİS baxışı — "1 bina → 100 obyekt". Qanun 359-VIQ: ≥10 000 m² və ya ≥250 t n.e. obyektlər
 məcburi enerji idarəetməsinə düşür; nazirliyin auditorları ildə bir hesabat görür. Panel: hansı obyektə ilk növbədə auditor göndərmək lazımdır.
 QAYDALAR (pozma):

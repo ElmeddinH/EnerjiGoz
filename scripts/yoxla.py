@@ -158,6 +158,18 @@ def check_api() -> None:
             for ex in ("official.xlsx", "full.xlsx"):
                 st, body, dt = _get(f"{base}/api/workspaces/{ws}/export/{ex}")
                 add(f"{ws}/export/{ex}", st == 200 and body[:2] == b"PK", f"{st} · {len(body) // 1024} KB · {dt:.2f} san")
+        # T6: Nazirlik portfeli (data/portfel/ əvvəlcədən hesablanır) və oflayn sərhəd faylı
+        st, body, dt = _get(f"{base}/api/portfolio")
+        if st != 200:
+            add("portfel (T6)", False, f"HTTP {st}")
+        else:
+            pj = json.loads(body)
+            objs = pj.get("objects", [])
+            add("portfel (T6)", True if pj.get("ready") else None,
+                f"{len(objs)} obyekt, {sum(1 for o in objs if o.get('connected'))} təhlil olunub · {dt:.2f} san" if pj.get("ready")
+                else pj.get("hint", "hazır deyil"))
+        st, body, dt = _get(f"{base}/static/vendor/geo/azerbaijan.geojson")
+        add("sərhəd GeoJSON (oflayn)", st == 200 and b"MultiPolygon" in body, f"{st} · {len(body) // 1024} KB")
     finally:
         srv.should_exit = True
         th.join(timeout=5)

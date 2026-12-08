@@ -333,6 +333,51 @@ def compute_mv_and_passport(
     }
 
 
+FAULT_TYPES = ("night_ac", "cycling_boiler", "freon_leak", "simul_hc")
+
+
+def inject_fault(clean_df: pd.DataFrame, fault_type: str, shift_days: int = 0, amp: float = 1.0) -> dict[str, Any]:
+    """Təmiz datanın üzərinə məlum nasazlıq yerləşdirir (yerində dəyişir). Canlı sınaq və demo portfel bunu işlədir.
+
+    shift_days — pəncərəni günlərlə sürüşdürür, amp — gücü miqyaslayır (bina sahəsinə görə). Default: canlı sınaq.
+    """
+    d_min = pd.Timestamp(clean_df["date"].min()) + pd.Timedelta(days=int(shift_days))
+    true_kwh = 0.0
+    if fault_type == "night_ac":
+        t0, t1 = d_min + pd.Timedelta(days=160), d_min + pd.Timedelta(days=175)
+        expected_part = "gecə"
+        inj_mask = clean_df["date"].between(t0, t1) & clean_df["h"].isin([23, 0, 1, 2, 3, 4])
+        added_kw = 24.0 * amp
+        desc = f"Gecə kondisioner açıq qalıb (16 gün, 23:00–04:59, +{added_kw:.0f} kVt)"
+    elif fault_type == "cycling_boiler":
+        t0, t1 = d_min + pd.Timedelta(days=65), d_min + pd.Timedelta(days=82)
+        expected_part = "gecə"
+        inj_mask = clean_df["date"].between(t0, t1) & (~clean_df["h"].isin(range(8, 18))) & (clean_df["h"] % 3 == 0)
+        added_kw = 28.0 * amp
+        desc = f"Hər 3 saatdan bir özü qoşulan boyler/kompressor dövriyyəsi (18 gün, +{added_kw:.0f} kVt pik)"
+    elif fault_type == "freon_leak":
+        t0, t1 = d_min + pd.Timedelta(days=185), d_min + pd.Timedelta(days=208)
+        expected_part = "iş saatları"
+        inj_mask = clean_df["date"].between(t0, t1) & clean_df["work"] & clean_df["h"].between(8, 17)
+        days_span = (clean_df.loc[inj_mask, "date"] - t0).dt.days.to_numpy(float)
+        ramp = (45.0 + 4.2 * days_span) * amp
+        clean_df.loc[inj_mask, "kwh"] += ramp
+        true_kwh = float(np.sum(ramp))
+        added_kw = 0.0
+        desc = f"Tədricən artan freon sızması / çiller deqradasiyası (+{45.0 * amp:.0f} → +{140.0 * amp:.0f} kVt)"
+    else:  # simul_hc
+        t0, t1 = d_min + pd.Timedelta(days=98), d_min + pd.Timedelta(days=114)
+        expected_part = "iş saatları"
+        inj_mask = clean_df["date"].between(t0, t1) & clean_df["work"] & clean_df["h"].between(8, 17)
+        added_kw = 58.0 * amp
+        desc = f"Keçid mövsümündə eyni vaxtda isitmə və soyutma (17 təqvim günü, +{added_kw:.0f} kVt)"
+
+    if added_kw > 0:
+        clean_df.loc[inj_mask, "kwh"] += added_kw
+        true_kwh = float(inj_mask.sum() * added_kw)
+    return {"t0": t0, "t1": t1, "part": expected_part, "desc": desc, "true_kwh": true_kwh, "type": fault_type}
+
+
 def run_live_stress_test(bds: BuildingDataset, model: BaselineModel, fault_type: str = "night_ac", seed: int = 42) -> dict[str, Any]:
     """Təmizlənmiş fiziki baza üzərinə məlum sintetik nasazlıq yerləşdirir və rəsmi hakaton meyarları ilə qiymətləndirir."""
     rng = np.random.default_rng(seed)
@@ -342,39 +387,8 @@ def run_live_stress_test(bds: BuildingDataset, model: BaselineModel, fault_type:
     noise = rng.normal(0.0, 3.2, size=len(clean_df))
     clean_df["kwh"] = np.maximum(15.0, base_pred + noise)
 
-    d_min = pd.Timestamp(clean_df["date"].min())
-    if fault_type == "night_ac":
-        t0, t1 = d_min + pd.Timedelta(days=160), d_min + pd.Timedelta(days=175)
-        expected_part = "gecə"
-        inj_mask = clean_df["date"].between(t0, t1) & clean_df["h"].isin([23, 0, 1, 2, 3, 4])
-        added_kw = 24.0
-        desc = "Gecə kondisioner açıq qalıb (16 gün, 23:00–04:59, +24 kVt)"
-    elif fault_type == "cycling_boiler":
-        t0, t1 = d_min + pd.Timedelta(days=65), d_min + pd.Timedelta(days=82)
-        expected_part = "gecə"
-        inj_mask = clean_df["date"].between(t0, t1) & (~clean_df["h"].isin(range(8, 18))) & (clean_df["h"] % 3 == 0)
-        added_kw = 28.0
-        desc = "Hər 3 saatdan bir özü qoşulan boyler/kompressor dövriyyəsi (18 gün, +28 kVt pik)"
-    elif fault_type == "freon_leak":
-        t0, t1 = d_min + pd.Timedelta(days=185), d_min + pd.Timedelta(days=208)
-        expected_part = "iş saatları"
-        inj_mask = clean_df["date"].between(t0, t1) & clean_df["work"] & clean_df["h"].between(8, 17)
-        days_span = (clean_df.loc[inj_mask, "date"] - t0).dt.days.to_numpy(float)
-        ramp = 45.0 + 4.2 * days_span
-        clean_df.loc[inj_mask, "kwh"] += ramp
-        true_kwh = float(np.sum(ramp))
-        added_kw = 0.0
-        desc = "Tədricən artan freon sızması / çiller deqradasiyası (+45 → +140 kVt)"
-    else:  # simul_hc
-        t0, t1 = d_min + pd.Timedelta(days=98), d_min + pd.Timedelta(days=114)
-        expected_part = "iş saatları"
-        inj_mask = clean_df["date"].between(t0, t1) & clean_df["work"] & clean_df["h"].between(8, 17)
-        added_kw = 58.0
-        desc = "Keçid mövsümündə eyni vaxtda isitmə və soyutma (17 təqvim günü, +58 kVt)"
-
-    if added_kw > 0:
-        clean_df.loc[inj_mask, "kwh"] += added_kw
-        true_kwh = float(inj_mask.sum() * added_kw)
+    inj = inject_fault(clean_df, fault_type)
+    t0, t1, expected_part, desc, true_kwh = inj["t0"], inj["t1"], inj["part"], inj["desc"], inj["true_kwh"]
 
     synth_bds = BuildingDataset(
         df=clean_df,

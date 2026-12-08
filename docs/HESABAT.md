@@ -33,9 +33,66 @@ Açıq risklər: demo bazası server bağlı olanda qurulmalıdır (skript yoxla
 
 Açıq risk: brauzerdə vizual yoxlama bu sessiyada edilməyib (brauzer aləti yoxdur) — Ctrl+F5 ilə bax: M&V sətir sonu mətnləri sağ kənara sığırmı.
 
-## T5 — P10: requests · 08.12.2026 07:23 · bu bölmənin commit-i: "T5: ..."
+## T5 — P10: requests · 08.12.2026 07:23 · `3a718dd`
 | | |
 |---|---|
 | Dəyişiklik | `requirements.txt`: `requests==2.34.2` (.venv versiyası; asılılıqları artıq quraşdırılıb) |
 | Sənəd | VEZIYYET: P10 və P9 həll edildi |
 | Yoxlama | qızıl nüsxə FƏRQ YOX; 31/31; yoxla.py "paket requests: 2.34.2" |
+
+## T6 — Nazirlik portfel paneli · 08.12.2026 07:36 · bu bölmənin commit-i: "T6: ..."
+| | |
+|---|---|
+| Nə | Yeni bölmə "Nazirlik Portfeli" (rels ikonu, `?bolme=portfolio`): KPI, oflayn xəritə (Plotly lon/lat, CDN/tile yox), "Auditor üçün prioritet" reytinqi, ən çox rast gələn problemlər, sağda obyekt kartı, chip filtrlər (şəhər/tip/sinif), rəng: israf % / BES sinfi |
+| Portfel | 36 obyekt: 30 sintetik inzibati (6-sı təmiz) + 4 sənaye (boz, "qoşulmayıb — istehsal datası lazımdır", nəticə yox) + A (real, Bakı — datada şəhər var, dəqiq ünvan yox) + B (real, ünvan yoxdur → xəritədə yox) |
+| Precompute | `scripts/portfel_qur.py`: 73.1 san (30 obyekt, orta 2.4 san/obyekt, 8 işçili hovuz) → `data/portfel/` (gitignore); seed 2025 — təkrarlanan |
+| Mühərrikin yoxlanışı | 51 yerləşdirilmiş nasazlığın 51-i tapıldı (dövr üst-üstə), kVt·s xətası median 1%, 51/51 ≤30%; 6 təmiz obyektdə 0 tapıntı; artıq tapıntı 0 |
+| Cəmi (32 təhlil olunan) | israf 610 210.4 kVt·s ≈ 76 276 AZN · BES: A 1, B 10, C 20, D 1 · prioritet №1: A binası (10 984), sonra Obyekt-034 Sumqayıt (6 933) |
+| Sərhəd | Natural Earth 1:10m admin-0 (public domain) → `static/vendor/geo/azerbaijan.geojson` (20 KB, 6 poliqon, Naxçıvan daxil). Avtomatik test: Naxçıvan, Xankəndi, Şuşa, Bakı + 10 şəhər koordinatı poliqonun içində ✓ |
+| Ardıcıllıq | portfeldən açılan obyekt İş Masasında eyni rəqəmi verir (Obyekt-006/018/020 və A yoxlandı), model keşdən: 0.4 san |
+| Testlər | `tests/test_portfel.py` 6 test (sərhəd, seed/anonim adlar, anomaliyalı və təmiz obyekt real pipeline, API); cəmi 37/37; qızıl nüsxə FƏRQ YOX; `yoxla.py` portfeli və GeoJSON-u yoxlayır |
+| Refaktor | `mv_esco.inject_fault` canlı sınaqdan çıxarıldı — canlı sınağın 4 növü köhnə kodla bit-bit eyni (yoxlanıb) |
+
+**Qərar (geri qaytarıla bilər):** təsdiqlənmiş dəyişənlərə (sahə 0.4–2.5×, şəhər temperaturu, nasazlıqlar) **səmərəlilik əmsalı 0.85–1.25×** əlavə etdim
+(`voltiz/portfel.py`, bir sətir) — onsuz bütün obyektlər A-nın EUI-ni təkrarlayır və BES paylanması tək sinif olurdu. Nəticədə sinif B–D arasında paylanır.
+İsraf faizi sintetiklərdə (0–2.3%) A-dan (7.8%) aşağıdır: etalon "təmiz" proqnozdur, A-nın öz həftəsonu israfı köçürülmür — dürüst nəticədir.
+
+Açıq risklər: brauzerdə vizual yoxlama edilməyib (Ctrl+F5 + server restart lazımdır — işləyən server köhnə koddadır, 07:33-də `404 /api/portfolio` jurnalda var);
+təmiz quraşdırmada portfel üçün `python scripts/portfel_qur.py` bir dəfə işlədilməlidir (~75 san).
+
+<details><summary>30 sintetik obyekt (prioritet sırası ilə)</summary>
+
+| # | Obyekt | Şəhər | m² | Yerləşdirilib | Tapıldı | İsraf kVt·s (%) | AZN | BES | Prioritet |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | Obyekt-034 | Sumqayıt | 42 200 | freon sızması + isitmə+soyutma + gecə kondisioner | 3 | 55 461.4 (2.07%) | 6 932.7 | C | 6 932.7 |
+| 2 | Obyekt-076 | Naxçıvan | 35 000 | freon sızması + boyler dövriyyəsi + gecə kondisioner | 4 | 53 572.8 (2.08%) | 6 696.6 | D | 6 696.6 |
+| 3 | Obyekt-074 | Xankəndi | 38 000 | boyler dövriyyəsi + isitmə+soyutma + freon sızması | 3 | 42 503.0 (2.11%) | 5 312.9 | B | 5 312.9 |
+| 4 | Obyekt-021 | Şəki | 29 200 | isitmə+soyutma + freon sızması + boyler dövriyyəsi | 3 | 36 546.9 (2.23%) | 4 568.3 | B | 4 568.3 |
+| 5 | Obyekt-073 | Bakı | 32 300 | freon sızması + isitmə+soyutma + gecə kondisioner | 3 | 33 353.6 (1.60%) | 4 169.2 | C | 4 169.2 |
+| 6 | Obyekt-025 | Bakı | 35 800 | freon sızması | 1 | 32 085.3 (1.58%) | 4 010.7 | B | 4 010.7 |
+| 7 | Obyekt-033 | Quba | 29 400 | isitmə+soyutma + freon sızması | 2 | 28 071.2 (1.54%) | 3 508.8 | C | 3 508.8 |
+| 8 | Obyekt-081 | Gəncə | 21 800 | gecə kondisioner + freon sızması + isitmə+soyutma | 3 | 24 415.3 (2.00%) | 3 052.0 | B | 3 052.0 |
+| 9 | Obyekt-006 | Naxçıvan | 15 800 | isitmə+soyutma + gecə kondisioner + freon sızması | 3 | 22 558.1 (2.33%) | 2 819.7 | C | 2 819.7 |
+| 10 | Obyekt-022 | Bakı | 23 100 | gecə kondisioner + freon sızması | 2 | 20 766.9 (1.28%) | 2 595.8 | C | 2 595.8 |
+| 11 | Obyekt-020 | Şuşa | 23 100 | freon sızması + boyler dövriyyəsi | 2 | 19 178.6 (1.41%) | 2 397.4 | C | 2 397.4 |
+| 12 | Obyekt-044 | Bakı | 17 000 | gecə kondisioner + freon sızması | 2 | 17 786.2 (1.71%) | 2 223.3 | C | 2 223.3 |
+| 13 | Obyekt-043 | Şəki | 14 900 | gecə kondisioner + freon sızması | 2 | 17 129.8 (1.95%) | 2 141.2 | C | 2 141.2 |
+| 14 | Obyekt-030 | Naxçıvan | 33 100 | isitmə+soyutma + boyler dövriyyəsi | 2 | 16 255.2 (0.82%) | 2 031.9 | C | 2 031.9 |
+| 15 | Obyekt-018 | Gəncə | 13 600 | boyler dövriyyəsi + freon sızması + gecə kondisioner | 3 | 16 246.8 (1.84%) | 2 030.8 | C | 2 030.8 |
+| 16 | Obyekt-052 | Mingəçevir | 15 500 | freon sızması + gecə kondisioner | 2 | 16 083.5 (1.93%) | 2 010.5 | B | 2 010.5 |
+| 17 | Obyekt-042 | Şuşa | 11 900 | isitmə+soyutma + gecə kondisioner + freon sızması | 3 | 15 428.6 (2.16%) | 1 928.5 | C | 1 876.5 |
+| 18 | Obyekt-056 | Bakı | 24 200 | isitmə+soyutma + boyler dövriyyəsi | 2 | 10 254.8 (0.59%) | 1 281.8 | C | 1 281.8 |
+| 19 | Obyekt-086 | Gəncə | 21 100 | isitmə+soyutma + gecə kondisioner | 2 | 8 138.0 (0.61%) | 1 017.2 | C | 1 017.2 |
+| 20 | Obyekt-064 | Lənkəran | 29 800 | isitmə+soyutma | 1 | 7 932.3 (0.39%) | 991.5 | C | 991.5 |
+| 21 | Obyekt-050 | Sumqayıt | 33 000 | boyler dövriyyəsi | 1 | 5 161.9 (0.30%) | 645.2 | B | 645.2 |
+| 22 | Obyekt-037 | Lənkəran | 44 900 | boyler dövriyyəsi | 1 | 4 394.1 (0.16%) | 549.3 | C | 549.3 |
+| 23 | Obyekt-058 | Quba | 25 100 | gecə kondisioner | 1 | 2 941.0 (0.21%) | 367.6 | B | 367.6 |
+| 24 | Obyekt-078 | Bakı | 23 400 | boyler dövriyyəsi | 1 | 2 223.1 (0.16%) | 277.9 | C | 277.9 |
+| 25 | Obyekt-035 | Lənkəran | 41 600 | təmiz | 0 | 0.0 (0.00%) | 0.0 | B | 0.0 |
+| 26 | Obyekt-046 | Xankəndi | 21 600 | təmiz | 0 | 0.0 (0.00%) | 0.0 | C | 0.0 |
+| 27 | Obyekt-061 | Sumqayıt | 46 200 | təmiz | 0 | 0.0 (0.00%) | 0.0 | B | 0.0 |
+| 28 | Obyekt-085 | Mingəçevir | 8 700 | təmiz | 0 | 0.0 (0.00%) | 0.0 | C | 0.0 |
+| 29 | Obyekt-089 | Bakı | 46 300 | təmiz | 0 | 0.0 (0.00%) | 0.0 | B | 0.0 |
+| 30 | Obyekt-098 | Gəncə | 17 100 | təmiz | 0 | 0.0 (0.00%) | 0.0 | C | 0.0 |
+
+</details>

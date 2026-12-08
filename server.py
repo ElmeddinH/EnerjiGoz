@@ -583,7 +583,7 @@ async def api_portfolio_open(request: Request) -> JSONResponse:
 async def api_telegram_sync(request: Request) -> JSONResponse:
     token = telegram_gateway.load_bot_token(ROOT)
     if not token:
-        return JSONResponse({"error": ".env faylında ENERJIGOZ_TG_TOKEN boşdur."}, status_code=400)
+        return JSONResponse({"error": "Telegram qoşulmayıb (administrator tokeni təyin etməlidir)."}, status_code=400)
     body = await request.json() if request.headers.get("content-length") else {}
     default_date = str(body.get("default_date") or "2025-05-07")
     try:

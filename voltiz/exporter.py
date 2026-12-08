@@ -134,7 +134,7 @@ def build_full_enterprise_xlsx(
         ("Optimallaşmış BES Sinifi", pp["optimized_grade"]),
         ("Qanun 359-VIQ Enerji Meneceri", "Bəli" if pp["law_359_mandatory_manager"] else "Xeyr"),
         ("Qanun 359-VIQ Əsas", pp["law_359_reason"]),
-        ("EEF ≥20% Təhlili", pp["eef_20pct_analysis"]["recommendation"]),
+        ("Enerji Effektivliyi Fondu", pp["eef_20pct_analysis"]["recommendation"]),
     ]
     for r_i, (k_txt, v_txt) in enumerate(p_rows, 1):
         ws5.cell(r_i, 1, k_txt).font = Font(bold=True)

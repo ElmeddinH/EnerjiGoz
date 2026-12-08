@@ -308,10 +308,11 @@ def compute_mv_and_passport(
             "eef_threshold_pct": 20.0,
             "meets_alone": base_pct >= 20.0,
             "recommendation": (
-                "Yalnız sayğac əsaslı EIS/FDD ilə "
-                f"{base_pct:.1f}% ölçülən qənaət əldə olunur (LBNL dünya medianı 4–9%). "
-                "Enerji Effektivliyi Fondunun ≥20% kapital qrant şərtini ödəmək üçün Voltİz M&V bazası üzərində "
-                "çiller/AHU VFD modernizasiyası və ya istilik izolyasiyası paketlənməlidir (Super ESCO modeli)."
+                "Yalnız sayğac əsaslı təhlil (proqram) ilə "
+                f"{base_pct:.1f}% ölçülən israf azaldıla bilər. "
+                "Enerji Effektivliyi Fondu (2024; idarəçi — Energetika Tənzimləmə Agentliyi): güzəştli kredit — "
+                "15 ilədək, illik 5%, 10 mln AZN-dək. Dünya Bankı Fondu Super ESCO kimi istifadəni təklif edib (iyun 2026). "
+                "Avadanlıq modernizasiyasının (çiller/AHU VFD, izolyasiya) nəticəsi Voltİz M&V bazası ilə ölçülə bilər."
             ),
         },
     }

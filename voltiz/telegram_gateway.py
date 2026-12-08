@@ -43,7 +43,7 @@ def mask_token(token: str | None) -> str:
 
 def tg_api_call(token: str, method: str, payload: dict[str, Any] | None = None, timeout: float = 8.0) -> Any:
     if not token:
-        raise TelegramGatewayError("Telegram bot tokeni (.env -> ENERJIGOZ_TG_TOKEN) təyin edilməyib.")
+        raise TelegramGatewayError("Telegram qoşulmayıb (administrator tokeni təyin etməlidir).")
     body = json.dumps(payload or {}).encode("utf-8")
     req = urllib.request.Request(
         API_TPL.format(token=token, method=method),

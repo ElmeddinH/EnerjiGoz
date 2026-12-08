@@ -31,7 +31,7 @@ Bu əmr avtomatik olaraq rəsmi 7-sütunlu **`Tapintilar_cedveli.xlsx`** (≤25 
 | **6-Detektorlu Forensika** | `voltiz/forensics.py` | 1) İş saatı blokları (normal gün boşluğunda avto-bölmə), 2) Gecə/Erkən start və 24/7 sabit sızma (`CONSTANT`), 3) Həftəlik soyutma meyli (`b`, freon sızması) vs kəsişmə (`a`, setpoint override) ayrımı, 4) İş-xarici ACF dövri boyler/kompressor detektoru, 5) Gecə CUSUM və qeyri-iş günü setback analizi, 6) Təmiz bina üçün sıfır-anomaliya qoruyucusu + Mühəndis Yoxlama Siyahıları. |
 | **3D Rəqəmsal Əkiz** | `voltiz/twin.py` | Mərtəbə × 4 fasad zonası (`12×55 = 660` otaq) üzrə 3D intensivlik modeli və alt-sayğac balansına kalibrlənmiş 6 avadanlıq qrupu simulyasiyası (`Simulyasiya` qeydi ilə). |
 | **Qapalı Dövrə & SQLite** | `voltiz/storage.py` | Hər tapıntı üzrə iş sifarişi statusu (`open`, `dispatched`, `fixed`, `escalated`, `muted`), mühəndis yoxlama bəndləri, müdaxilə tarixi və əməliyyat audit jurnalı. |
-| **IPMVP M&V & BES Pasportu** | `voltiz/mv_esco.py` | Müdaxilə tarixindən sonrakı real sayğac datası ilə **IPMVP Seçim C** Qənaət Aktları, CUSUM əyriləri, Qaz sinerjisi (`0.285 AZN/m³`) What-If simulyatoru, **NK Qərar №168 (EEİS) / BES `A–G` Enerji Pasportu** və **Canlı Anomaliya İnyeksiyası («Özünü Sına»)**. |
+| **IPMVP M&V & BES Pasportu** | `voltiz/mv_esco.py` | Müdaxilə tarixindən sonrakı real sayğac datası ilə **IPMVP Seçim C** Qənaət Aktları, CUSUM əyriləri, Qaz sinerjisi (`0.285 AZN/m³`) What-If simulyatoru, **NK Qərar №168 (EEİS Əsasnaməsi) istinadı / şərti `A–G` şkala (nümunəvi)** və **Canlı Anomaliya İnyeksiyası («Özünü Sına»)**. |
 | **Telegram Şlüzü** | `voltiz/telegram_gateway.py` | Yalnız `.env` daxilindəki `ENERJIGOZ_TG_TOKEN` ilə işləyir (kodda heç bir token saxlanılmır). |
 
 ---

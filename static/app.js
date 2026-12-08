@@ -266,10 +266,17 @@
         tgEl.title = `Telegram bot aktivdir: ${subs} abunəçi`;
         tgEl.classList.remove("warn");
       } else {
-        tgEl.textContent = "Telegram oflayn";
-        tgEl.title = "Telegram oflayn: .env faylında ENERJIGOZ_TG_TOKEN boşdur";
+        tgEl.textContent = "Telegram qoşulmayıb";
+        tgEl.title = "Telegram qoşulmayıb (administrator tokeni təyin etməlidir)";
         tgEl.classList.add("warn");
       }
+    }
+    // T10-5: Telegram qoşulmayıbsa düymələr deaktiv + izah
+    const tgOn = !!(state.telegram && state.telegram.configured);
+    const syncBtn = $("#btnSyncTg");
+    if (syncBtn) {
+      syncBtn.disabled = !tgOn;
+      syncBtn.title = tgOn ? "Telegram sinxron: bot cavablarını və abunəçiləri yenilə" : "Telegram qoşulmayıb (administrator tokeni təyin etməlidir)";
     }
   }
 
@@ -636,7 +643,7 @@
         view: "incidents",
         done: !!tg.configured,
         title: "Məsula göndərildi",
-        sub: tg.configured ? `Telegram aktiv · ${subs} abunəçi` : "Telegram oflayn (.env)",
+        sub: tg.configured ? `Telegram aktiv · ${subs} abunəçi` : "Telegram qoşulmayıb",
       },
       {
         view: "mv",
@@ -661,6 +668,141 @@
         if (e.key === "Enter") switchView(el.dataset.go);
       });
     });
+  }
+
+
+  // T10-7: "Saatlıq" — defolt ən böyük tapıntının ilk 14 günü; ≥31 gün görünəndə gündəlik maks/min zərf, qısa aralıqda saatlıq.
+  // Bütün rəqəmlər /dashboard → hourly_series-dən; brauzer yalnız günlərə qruplaşdırır.
+  const HOURLY_ENVELOPE_DAYS = 31;
+  function hourlyDefaultRange(d) {
+    const fb = (d.findings_brief || []).filter((f) => f.code !== "WEEKEND");
+    const pool = fb.length ? fb : d.findings_brief || [];
+    const top = pool.slice().sort((a, b) => b.waste_kwh - a.waste_kwh)[0];
+    const t0 = top ? new Date(`${top.start}T00:00:00Z`) : new Date(`${d.hourly_series.ts[0].slice(0, 10)}T00:00:00Z`);
+    const t1 = new Date(t0.getTime() + 14 * 86400000);
+    const iso = (t) => t.toISOString().slice(0, 16).replace("T", " ");
+    return [iso(t0), iso(t1)];
+  }
+  function hourlyEnvelope(hs) {
+    if (hs._env) return hs._env;
+    const m = new Map();
+    hs.ts.forEach((t, i) => {
+      const k = t.slice(0, 10);
+      const r = m.get(k) || { amax: -Infinity, amin: Infinity, bmax: -Infinity, bmin: Infinity };
+      const a = hs.actual_kw[i];
+      const b = hs.baseline_kw[i];
+      if (a !== null && a !== undefined) { r.amax = Math.max(r.amax, a); r.amin = Math.min(r.amin, a); }
+      if (b !== null && b !== undefined) { r.bmax = Math.max(r.bmax, b); r.bmin = Math.min(r.bmin, b); }
+      m.set(k, r);
+    });
+    const days = Array.from(m.keys()).sort();
+    const fin = (v) => (Number.isFinite(v) ? Math.round(v * 10) / 10 : null);
+    hs._env = {
+      days: days.map((k) => `${k} 12:00`),
+      amax: days.map((k) => fin(m.get(k).amax)),
+      amin: days.map((k) => fin(m.get(k).amin)),
+      bmax: days.map((k) => fin(m.get(k).bmax)),
+      bmin: days.map((k) => fin(m.get(k).bmin)),
+    };
+    return hs._env;
+  }
+  function hourlyTraces(hs, envelope) {
+    if (envelope) {
+      const e = hourlyEnvelope(hs);
+      return [
+        { x: e.days, y: e.amin, type: "scatter", mode: "lines", line: { width: 0, color: "#12261A" }, showlegend: false, hoverinfo: "skip" },
+        { x: e.days, y: e.amax, type: "scatter", mode: "lines", name: "Faktiki: gündəlik maks–min", line: { width: 1, color: "#12261A" }, fill: "tonexty", fillcolor: "rgba(18, 38, 26, 0.22)", hovertemplate: "Faktiki maks: %{y:,.0f} kVt<extra></extra>" },
+        { x: e.days, y: e.bmax, type: "scatter", mode: "lines", name: "Gözlənilən: gündəlik maks / min", line: { color: "#5F7A99", width: 1.6, dash: "dot" }, hovertemplate: "Gözlənilən maks: %{y:,.0f} kVt<extra></extra>" },
+        { x: e.days, y: e.bmin, type: "scatter", mode: "lines", showlegend: false, line: { color: "#5F7A99", width: 1.6, dash: "dot" }, hovertemplate: "Gözlənilən min: %{y:,.0f} kVt<extra></extra>" },
+      ];
+    }
+    if (!hs._wasteTop) {
+      hs._wasteTop = hs.actual_kw.map((a, i) => {
+        const b = hs.baseline_kw[i];
+        return a === null || b === null || a === undefined || b === undefined ? b : Math.max(a, b);
+      });
+    }
+    return [
+      { x: hs.ts, y: hs.baseline_kw, type: "scatter", mode: "lines", line: { width: 0, color: "#5F7A99" }, showlegend: false, hoverinfo: "skip" },
+      { x: hs.ts, y: hs._wasteTop, type: "scatter", mode: "lines", name: "Saatlıq israf", line: { width: 0, color: "#B8502F" }, fill: "tonexty", fillcolor: "rgba(184, 80, 47, 0.25)", hoverinfo: "skip" },
+      { x: hs.ts, y: hs.actual_kw, type: "scatter", mode: "lines", name: "Faktiki, kVt", line: { color: "#12261A", width: 1.2 }, hovertemplate: "Faktiki: %{y:,.1f} kVt<extra></extra>" },
+      { x: hs.ts, y: hs.baseline_kw, type: "scatter", mode: "lines", name: "Gözlənilən (model), kVt", line: { color: "#5F7A99", width: 1.6, dash: "dot" }, hovertemplate: "Gözlənilən: %{y:,.1f} kVt<extra></extra>" },
+    ];
+  }
+  function renderHourlyTs(el, d, shapes, bandLabels) {
+    const hs = d.hourly_series;
+    const span = (r) => (new Date(String(r[1]).replace(" ", "T")) - new Date(String(r[0]).replace(" ", "T"))) / 86400000;
+    if (!state.hourlyRange || state.hourlyRangeWs !== state.wsId) {
+      state.hourlyRange = hourlyDefaultRange(d);
+      state.hourlyRangeWs = state.wsId;
+    }
+    // Saatlıq rejimdə gün işarələri (AZ ay adı); addım görünən aralığa görə — dəyişəndə yenidən çəkilir
+    const tickKey = (range) => {
+      const sp = span(range);
+      return sp >= HOURLY_ENVELOPE_DAYS ? 0 : sp <= 10 ? 1 : sp <= 20 ? 2 : 4;
+    };
+    const dayTicks = (step) => {
+      const vals = [];
+      const text = [];
+      const t0 = new Date(`${hs.ts[0].slice(0, 10)}T00:00:00Z`);
+      const t1 = new Date(`${hs.ts[hs.ts.length - 1].slice(0, 10)}T00:00:00Z`);
+      for (let t = t0, i = 0; t <= t1; t = new Date(t.getTime() + 86400000), i += 1) {
+        if (i % step) continue;
+        vals.push(`${t.toISOString().slice(0, 10)} 00:00`);
+        text.push(`${t.getUTCDate()} ${AZ_MONTHS[t.getUTCMonth()]}`);
+      }
+      return { tickmode: "array", tickvals: vals, ticktext: text };
+    };
+    const draw = (range) => {
+      const tk = tickKey(range);
+      const env = tk === 0;
+      el._hourlyKey = tk;
+      window.Plotly.react(
+        el,
+        hourlyTraces(hs, env),
+        {
+          font: BASE_FONT,
+          separators: ". ",
+          margin: { l: 54, r: 18, t: 58, b: 36 },
+          paper_bgcolor: "#FFFFFF",
+          plot_bgcolor: "#FFFFFF",
+          legend: { orientation: "h", y: 1.1, yanchor: "bottom", x: 1, xanchor: "right", font: { size: 12 } },
+          xaxis: azMonthAxis(Object.assign(env ? {} : dayTicks(tk), {
+            hoverformat: env ? "%d.%m.%Y" : "%d.%m.%Y %H:00",
+            range,
+            rangeslider: { visible: true, thickness: 0.07 },
+            rangeselector: {
+              x: 0, y: 1.1, yanchor: "bottom", bgcolor: "#EEF3EC", activecolor: "#CDF26B", font: { size: 11.5 },
+              buttons: [
+                { step: "day", stepmode: "backward", count: 7, label: "1 həftə" },
+                { step: "day", stepmode: "backward", count: 14, label: "2 həftə" },
+                { step: "month", stepmode: "backward", count: 1, label: "1 ay" },
+                { step: "all", label: "Bütün il" },
+              ],
+            },
+          })),
+          yaxis: { title: env ? "Gündəlik maks/min, kVt" : "Saatlıq güc, kVt", gridcolor: "#E3EAE0", rangemode: "tozero" },
+          shapes,
+          annotations: bandLabels,
+          hovermode: "x unified",
+        },
+        PLOT_CFG
+      );
+    };
+    draw(state.hourlyRange);
+    if (!el._hourlyBound) {
+      el._hourlyBound = true;
+      el.on("plotly_relayout", (ev) => {
+        if (state.tsMode !== "hourly" || !state.dashboard) return;
+        let r = null;
+        if (ev["xaxis.range"]) r = ev["xaxis.range"];
+        else if (ev["xaxis.range[0]"] !== undefined) r = [ev["xaxis.range[0]"], ev["xaxis.range[1]"]];
+        else if (ev["xaxis.autorange"]) r = [state.dashboard.hourly_series.ts[0], state.dashboard.hourly_series.ts.slice(-1)[0]];
+        if (!r) return;
+        state.hourlyRange = r;
+        if (tickKey(r) !== el._hourlyKey) renderMainTs();
+      });
+    }
   }
 
   function renderMainTs() {
@@ -803,39 +945,7 @@
         PLOT_CFG
       );
     } else if (state.tsMode === "hourly") {
-      const hs = d.hourly_series;
-      const traces = [
-        {
-          x: hs.ts,
-          y: hs.baseline_kw,
-          type: "scatter",
-          mode: "lines",
-          name: "Gözlənilən (model), kVt",
-          line: { color: "#5F7A99", width: 1.1 },
-        },
-        {
-          x: hs.ts,
-          y: hs.actual_kw,
-          type: "scatter",
-          mode: "lines",
-          name: "Faktiki, kVt",
-          line: { color: "#12261A", width: 1.1 },
-        },
-      ];
-      window.Plotly.react(
-        el,
-        traces,
-        {
-          font: BASE_FONT,
-          margin: { l: 54, r: 18, t: 14, b: 36 },
-          paper_bgcolor: "#FFFFFF",
-          plot_bgcolor: "#FFFFFF",
-          legend: { orientation: "h", y: 1.12, x: 0 },
-          xaxis: azMonthAxis({ rangeslider: { visible: true, thickness: 0.08 } }),
-          yaxis: { title: "Saatlıq güc, kVt", gridcolor: "#E3EAE0" },
-        },
-        PLOT_CFG
-      );
+      renderHourlyTs(el, d, shapes, bandLabels);
     } else {
       const hs = d.hourly_series;
       const traces = [
@@ -1007,6 +1117,7 @@
     );
 
     const byStart = rows.slice().sort((a, b) => (a.start < b.start ? 1 : -1));
+    const gb = (state.dashboard && state.dashboard.building) || {};
     const maxW = Math.max(...rows.map((f) => f.waste_kwh), 1);
     window.Plotly.react(
       elT,
@@ -1034,7 +1145,8 @@
       {
         font: BASE_FONT,
         margin: { l: 10, r: 16, t: 6, b: 40 },
-        xaxis: azMonthAxis(),
+        // T10-6: ox datanın dövrü ilə bitir — son zolağın +1 günü "Yan 2026" işarəsini "Dek"-in yanına gətirirdi
+        xaxis: azMonthAxis(gb.date_start && gb.date_end ? { range: [gb.date_start, `${gb.date_end} 23:59`] } : {}),
         yaxis: { automargin: true },
         paper_bgcolor: "#FFFFFF",
         plot_bgcolor: "#FFFFFF",
@@ -1154,6 +1266,34 @@
 
     if (!window.Plotly) return;
     const hp = f.hourly_profile;
+    const hourlyCap = $("#chartFdHourly").previousElementSibling;
+    const nc = hp.night_compare;
+    if (f.code === "WEEKEND" && nc && (nc.hours || []).length) {
+      // T10-2: həftəsonu sübutu — eyni insan sayı və temperaturda qeyri-iş günü gecəsi vs iş günü gecəsi (API: night_compare)
+      const band = [nc.occ_band ? `${fmtNum(nc.occ_band[0])}–${fmtNum(nc.occ_band[1])} nəfər` : null, nc.temp_band_c ? `${fmtNum(nc.temp_band_c[0], 1)}…${fmtNum(nc.temp_band_c[1], 1)}°C` : null].filter(Boolean).join(", ");
+      if (hourlyCap) hourlyCap.innerHTML = `<b>Gecə: qeyri-iş günü vs iş günü</b><span>Eyni şərait (${esc(band)}): ${fmtNum(nc.nonwork_nights)} qeyri-iş, ${fmtNum(nc.work_nights)} iş günü. Terra zolaq — fərq</span>`;
+      const xs = nc.hours.map((h) => `${String(h).padStart(2, "0")}:00`);
+      const signed = nc.gap_kw >= 0 ? "+" : "−";
+      window.Plotly.react(
+        $("#chartFdHourly"),
+        [
+          { x: xs, y: nc.work_kw, name: "İş günü gecəsi", type: "scatter", mode: "lines+markers", marker: { size: 4 }, line: { color: "#5F7A99", width: 2 } },
+          { x: xs, y: nc.nonwork_kw, name: "Qeyri-iş günü gecəsi", type: "scatter", mode: "lines+markers", marker: { size: 5 }, line: { color: "#B8502F", width: 2.3 }, fill: "tonexty", fillcolor: "rgba(184, 80, 47, 0.25)" },
+        ],
+        {
+          font: BASE_FONT,
+          margin: { l: 46, r: 12, t: 26, b: 34 },
+          legend: { orientation: "h", y: -0.32, x: 0, font: { size: 11 } },
+          xaxis: { title: "", type: "category", gridcolor: "#EDF2EA" },
+          yaxis: { title: "kVt", gridcolor: "#E3EAE0", rangemode: "tozero" },
+          annotations: [{ xref: "paper", yref: "paper", x: 1, y: 1.12, xanchor: "right", showarrow: false, text: `<b>Fərq: ${signed}${fmtNum(Math.abs(nc.gap_kw), 1)} kVt</b>`, font: { color: "#B8502F", size: 13 } }],
+          paper_bgcolor: "#FFFFFF",
+          plot_bgcolor: "#FFFFFF",
+        },
+        PLOT_CFG
+      );
+    } else {
+      if (hourlyCap) hourlyCap.innerHTML = `<b>Gün ərzində yük</b><span>Qırmızı xətt nöqtəli həddi keçirsə — həmin saatlarda israf var</span>`;
     window.Plotly.react(
       $("#chartFdHourly"),
       [
@@ -1194,6 +1334,7 @@
       },
       PLOT_CFG
     );
+    }
 
     const sc = f.temp_scatter;
     window.Plotly.react(
@@ -1806,7 +1947,7 @@
     if (tg.configured) {
       pillBox.innerHTML = `<span class="pill pill-green">● Telegram Aktiv (${esc(tg.masked_token)} · ${(tg.subscribers || []).length} abunəçi)</span>`;
     } else {
-      pillBox.innerHTML = `<span class="pill pill-amber">○ Telegram Oflayn (.env daxilində ENERJIGOZ_TG_TOKEN boşdur)</span>`;
+      pillBox.innerHTML = `<span class="pill pill-amber">○ Telegram qoşulmayıb (administrator tokeni təyin etməlidir)</span>`;
     }
 
     const list = incData.incidents || [];
@@ -1841,7 +1982,7 @@
             </td>
             <td style="white-space:nowrap;">
               <button class="btn btn-primary btn-save-inc" data-fno="${it.finding_no}" style="padding:5px 9px;font-size:12px;">Yadda Saxla</button>
-              <button class="btn btn-tg-inc" data-fno="${it.finding_no}" style="padding:5px 9px;font-size:12px;">Telegram</button>
+              <button class="btn btn-tg-inc" data-fno="${it.finding_no}" style="padding:5px 9px;font-size:12px;" ${tg.configured ? "" : 'disabled title="Telegram qoşulmayıb (administrator tokeni təyin etməlidir)"'}>Telegram</button>
             </td>
           </tr>`;
         })
@@ -2270,11 +2411,11 @@
 
       <div class="chk-item" style="display:block;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong>NK Qərar №168 — Elektron Enerji İdarəetmə Sistemi (EEİS, 09.06.2026)</strong>
-          <span class="pill pill-green">✓ Tam Uyğun</span>
+          <strong>NK Qərar №168 (09.06.2026) — Enerji effektivliyi informasiya sisteminin (EEİS) Əsasnaməsi</strong>
+          <span class="pill pill-blue">Məlumat hazırlığı</span>
         </div>
         <div style="margin-top:4px;color:#3D5245;">
-          Saatlıq sayğac balansı, ASHRAE G14 normallaşdırılmış baza və IPMVP Seçim C qənaət aktları birbaşa EEİS rəqəmsal hesabat formatında ixrac olunur.
+          Saatlıq sayğac balansı, ASHRAE G14 normallaşdırılmış baza və IPMVP Seçim C qənaət aktları Excel-ə ixrac olunur — EEİS-ə məlumat təqdim etmək üçün hazırlıq.
         </div>
       </div>
 
@@ -2290,7 +2431,7 @@
 
       <div class="chk-item" style="display:block;background:#F0FAD6;border-color:#DCEFB0;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong style="color:#143A27;">Enerji Effektivliyi Fondu (EEF ≥20%) &amp; Dünya Bankı Super ESCO</strong>
+          <strong style="color:#143A27;">Enerji Effektivliyi Fondu və Super ESCO təklifi</strong>
           <span class="pill pill-blue">Proqram effekti: ${eef.software_only_reduction_pct}%</span>
         </div>
         <div style="margin-top:5px;color:#143A27;">${esc(eef.recommendation)}</div>
@@ -2768,15 +2909,20 @@
     bindCommandPalette();
     setTimeout(hideBoot, 90000); // ehtiyat: server cavab verməsə belə overlay ilişməsin
     // ?bolme=twin — bölməni birbaşa açır (nümayiş linki və ekran görüntüsü üçün)
-    // ?tapinti=4 — həmin tapıntının avadanlığını 3D binada vurğulayır
+    // ?tapinti=4 — həmin tapıntının avadanlığını 3D binada vurğulayır; ?bolme=forensics&tapinti=4 — Forensika-da açır (T10-4)
     const qs = new URLSearchParams(location.search);
     const startView = qs.get("bolme");
     const startFinding = Number(qs.get("tapinti"));
     initWorkspaces().then(() => {
       if (startFinding && state.forensics && (state.forensics.findings || []).some((f) => f.no === startFinding)) {
         state.selectedFindingNo = startFinding;
-        renderForensicsView();
-        focusFindingIn3d();
+        if (startView && startView !== "twin" && document.getElementById(`view-${startView}`)) {
+          switchView(startView);
+          renderForensicsView();
+        } else {
+          renderForensicsView();
+          focusFindingIn3d();
+        }
       } else if (startView && document.getElementById(`view-${startView}`)) {
         switchView(startView);
       }

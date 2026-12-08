@@ -369,6 +369,54 @@ def _weekend_setback_analysis(hourly: pd.DataFrame, model: BaselineModel) -> dic
     }
 
 
+WEEKEND_NIGHT_HOURS = [20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6, 7]
+
+
+def weekend_night_compare(hourly: pd.DataFrame) -> dict[str, Any]:
+    """T10-2: WEEKEND sübutu — qeyri-iş günü gecəsi vs iş günü gecəsi, eyni insan sayı və temperatur zolağında.
+    Zolaq iki qrupun 10–90% kvantil aralıqlarının kəsişməsidir (datadan); insan sayı sütunu yoxdursa (hamısı 0) süzülmür.
+    Nəticəyə toxunmur — yalnız qrafik üçündür."""
+    night = hourly[hourly["h"].isin(WEEKEND_NIGHT_HOURS)]
+    nw, wd = night[~night["work"]], night[night["work"]]
+    if nw.empty or wd.empty:
+        return {}
+
+    def band(col: str) -> tuple[float, float] | None:
+        lo = max(float(nw[col].quantile(0.10)), float(wd[col].quantile(0.10)))
+        hi = min(float(nw[col].quantile(0.90)), float(wd[col].quantile(0.90)))
+        return (lo, hi) if hi >= lo else None
+
+    tb = band("temp")
+    ob = band("occ") if float(night["occ"].abs().sum()) > 0 else None
+    sel = pd.Series(True, index=night.index)
+    if tb:
+        sel &= night["temp"].between(*tb)
+    if ob:
+        sel &= night["occ"].between(*ob)
+    nw_s, wd_s = nw[sel.loc[nw.index]], wd[sel.loc[wd.index]]
+    if nw_s.empty or wd_s.empty:
+        return {}
+    p_nw = nw_s.groupby("h")["kwh"].mean().reindex(WEEKEND_NIGHT_HOURS)
+    p_wd = wd_s.groupby("h")["kwh"].mean().reindex(WEEKEND_NIGHT_HOURS)
+    diff = p_nw - p_wd
+    ok = diff.notna()  # yalnız hər iki qrupda olan saatlar (məs. axşam iş günü insan sayı zolaqdan kənardırsa — düşür)
+    if not ok.any():
+        return {}
+    p_nw, p_wd, diff = p_nw[ok], p_wd[ok], diff[ok]
+    r2 = lambda s: [round(float(x), 2) for x in s]  # noqa: E731
+    return {
+        "hours": [int(h) for h in diff.index],
+        "nonwork_kw": r2(p_nw),
+        "work_kw": r2(p_wd),
+        "diff_kw": r2(diff),
+        "gap_kw": round(float(diff.mean()), 2),
+        "temp_band_c": [round(tb[0], 1), round(tb[1], 1)] if tb else None,
+        "occ_band": [round(ob[0], 1), round(ob[1], 1)] if ob else None,
+        "nonwork_nights": int(nw_s["date"].nunique()),
+        "work_nights": int(wd_s["date"].nunique()),
+    }
+
+
 def _build_forensic_charts(hourly: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp, wd_in: bool, nw_in: bool) -> tuple[dict[str, Any], dict[str, Any]]:
     mask_type = (hourly["work"] & wd_in) | ((~hourly["work"]) & nw_in)
     ep = hourly[mask_type & hourly["date"].between(start, end)]
@@ -786,6 +834,8 @@ def run_forensics(bds: BuildingDataset, model: BaselineModel) -> ForensicsBundle
     for idx, item in enumerate(filtered, start=1):
         cat = FAULT_CATALOG[item["code"]]
         hp, ts_sc = _build_forensic_charts(hourly, item["start"], item["end"], item["wd_in"], item["nw_in"])
+        if item["code"] == "WEEKEND":
+            hp["night_compare"] = weekend_night_compare(hourly)
         phys_eq = _physical_equivalent_text(item["code"], item["mean_kw"], bds)
         sev = "kritik" if item["kwh"] >= 4500 else ("yüksək" if item["kwh"] >= 1500 else "orta")
         records.append(FindingRecord(

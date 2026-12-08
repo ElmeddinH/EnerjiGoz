@@ -17,6 +17,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
@@ -52,6 +53,9 @@ CLIENT_LOG = LOG_DIR / "client_errors.log"
 WORKSPACE_CACHE: dict[str, dict[str, Any]] = {}
 
 
+DEFAULT_WS_IDS = ("a_binasi_2025", "b_binasi_demo")
+
+
 def _bootstrap_default_workspaces() -> None:
     defaults = [
         (
@@ -82,27 +86,102 @@ def _bootstrap_default_workspaces() -> None:
             )
 
 
+# Təhlilin gedişi (/api/health → "analysis"): ws_id → {stage, step, elapsed_s | seconds | error}
+#   stage: queued (növbədə) · running (hesablanır) · ready (hazır) · error (xəta)
+ANALYSIS_STATE: dict[str, dict[str, Any]] = {}
+_ANALYSIS_STATE_LOCK = threading.Lock()
+# Hər iş mühiti üçün bir kilid: eyni datasetə gələn paralel sorğular təhlili bir dəfə gözləyir
+_WS_LOCKS: dict[str, threading.Lock] = {}
+_WS_LOCKS_GUARD = threading.Lock()
+
+
+def _ws_lock(ws_id: str) -> threading.Lock:
+    with _WS_LOCKS_GUARD:
+        return _WS_LOCKS.setdefault(ws_id, threading.Lock())
+
+
+def _set_stage(ws_id: str, stage: str, step: str | None = None, **extra: Any) -> None:
+    with _ANALYSIS_STATE_LOCK:
+        prev = ANALYSIS_STATE.get(ws_id, {})
+        started = prev.get("_t0") if stage == "running" and prev.get("stage") == "running" else time.perf_counter()
+        ANALYSIS_STATE[ws_id] = {"stage": stage, "step": step, "_t0": started, **extra}
+
+
+def analysis_snapshot() -> dict[str, dict[str, Any]]:
+    now = time.perf_counter()
+    out = {}
+    with _ANALYSIS_STATE_LOCK:
+        for ws_id, st in ANALYSIS_STATE.items():
+            item = {k: v for k, v in st.items() if not k.startswith("_")}
+            if st["stage"] == "running":
+                item["elapsed_s"] = round(now - st["_t0"], 1)
+            out[ws_id] = item
+    return out
+
+
 def _get_analyzed_workspace(ws_id: str) -> dict[str, Any]:
-    if ws_id in WORKSPACE_CACHE:
-        return WORKSPACE_CACHE[ws_id]
-    ws_meta = STORE.get_workspace(ws_id)
-    if not ws_meta:
-        raise KeyError(f"İş mühiti tapılmadı: {ws_id}")
-    bds = ingest.load_building_dataset(
-        ws_meta["data_path"],
-        equipment_path=ws_meta.get("equip_path"),
-        building_name=ws_meta["name"].split("—")[0].strip(),
-        area_m2=float(ws_meta["area_m2"]),
-        floors=int(ws_meta["floors"]),
-        rooms_per_floor=int(ws_meta["rooms_per_floor"]),
-    )
-    model = baseline.fit_baseline(bds.df)
-    bundle = forensics.run_forensics(bds, model)
-    twin_data = twin.simulate_equipment_and_twin(bds, model, bundle)
-    STORE.sync_incidents(ws_id, bundle)
-    ctx = {"meta": ws_meta, "bds": bds, "model": model, "bundle": bundle, "twin": twin_data}
-    WORKSPACE_CACHE[ws_id] = ctx
-    return ctx
+    ctx = WORKSPACE_CACHE.get(ws_id)
+    if ctx is not None:
+        return ctx
+    with _ws_lock(ws_id):
+        ctx = WORKSPACE_CACHE.get(ws_id)  # kilidi gözləyərkən başqa sorğu artıq hesablaya bilər
+        if ctx is not None:
+            return ctx
+        ws_meta = STORE.get_workspace(ws_id)
+        if not ws_meta:
+            raise KeyError(f"İş mühiti tapılmadı: {ws_id}")
+        t0 = time.perf_counter()
+        try:
+            _set_stage(ws_id, "running", "Data oxunur")
+            bds = ingest.load_building_dataset(
+                ws_meta["data_path"],
+                equipment_path=ws_meta.get("equip_path"),
+                building_name=ws_meta["name"].split("—")[0].strip(),
+                area_m2=float(ws_meta["area_m2"]),
+                floors=int(ws_meta["floors"]),
+                rooms_per_floor=int(ws_meta["rooms_per_floor"]),
+            )
+            _set_stage(ws_id, "running", "Baza modeli qurulur")
+            model = baseline.fit_baseline(bds.df)
+            _set_stage(ws_id, "running", "İsraf axtarılır")
+            bundle = forensics.run_forensics(bds, model)
+            _set_stage(ws_id, "running", "Avadanlıq simulyasiyası")
+            twin_data = twin.simulate_equipment_and_twin(bds, model, bundle)
+            STORE.sync_incidents(ws_id, bundle)
+        except Exception as exc:
+            _set_stage(ws_id, "error", error=f"{type(exc).__name__}: {exc}")
+            raise
+        ctx = {"meta": ws_meta, "bds": bds, "model": model, "bundle": bundle, "twin": twin_data}
+        WORKSPACE_CACHE[ws_id] = ctx
+        secs = time.perf_counter() - t0
+        _set_stage(ws_id, "ready", seconds=round(secs, 2))
+        LOG.info("təhlil hazırdır: %s (%.2f san)", ws_id, secs)
+        return ctx
+
+
+async def _analyzed(ws_id: str) -> dict[str, Any]:
+    """Keşdədirsə dərhal; yoxdursa təhlil ayrı thread-də gedir ki, server başqa sorğulara cavab versin."""
+    ctx = WORKSPACE_CACHE.get(ws_id)
+    if ctx is not None:
+        return ctx
+    return await run_in_threadpool(_get_analyzed_workspace, ws_id)
+
+
+def _prewarm_default_workspaces() -> None:
+    """Server açılanda default iş mühitlərini arxa fonda əvvəlcədən təhlil edir (P3 addım 5)."""
+    ids = [w["ws_id"] for w in STORE.list_workspaces() if w.get("ws_id") in DEFAULT_WS_IDS]
+    for ws_id in ids:
+        if ws_id not in WORKSPACE_CACHE:
+            _set_stage(ws_id, "queued")
+
+    def run() -> None:
+        for ws_id in ids:
+            try:
+                _get_analyzed_workspace(ws_id)
+            except Exception:  # noqa: BLE001
+                LOG.error("arxa fon təhlili alınmadı: %s\n%s", ws_id, traceback.format_exc())
+
+    threading.Thread(target=run, name="voltiz-prewarm", daemon=True).start()
 
 
 async def index_page(request: Request) -> Response:
@@ -153,8 +232,9 @@ async def api_upload_workspace(request: Request) -> JSONResponse:
 
     try:
         STORE.upsert_workspace(ws_id, b_name, str(saved_data), str(eq_saved) if eq_saved else None, area, floors, rooms)
-        WORKSPACE_CACHE.pop(ws_id, None)
-        ctx = _get_analyzed_workspace(ws_id)
+        with _ws_lock(ws_id):
+            WORKSPACE_CACHE.pop(ws_id, None)
+        ctx = await _analyzed(ws_id)
         STORE.log_event(ws_id, "workspace_upload", f"Yeni dataset yükləndi: {orig_name} ({len(ctx['bds'].df)} saat)")
     except Exception as exc:
         return JSONResponse({"error": f"Fayl oxunarkən xəta: {exc}"}, status_code=400)
@@ -165,7 +245,7 @@ async def api_upload_workspace(request: Request) -> JSONResponse:
 async def api_dashboard(request: Request) -> JSONResponse:
     ws_id = request.path_params["ws_id"]
     try:
-        ctx = _get_analyzed_workspace(ws_id)
+        ctx = await _analyzed(ws_id)
     except KeyError as e:
         return JSONResponse({"error": str(e)}, status_code=404)
 
@@ -280,7 +360,7 @@ async def api_dashboard(request: Request) -> JSONResponse:
 async def api_forensics(request: Request) -> JSONResponse:
     ws_id = request.path_params["ws_id"]
     try:
-        ctx = _get_analyzed_workspace(ws_id)
+        ctx = await _analyzed(ws_id)
     except KeyError as e:
         return JSONResponse({"error": str(e)}, status_code=404)
     bundle: forensics.ForensicsBundle = ctx["bundle"]
@@ -308,7 +388,7 @@ async def api_forensics(request: Request) -> JSONResponse:
 async def api_twin(request: Request) -> JSONResponse:
     ws_id = request.path_params["ws_id"]
     try:
-        ctx = _get_analyzed_workspace(ws_id)
+        ctx = await _analyzed(ws_id)
     except KeyError as e:
         return JSONResponse({"error": str(e)}, status_code=404)
     return JSONResponse(ctx["twin"])
@@ -361,7 +441,7 @@ async def api_bina_json(request: Request) -> Response:
 async def api_floor_load(request: Request) -> JSONResponse:
     ws_id = request.path_params["ws_id"]
     try:
-        ctx = _get_analyzed_workspace(ws_id)
+        ctx = await _analyzed(ws_id)
     except KeyError as e:
         return JSONResponse({"error": str(e)}, status_code=404)
     return JSONResponse(twin.compute_floor_load(ctx["twin"], ctx["twin"]["building_meta"]["floors"]))
@@ -370,7 +450,7 @@ async def api_floor_load(request: Request) -> JSONResponse:
 async def api_incidents(request: Request) -> JSONResponse:
     ws_id = request.path_params["ws_id"]
     try:
-        ctx = _get_analyzed_workspace(ws_id)
+        ctx = await _analyzed(ws_id)
     except KeyError as e:
         return JSONResponse({"error": str(e)}, status_code=404)
     incidents = STORE.sync_incidents(ws_id, ctx["bundle"])
@@ -390,7 +470,7 @@ async def api_incident_action(request: Request) -> JSONResponse:
     ws_id = request.path_params["ws_id"]
     finding_no = int(request.path_params["finding_no"])
     try:
-        ctx = _get_analyzed_workspace(ws_id)
+        ctx = await _analyzed(ws_id)
     except KeyError as e:
         return JSONResponse({"error": str(e)}, status_code=404)
 
@@ -459,7 +539,7 @@ async def api_telegram_sync(request: Request) -> JSONResponse:
 async def api_mv_whatif(request: Request) -> JSONResponse:
     ws_id = request.path_params["ws_id"]
     try:
-        ctx = _get_analyzed_workspace(ws_id)
+        ctx = await _analyzed(ws_id)
     except KeyError as e:
         return JSONResponse({"error": str(e)}, status_code=404)
 
@@ -487,7 +567,7 @@ async def api_mv_whatif(request: Request) -> JSONResponse:
 async def api_stresstest(request: Request) -> JSONResponse:
     ws_id = request.path_params["ws_id"]
     try:
-        ctx = _get_analyzed_workspace(ws_id)
+        ctx = await _analyzed(ws_id)
     except KeyError as e:
         return JSONResponse({"error": str(e)}, status_code=404)
     body = await request.json()
@@ -500,7 +580,7 @@ async def api_stresstest(request: Request) -> JSONResponse:
 
 async def api_export_official(request: Request) -> Response:
     ws_id = request.path_params["ws_id"]
-    ctx = _get_analyzed_workspace(ws_id)
+    ctx = await _analyzed(ws_id)
     raw = exporter.build_official_hackathon_xlsx(ctx["bundle"])
     return Response(
         content=raw,
@@ -511,7 +591,7 @@ async def api_export_official(request: Request) -> Response:
 
 async def api_export_full(request: Request) -> Response:
     ws_id = request.path_params["ws_id"]
-    ctx = _get_analyzed_workspace(ws_id)
+    ctx = await _analyzed(ws_id)
     mv_data = mv_esco.compute_mv_and_passport(ctx["bds"], ctx["model"], ctx["bundle"], interventions=STORE.interventions_map(ws_id))
     raw = exporter.build_full_enterprise_xlsx(ctx["bds"], ctx["model"], ctx["bundle"], mv_data)
     return Response(
@@ -548,7 +628,10 @@ async def api_health(request: Request) -> JSONResponse:
         ws_ids = [w.get("ws_id") for w in STORE.list_workspaces()]
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
-    return JSONResponse({"ok": True, "workspaces": ws_ids, "cached": sorted(WORKSPACE_CACHE.keys())})
+    return JSONResponse({
+        "ok": True, "workspaces": ws_ids, "cached": sorted(WORKSPACE_CACHE.keys()),
+        "analysis": analysis_snapshot(), "pool": dict(baseline.POOL_STATS),
+    })
 
 
 async def _unhandled_error(request: Request, exc: Exception) -> JSONResponse:
@@ -583,4 +666,5 @@ app = Starlette(debug=False, routes=routes, exception_handlers={Exception: _unha
 
 if __name__ == "__main__":
     _bootstrap_default_workspaces()
+    _prewarm_default_workspaces()
     uvicorn.run(app, host="127.0.0.1", port=8090, log_level="info")

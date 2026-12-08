@@ -399,10 +399,43 @@
     });
   }
 
+  // Təhlilin gedişi: server ilk təhlil zamanı /api/health → analysis[wsId] mərhələsini verir
+  // (növbədə / data oxunur / baza modeli qurulur …); gözləyərkən açılış ekranında və hero-da göstərilir.
+  function watchAnalysis(wsId) {
+    let stopped = false;
+    let timer = null;
+    const show = (msg) => {
+      const boot = $("#bootStatus");
+      if (boot) boot.textContent = msg;
+      $("#wbVerdictText").textContent = msg;
+    };
+    const tick = async () => {
+      if (stopped) return;
+      try {
+        const r = await fetch("/api/health", { cache: "no-store" });
+        const h = r.ok ? await r.json() : null;
+        const st = h && h.analysis && h.analysis[wsId];
+        if (!stopped && st && st.stage === "queued") show("Təhlil növbədədir…");
+        else if (!stopped && st && st.stage === "running") {
+          show(`${st.step || "Hesablanır"}… · ${Math.round(st.elapsed_s || 0)} san`);
+        }
+      } catch (_) {
+        /* server məşğuldur — növbəti dövrdə yenə soruşulur */
+      }
+      if (!stopped) timer = setTimeout(tick, 1000);
+    };
+    timer = setTimeout(tick, 300);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }
+
   async function loadWorkspace(wsId) {
     state.wsId = wsId;
     updateExportLinks(wsId);
     $("#wbVerdictText").textContent = "Fiziki baza modeli və 6-detektorlu forensika hesablanır…";
+    const stopWatch = watchAnalysis(wsId);
 
     try {
       const [dash, foren, twin, inc, mv] = await Promise.all([
@@ -411,7 +444,7 @@
         apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/twin`),
         apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/incidents`),
         apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/mv`),
-      ]);
+      ]).finally(stopWatch);
 
       state.dashboard = dash;
       state.forensics = foren;

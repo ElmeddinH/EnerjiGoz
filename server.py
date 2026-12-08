@@ -8,6 +8,7 @@ import json
 import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+import threading
 import time
 import traceback
 from typing import Any
@@ -21,10 +22,12 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 import uvicorn
 
-from voltiz import baseline, exporter, forensics, ingest, mv_esco, storage, telegram_gateway, twin
+from voltiz import baseline, bina_qur, exporter, forensics, ingest, mv_esco, storage, telegram_gateway, twin
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
+BINA_CACHE_DIR = DATA_DIR / "bina_cache"   # parametrik 3D bina keşi (gitignore)
+_BINA_LOCK = threading.Lock()
 UPLOAD_DIR = DATA_DIR / "uploads"
 STATIC_DIR = ROOT / "static"
 STORE = storage.OperationalStore(DATA_DIR / "voltiz.db")
@@ -307,6 +310,59 @@ async def api_twin(request: Request) -> JSONResponse:
     return JSONResponse(ctx["twin"])
 
 
+def _get_bina(ws_id: str) -> tuple[Path, Path]:
+    """Parametrik 3D bina: yalnız STORE-dakı building_meta lazımdır (tam təhlil işə düşmür).
+
+    Keş data/bina_cache/-dədir; açar parametrlərdən və generator versiyasından alınır, ona görə
+    yeni yüklənən və ya ölçüsü dəyişən bina ilk sorğuda avtomatik qurulur.
+    """
+    ws_meta = STORE.get_workspace(ws_id)
+    if not ws_meta:
+        raise KeyError(f"İş mühiti tapılmadı: {ws_id}")
+    name = ws_meta["name"].split("—")[0].strip()
+    area, floors, rooms = float(ws_meta["area_m2"]), int(ws_meta["floors"]), int(ws_meta["rooms_per_floor"])
+    key = hashlib.sha1(f"{bina_qur.GENERATOR_VERSION}|{area}|{floors}|{rooms}|{name}".encode("utf-8")).hexdigest()[:12]
+    glb_path = BINA_CACHE_DIR / f"{ws_id}_{key}.glb"
+    json_path = BINA_CACHE_DIR / f"{ws_id}_{key}.json"
+    with _BINA_LOCK:
+        if not (glb_path.exists() and json_path.exists()):
+            BINA_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            t0 = time.perf_counter()
+            glb, meta = bina_qur.build(area, floors, rooms, name)
+            meta["ws_id"] = ws_id
+            for path, data in ((glb_path, glb), (json_path, json.dumps(meta, ensure_ascii=False).encode("utf-8"))):
+                tmp = path.with_suffix(path.suffix + ".tmp")
+                tmp.write_bytes(data)
+                tmp.replace(path)
+            LOG.info("3D bina quruldu: %s (%d bayt, %.2f san)", ws_id, len(glb), time.perf_counter() - t0)
+    return glb_path, json_path
+
+
+async def api_model_glb(request: Request) -> Response:
+    try:
+        glb_path, _ = _get_bina(request.path_params["ws_id"])
+    except KeyError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    return FileResponse(glb_path, media_type="model/gltf-binary", headers={"Cache-Control": "no-cache"})
+
+
+async def api_bina_json(request: Request) -> Response:
+    try:
+        _, json_path = _get_bina(request.path_params["ws_id"])
+    except KeyError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    return FileResponse(json_path, media_type="application/json", headers={"Cache-Control": "no-cache"})
+
+
+async def api_floor_load(request: Request) -> JSONResponse:
+    ws_id = request.path_params["ws_id"]
+    try:
+        ctx = _get_analyzed_workspace(ws_id)
+    except KeyError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    return JSONResponse(twin.compute_floor_load(ctx["twin"], ctx["twin"]["building_meta"]["floors"]))
+
+
 async def api_incidents(request: Request) -> JSONResponse:
     ws_id = request.path_params["ws_id"]
     try:
@@ -505,6 +561,9 @@ routes = [
     Route("/api/workspaces/{ws_id}/dashboard", api_dashboard, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/forensics", api_forensics, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/twin", api_twin, methods=["GET"]),
+    Route("/api/workspaces/{ws_id}/model.glb", api_model_glb, methods=["GET"]),
+    Route("/api/workspaces/{ws_id}/bina.json", api_bina_json, methods=["GET"]),
+    Route("/api/workspaces/{ws_id}/floor_load", api_floor_load, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/incidents", api_incidents, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/incidents/{finding_no:int}/action", api_incident_action, methods=["POST"]),
     Route("/api/workspaces/{ws_id}/mv", api_mv_whatif, methods=["GET", "POST"]),

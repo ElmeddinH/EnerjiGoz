@@ -148,6 +148,13 @@ def check_api() -> None:
                 elif st != 200:
                     extra = " · " + body[:200].decode("utf-8", "replace")
                 add(f"{ws}/{ep}", st == 200, f"{st} · {dt:.2f} san{extra}")
+            st, body, dt = _get(f"{base}/api/workspaces/{ws}/model.glb")
+            add(f"{ws}/model.glb (3D bina)", st == 200 and body[:4] == b"glTF", f"{st} · {len(body) // 1024} KB · {dt:.2f} san")
+            st, body, dt = _get(f"{base}/api/workspaces/{ws}/bina.json")
+            ok = st == 200 and "ferziyyeler" in json.loads(body)
+            add(f"{ws}/bina.json", ok, f"{st} · {dt:.2f} san")
+            st, body, dt = _get(f"{base}/api/workspaces/{ws}/floor_load")
+            add(f"{ws}/floor_load", st == 200, f"{st} · {dt:.2f} san")
             for ex in ("official.xlsx", "full.xlsx"):
                 st, body, dt = _get(f"{base}/api/workspaces/{ws}/export/{ex}")
                 add(f"{ws}/export/{ex}", st == 200 and body[:2] == b"PK", f"{st} · {len(body) // 1024} KB · {dt:.2f} san")

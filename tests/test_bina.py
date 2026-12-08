@@ -105,5 +105,43 @@ class TestBinaQur(unittest.TestCase):
             self.assertEqual({m["id"] for m in fl["profiles"]["summer_workday"]["markers"]}, set(bina_qur.MARKER_NODES))
 
 
+class TestBinaEndpoints(unittest.TestCase):
+    """model.glb / bina.json: building_meta STORE-dan gəlir, tam təhlil işə düşmür, boş keşdə < 5 san."""
+
+    def test_06_endpoints_cold_cache(self) -> None:
+        import asyncio
+        import tempfile
+        import time
+
+        import server
+        from starlette.requests import Request
+        from voltiz import storage
+
+        old_store, old_cache = server.STORE, server.BINA_CACHE_DIR
+        with tempfile.TemporaryDirectory(prefix="voltiz_bina_", ignore_cleanup_errors=True) as tmp:
+            try:
+                server.STORE = storage.OperationalStore(Path(tmp) / "t.db")
+                server.BINA_CACHE_DIR = Path(tmp) / "bina_cache"
+                server._bootstrap_default_workspaces()
+                server.WORKSPACE_CACHE.clear()
+                for ws in ("a_binasi_2025", "b_binasi_demo"):
+                    req = Request({"type": "http", "method": "GET", "path_params": {"ws_id": ws}, "headers": [], "query_string": b""})
+                    t0 = time.perf_counter()
+                    resp = asyncio.run(server.api_model_glb(req))
+                    dt = time.perf_counter() - t0
+                    self.assertEqual(resp.status_code, 200, ws)
+                    self.assertLess(dt, 5.0, f"{ws}: boş keşdə {dt:.2f} san")
+                    self.assertEqual(Path(resp.path).read_bytes()[:4], b"glTF")
+                    meta = json.loads(Path(asyncio.run(server.api_bina_json(req)).path).read_text(encoding="utf-8"))
+                    ws_meta = server.STORE.get_workspace(ws)
+                    self.assertEqual(meta["giris"]["floors"], ws_meta["floors"])
+                    self.assertEqual(meta["giris"]["area_m2"], round(ws_meta["area_m2"], 1))
+                self.assertEqual(server.WORKSPACE_CACHE, {}, "model.glb tam təhlili işə salmamalıdır")
+                missing = Request({"type": "http", "method": "GET", "path_params": {"ws_id": "yoxdur"}, "headers": [], "query_string": b""})
+                self.assertEqual(asyncio.run(server.api_model_glb(missing)).status_code, 404)
+            finally:
+                server.STORE, server.BINA_CACHE_DIR = old_store, old_cache
+
+
 if __name__ == "__main__":
     unittest.main()

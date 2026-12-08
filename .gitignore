@@ -5,6 +5,7 @@ __pycache__/
 data/voltiz.db
 data/voltiz.db-*
 data/uploads/
+data/bina_cache/
 exports/
 _backup_ui_v1/
 logs/

@@ -107,3 +107,42 @@ PLANDA VER: fayllar, sintetik variant metodikası (nə dəyişir, necə), precom
 1) Yeni dataset dayanıqlığı ✅ (8 variant, `tests/test_yeni_dataset.py`); 3) Rəsmi cədvəl testi + cli ≤60 san ✅;
 2) Kor test ⛔ — Voltİz 61.3% tapma / 52.6% ±30% / 0.00 yanlış vs EnerjiGöz 94% / 90% / 0.10 → qayda üzrə dayandı, düzəliş edilmədi (komanda qərarı, P1).
  `DEMO_HAZIRLA.bat` işlət, server restart, mənə "Ctrl+F5 et" de. VEZIYYET.md-ni yenilə, push.
+
+---
+
+# claude.ai auditi 08.12.2026 14:20 — T10 → T11 → T12
+Vəziyyət: T1–T9 ✅. Kor test: Voltİz 61.3% / 52.6% / 0.00 yanlış sətir; EnerjiGöz (main) 94% / 90% / 0.10. Komanda qərarı: P1 → **Variant C** (T11).
+Code freeze: 9 dekabr 22:00. Final: 11 dekabr. **Avtopilot:** hər addımdan sonra `qizil_nusxe --muqayise` + `yoxla.py --tests` (0 xəta) →
+ayrıca commit → push → burada ✅ → HESABAT-a cədvəl. Rəqəm dəyişirsə DAYAN (T11-də ayrıca icazə). Dayanma halları: icazəsiz rəqəm dəyişikliyi,
+testi keçirmək üçün həddi yumşaltmaq, yeni paket, `.env` / `main` / `data/` orijinal datasetlər, eyni xəta 3 cəhddən sonra, T11 şərtləri ödənmir.
+
+## T10 — Brauzer auditi düzəlişləri
+1) Pasport hüquqi istinadlar: (a) NK Qərar №168 (09.06.2026) = EEİS Əsasnaməsi — A–G başlığından çıxar; mənbə yoxdursa "Şərti A–G şkala (nümunəvi;
+   rəsmi siniflər 'Binalar üçün minimum enerji effektivliyi Normaları'nda)"; (b) "EEF ≥20% kapital qrant" → "Enerji Effektivliyi Fondu (2024; idarəçi —
+   Energetika Tənzimləmə Agentliyi): güzəştli kredit — 15 ilədək, illik 5%, 10 mln AZN-dək. Dünya Bankı Fondu Super ESCO kimi istifadəni təklif edib (iyun 2026)."; (c) "LBNL dünya medianı 4–9%" sil.
+2) Forensika WEEKEND (№1): qeyri-iş günü gecə profili vs iş günü gecə profili (eyni insan sayı/temperatur zolağı) + fərq zolağı (+N kVt, API-dən). Digər kodlara toxunma.
+3) Forensika: sol siyahının altındakı ~400px boşluq.
+4) `?bolme=forensics&tapinti=N` Forensika-da həmin tapıntını açsın.
+5) İnsident: "ENERJIGOZ_TG_TOKEN" UI-da görünməsin → "Telegram qoşulmayıb (administrator tokeni təyin etməlidir)"; offline-da Telegram düymələri deaktiv + tooltip.
+6) İş Masası Gantt: "Dek" və "Yan 2026" toqquşması.
+7) İş Masası "Saatlıq" (yalnız app.js): (a) defolt ən böyük tapıntının ilk 14 günü; rangeselector "1 həftə · 2 həftə · 1 ay · Bütün il";
+   (b) əvvəl faktiki (qara 1.2px), sonra gözlənilən (#5F7A99 nöqtəli 1.6px); (c) faktiki > gözlənilən sahə terra 25% "Saatlıq israf";
+   (d) № zolaqları; (e) "Bütün il"də gündəlik maks/min zərf, <31 gündə saatlıq.
+
+## T11 — P1: EnerjiGöz mühərriki Voltİz-in içində (Variant C)
+1) `main`-dəki `enerjigoz/findings.py` + asılılıqları → `voltiz/engine_eg/` (kopya, başlıqda mənbə commit-i; main-ə toxunma). Yeni paket → DAYAN.
+2) `voltiz/engine.py` adapter: `VOLTIZ_ENGINE=enerjigoz` (defolt) | `voltiz`. Sxemə çevirmə; yeni tiplər üçün codeLabel/codeShort, Forensika mətni, 3D xəritə.
+   M&V aktları Voltİz baza modeli ilə həmin epizodlar üzərində.
+3) Kor test `--engine enerjigoz`: tapma ≥92%, ±30% ≥88%, yanlış sətir ≤0.15 — ödənmirsə DAYAN.
+4) A: 7 sətir, 93 964 kVt·s (±1%) — fərq >1% → DAYAN.
+5) 3 və 4 ödənirsə A/B qızıl nüsxəsi yenilənir; HESABAT-a əvvəl/sonra; CLAUDE.md qayda 1; VEZIYYET P1 → həll edildi (Variant C).
+6) Portfel yenidən; DEMO_HAZIRLA №3/№4 hekayəsi yeni nömrələrə.
+7) T9 8 variant yeni mühərriklə; cli.py ≤60 san.
+Ehtiyat: 9.12 14:00-a qədər şərtlər ödənməsə — `VOLTIZ_ENGINE=voltiz`, rəsmi cədvəl main-dən; VEZIYYET-ə yaz, DAYAN.
+
+## T12 — Kor test kartı (yalnız T11 uğurlu olsa)
+Canlı Sınaq-da kart: tapma %, ±30% %, yanlış sətir/ssenari, anomaliyasız ssenarilərdə yanlış sətir, təsnifat %, zəif 0.5×/1×/2× — `data/kor_test.json`-dan;
+fayl yoxdursa kart gizli. Alt mətn "70 təsadüfi ssenari, mühərrik cavabı bilmir". 61.3% UI-da göstərilməsin.
+
+## SONDA
+DEMO_HAZIRLA.bat → server restart → VEZIYYET + CLAUDE.md + HESABAT → push → YEKUN HESABAT (format promptdadır).

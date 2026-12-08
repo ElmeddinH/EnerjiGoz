@@ -118,7 +118,7 @@ Açıq risk: 3D vizual yoxlama brauzerdə edilməyib (qabarcıq ölçüsü/şəf
 | Server | yenidən açıldı; `/api/health` ok, A və B keşdən hazır; A: 93 646.4 kVt·s (7.8%), 11 705.8 AZN, aktlar 5/7; portfel 36 obyekt; `app.js?v=17`, `styles.css?v=15` |
 | Açıq risklər | brauzerdə vizual yoxlama edilməyib (3D, portfel); Telegram tokeni boşdur (400, 401 deyil); `client_errors.log`-da köhnə serverdən 404 /api/portfolio qeydləri — `yoxla.py --temizle`; təmiz quraşdırmada `portfel_qur.py` bir dəfə |
 
-## T7 — Audit (Chrome, 08:00) düzəlişləri · 08.12.2026 08:15 · bu bölmənin commit-i: "T7: ..."
+## T7 — Audit (Chrome, 08:00) düzəlişləri · 08.12.2026 08:15 · `ce06de0`
 | Bənd | Nəticə |
 |---|---|
 | 1. Əminlik | Formul hamı üçün eynidir (`portfel.summarize`): əminlik = Σ(tapıntı israfı × çəki) / Σ israf, çəki yüksək 1.0 / orta 0.7 / aşağı 0.4; səviyyəni detektor verir (məs. WEEKEND: z ≥ 6 → yüksək, əks halda orta). A: 6 tapıntı "yüksək", №1 WEEKEND "orta" (19 241 kVt·s) → 0.938. Sintetiklər: 52 tapıntının 51-i "yüksək" (Obyekt-042-də bir NIGHT_SCHED "orta" → 0.973), qalan hamısı 1.00. Model CV formulaya **daxil deyil**; daxil edilsəydi də dəyişməzdi: sintetik CV(RMSE) 2.1% (Obyekt-076), A 10.8%, B oxşar — sintetik data küysüzdür (σ = 3.2 kVt × sahə əmsalı). Ⓘ izahı (`pfconf`) əlavə olundu, rəqəmləri API-dən. **Formul dəyişdirilmədi — DAYANIRAM, qərar komandada** |

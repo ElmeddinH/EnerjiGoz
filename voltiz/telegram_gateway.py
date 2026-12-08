@@ -142,7 +142,8 @@ def sync_telegram_updates(token: str, store: OperationalStore, default_date: str
             if len(parts) == 4 and parts[0] == "vz":
                 _, ws_id, fno_s, new_st = parts
                 iv_d = default_date if new_st == "fixed" else None
-                store.update_incident(ws_id, int(fno_s), new_st, intervention_date=iv_d, actor=f"{who} (Telegram)")
+                tg_user = cq.get("from", {}).get("username") or who
+                store.update_incident(ws_id, int(fno_s), new_st, intervention_date=iv_d, actor=f"Telegram: {tg_user}")
                 callbacks.append({"ws_id": ws_id, "finding_no": int(fno_s), "status": new_st, "actor": who})
                 try:
                     tg_api_call(token, "answerCallbackQuery", {"callback_query_id": cq["id"], "text": f"Qeydə alındı: {new_st}"})

@@ -4,6 +4,7 @@ __pycache__/
 .env
 data/voltiz.db
 data/voltiz.db-*
+data/_arxiv/
 data/uploads/
 data/bina_cache/
 data/model_cache/

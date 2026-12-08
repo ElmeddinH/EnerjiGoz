@@ -134,7 +134,7 @@ class OperationalStore:
         finding_no: int,
         status: str,
         intervention_date: str | None = None,
-        actor: str = "Analitik",
+        actor: str = "",
         notes: str | None = None,
         checklist_done: list[int] | None = None,
     ) -> dict[str, Any] | None:
@@ -156,7 +156,7 @@ class OperationalStore:
             con.execute("""
                 INSERT INTO audit_log (ws_id, event_type, detail, created_at)
                 VALUES (?, 'incident_update', ?, ?)
-            """, (ws_id, f"Tapıntı №{finding_no} → {status} ({actor})" + (f" [tarix: {new_iv}]" if new_iv else ""), now))
+            """, (ws_id, f"Tapıntı №{finding_no} → {status} ({actor or 'icraçı yazılmayıb'})" + (f" [tarix: {new_iv}]" if new_iv else ""), now))
             updated = dict(con.execute("SELECT * FROM incidents WHERE ws_id=? AND finding_no=?", (ws_id, finding_no)).fetchone())
             updated["checklist_done"] = json.loads(updated.get("checklist_done") or "[]")
             return updated
@@ -172,7 +172,7 @@ class OperationalStore:
                 if r["intervention_date"]:
                     out[int(r["finding_no"])] = {
                         "intervention_date": r["intervention_date"],
-                        "actor": r["actor"] or "Analitik",
+                        "actor": r["actor"] or "",  # boşdursa boş: "tədbirlə təsdiq" üçün icraçı lazımdır (T2)
                         "status": r["status"],
                     }
             return out

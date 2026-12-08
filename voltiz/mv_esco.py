@@ -14,6 +14,8 @@ TARIFF_INDUSTRIAL = 0.106
 GAS_TARIFF_AZN_M3 = 0.285
 POST_WINDOW_DAYS = 30
 MIN_POST_DAYS = 5
+# Sayğacla ölçülmüş statuslar (ölçmə pəncərəsində kifayət qədər gün var)
+MEASURED_STATUSES = ("təsdiqləndi", "normallaşdı", "qismən", "təsdiqlənmədi")
 
 
 def _fmt(x: float) -> str:
@@ -142,7 +144,7 @@ def compute_mv_and_passport(
 
         iv_rec = iv_map.get(f.no)
         iv_date = pd.Timestamp(iv_rec["intervention_date"]) if (iv_rec and iv_rec.get("intervention_date")) else None
-        iv_actor = iv_rec.get("actor", "Analitik") if iv_rec else ""
+        iv_actor = str(iv_rec.get("actor") or "").strip() if iv_rec else ""
 
         anchor = iv_date if iv_date is not None else f.end
         pre_slice = usable_daily[(usable_daily.index >= f.start) & (usable_daily.index <= min(f.end, anchor))]
@@ -165,6 +167,10 @@ def compute_mv_and_passport(
                 status = "qismən"
             else:
                 status = "təsdiqlənmədi"
+            # T2: "təsdiqləndi" yalnız İnsident-də tədbir tarixi + icraçı olanda. Tədbir qeydi yoxdursa, sayğac
+            # epizoddan sonra normala qayıdıb — bu, ölçülmüş faktdır, amma kiminsə tədbirinin sübutu deyil.
+            if status == "təsdiqləndi" and not (iv_date is not None and iv_actor):
+                status = "normallaşdı"
 
         # CUSUM əyrisi (başlanğıcdan anchor + 30 günə qədər)
         win_end = min(data_end, anchor + pd.Timedelta(days=POST_WINDOW_DAYS))
@@ -183,14 +189,17 @@ def compute_mv_and_passport(
             f"Tədbirdən əvvəlki israf sürəti: {_fmt(pre_rate)} kVt·saat/gün (cəmi dövr israfı: {_fmt(f.waste_kwh)} kVt·saat)",
         ]
         if iv_date is not None:
-            cert_lines.append(f"Qeydə alınmış müdaxilə tarixi: {iv_date:%d.%m.%Y} (Təsdiqləyən: {iv_actor})")
-        if status in ("təsdiqləndi", "qismən", "təsdiqlənmədi"):
+            cert_lines.append(f"Qeydə alınmış müdaxilə tarixi: {iv_date:%d.%m.%Y} (Təsdiqləyən: {iv_actor or 'icraçı qeyd olunmayıb'})")
+        if status in MEASURED_STATUSES:
             cert_lines.append(
                 f"Ölçmə nəticəsi ({len(post_slice)} gün): orta qalıq {post_mean:+.1f} kVt·saat/gün "
                 f"(statistik küy həddi ±{noise_band:.1f}) → STATUS: {status.upper()}"
             )
+            if status == "normallaşdı":
+                cert_lines.append("Tədbir qeydi yoxdur: epizod bağlandıqdan sonra sayğac normala qayıdıb (tarixi data). "
+                                  "Tədbirlə təsdiq üçün İnsident bölməsində tədbir tarixi və icraçı daxil edilməlidir.")
             cert_lines.append(
-                f"Təsdiqlənmiş qarşısı alınan enerji: {_fmt(avoided_measured)} kVt·saat "
+                f"{'Təsdiqlənmiş' if status == 'təsdiqləndi' else 'Ölçülmüş'} qarşısı alınan enerji: {_fmt(avoided_measured)} kVt·saat "
                 f"(≈{_fmt(avoided_measured * tariff_azn)} AZN · {avoided_measured * CO2_KG_PER_KWH / 1000.0:.2f} t CO₂)"
             )
         elif status == "davam edir":
@@ -215,6 +224,8 @@ def compute_mv_and_passport(
             "avoided_measured_azn": round(avoided_measured * tariff_azn, 1),
             "intervention_date": iv_date.strftime("%Y-%m-%d") if iv_date is not None else None,
             "actor": iv_actor,
+            "with_intervention": bool(iv_date is not None and iv_actor),
+            "_avoided_raw": avoided_measured,
             "certificate_text": "\n".join(cert_lines),
             "cusum_chart": {
                 "dates": [pd.Timestamp(d).strftime("%Y-%m-%d") for d in cusum_sub.index],
@@ -226,8 +237,15 @@ def compute_mv_and_passport(
             },
         })
 
-    measurable_acts = [a for a in acts if a["status"] in ("təsdiqləndi", "qismən", "təsdiqlənmədi")]
-    confirmed_acts = [a for a in measurable_acts if a["status"] == "təsdiqləndi"]
+    measurable_acts = [a for a in acts if a["status"] in MEASURED_STATUSES]
+    # confirmed = sayğac normala qayıdıb (tədbirlə və ya tədbirsiz); verified = yalnız tədbir qeydi ilə
+    confirmed_acts = [a for a in measurable_acts if a["status"] in ("normallaşdı", "təsdiqləndi")]
+    verified_acts = [a for a in measurable_acts if a["status"] == "təsdiqləndi"]
+    # T2-c: ölçülmüş azalma ikiyə bölünür — tədbir qeydi (tarix + icraçı) olan aktlar "qənaət", qalanları "özü normallaşan"
+    verified_kwh = sum((a["_avoided_raw"] for a in acts if a["with_intervention"]), 0.0)
+    normalized_kwh = sum((a["_avoided_raw"] for a in acts if not a["with_intervention"]), 0.0)
+    for a in acts:
+        a.pop("_avoided_raw")
 
     # 3. Portfel Miqyaslama (1..500 dövlət binası / Super ESCO)
     capture_ratio = (tot_base / tot_ceiling) if tot_ceiling > 0 else 0.84
@@ -303,6 +321,12 @@ def compute_mv_and_passport(
             "total": len(acts),
             "measurable": len(measurable_acts),
             "confirmed": len(confirmed_acts),
+            "normalized": len(confirmed_acts) - len(verified_acts),
+            "verified": len(verified_acts),
+            "verified_savings_kwh": round(verified_kwh, 1),
+            "verified_savings_azn": round(verified_kwh * tariff_azn, 1),
+            "normalized_kwh": round(normalized_kwh, 1),
+            "normalized_azn": round(normalized_kwh * tariff_azn, 1),
         },
         "portfolio": portfolio,
         "passport": passport,

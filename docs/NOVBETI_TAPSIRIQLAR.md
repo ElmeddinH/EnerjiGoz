@@ -27,7 +27,7 @@ c) A-nın qızıl nüsxəsi FƏRQ YOX olmalıdır. B-nin qızıl nüsxəsini yen
 d) Keş açarının dəyişdiyini yoxla (köhnə model_cache istifadə olunmamalıdır).
 e) VEZIYYET.md: P12 → həll edildi; qərarlar bölməsinə sətir.
 
-## T2 — DÜRÜSTLÜK: qənaət aktlarının statusu + təmiz demo bazası  (ən vacib məzmun məsələsi)
+## T2 — DÜRÜSTLÜK: qənaət aktlarının statusu + təmiz demo bazası  (ən vacib məzmun məsələsi) ✅ (demo bazası hələ işlədilməyib — ən sonda)
 Problem: M&V-də aktlar `intervention_date=null, actor=""` olduğu halda "təsdiqləndi" göstərir; İnsident-də isə hamısı "Açıq".
 Hero "Qənaət sübut olundumu? 5/5 tədbir — tədbirdən sonra sayğacla ölçülüb" deyir. Münsif "hansı tədbir, kim gördü?" soruşsa, cavab yoxdur.
 a) `mv_esco` statusunu ayır: **"normallaşdı"** (tədbir qeydi yoxdur, epizoddan sonra sayğac normala qayıdıb — tarixi data, IPMVP metodu)

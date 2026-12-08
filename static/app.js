@@ -31,6 +31,7 @@
     ipmvp: "IPMVP Seçim C — beynəlxalq qənaət ölçmə protokolu. Tədbirdən sonra əsas sayğacla real qənaəti ölçür, təxmin etmir.",
     cvrmse: "Modelin orta xətası (CV(RMSE)). ASHRAE Guideline 14 saatlıq model üçün ≤30% tələb edir — nə qədər aşağıdırsa, model o qədər dəqiqdir.",
     bes: "BES — binanın enerji sinfi (A ən yaxşı, G ən pis). 1 m²-yə düşən illik sərfiyyata görə təyin olunur.",
+    normal: "Normallaşdı — epizod bitəndən sonra sayğac normala qayıdıb (ölçülüb), amma kimin hansı tədbiri gördüyü qeydə alınmayıb. Tədbirlə təsdiq — İnsident bölməsində tədbir tarixi və icraçı yazılıb, ölçmə həmin tarixdən aparılıb.",
     scen: "Ehtiyatlı: tədbir gec görülür və 70% effekt verir. Gözlənilən: standart reaksiya, problem tam aradan qalxır. Maksimum: bütün israf sıfırlanır.",
   };
   const tip = (key) => `<span class="tip" tabindex="0" data-tip="${esc(GLOSSARY[key] || key)}">i</span>`;
@@ -456,7 +457,7 @@
       const findings = foren.findings || [];
       state.selectedFindingNo = findings.length ? findings[0].no : null;
       const acts = mv.acts || [];
-      const firstConfirmed = acts.find((a) => a.status === "təsdiqləndi") || acts[0];
+      const firstConfirmed = acts.find((a) => a.status === "təsdiqləndi") || acts.find((a) => a.status === "normallaşdı") || acts[0];
       state.selectedActNo = firstConfirmed ? firstConfirmed.no : null;
 
       $("#navFindingsCount").textContent = String(findings.length);
@@ -517,9 +518,9 @@
         <div class="kpi-sub">Ehtiyatlı – gözlənilən ssenari ${tip("scen")}</div>
       </div>
       <div class="kpi-tile save">
-        <div class="kpi-label">Qənaət sübut olundumu?</div>
-        <div class="kpi-val green">${k.confirmed_acts} / ${k.measurable_acts} <span class="kpi-unit">tədbir</span></div>
-        <div class="kpi-sub">Tədbirdən sonra sayğacla ölçülüb ${tip("ipmvp")}</div>
+        <div class="kpi-label">Problem aradan qalxdımı?</div>
+        <div class="kpi-val green">${fmtNum(k.confirmed_acts || 0)} / ${fmtNum(k.total_acts || 0)} <span class="kpi-unit">epizod</span></div>
+        <div class="kpi-sub">${actsSentence(k)} ${tip("normal")}</div>
       </div>
       <div class="kpi-tile info">
         <div class="kpi-label">Modelə güvənmək olar?</div>
@@ -582,6 +583,11 @@
     renderLoopSteps();
   }
 
+  // "7 epizoddan 5-də sayğac normala qayıtdı · 1-i tədbirlə təsdiqli" — hamısı API-dən
+  function actsSentence(k) {
+    return `${fmtNum(k.total_acts || 0)} epizoddan ${fmtNum(k.confirmed_acts || 0)}-də sayğac normala qayıtdı · ${fmtNum(k.verified_acts || 0)}-i tədbirlə təsdiqli`;
+  }
+
   // Qapalı dövrə: israf tapıldı → məsula getdi → qənaət ölçüldü (hamısı canlı datadan)
   function renderLoopSteps() {
     const box = $("#wbLoopSteps");
@@ -607,7 +613,7 @@
         view: "mv",
         done: (k.confirmed_acts || 0) > 0,
         title: "Qənaət ölçüldü",
-        sub: `${fmtNum(k.confirmed_acts || 0)}/${fmtNum(k.measurable_acts || 0)} IPMVP aktı təsdiq`,
+        sub: actsSentence(k),
       },
     ];
     box.innerHTML = steps
@@ -1716,7 +1722,7 @@
     const list = incData.incidents || [];
     const tbody = $("#incTable tbody");
     if (!list.length) {
-      tbody.innerHTML = `<tr><td colspan="9" style="padding:14px;text-align:center;">Aktiv insident yoxdur.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="10" style="padding:14px;text-align:center;">Aktiv insident yoxdur.</td></tr>`;
     } else {
       tbody.innerHTML = list
         .map((it) => {
@@ -1741,6 +1747,10 @@
               <input type="date" class="inc-date-inp inp-sm" data-fno="${it.finding_no}" value="${esc(it.intervention_date || "")}" />
             </td>
             <td>
+              <input type="text" class="inc-actor-inp inp-sm" id="inc-actor-${it.finding_no}" data-fno="${it.finding_no}" value="${esc(it.actor || "")}" placeholder="Kim gördü?" style="min-width:130px;" />
+              <div class="inc-actor-hint" data-fno="${it.finding_no}" ${it.status === "fixed" && !it.actor ? "" : "hidden"}>İcraçı yazılmasa, akt yalnız "normallaşdı" olacaq</div>
+            </td>
+            <td>
               <input type="text" class="inc-note-inp inp-sm" data-fno="${it.finding_no}" value="${esc(it.notes || "")}" placeholder="Mühəndis qeydi…" style="min-width:150px;" />
             </td>
             <td style="white-space:nowrap;">
@@ -1758,8 +1768,15 @@
           if (sel.value === "fixed" && dateInp && !dateInp.value) {
             dateInp.value = sel.dataset.end || "";
           }
+          syncActorHint(fno);
         });
       });
+      tbody.querySelectorAll(".inc-actor-inp").forEach((inp) => inp.addEventListener("input", () => syncActorHint(inp.dataset.fno)));
+      function syncActorHint(fno) {
+        const st = tbody.querySelector(`.inc-status-sel[data-fno="${fno}"]`).value;
+        const actor = tbody.querySelector(`.inc-actor-inp[data-fno="${fno}"]`).value.trim();
+        tbody.querySelector(`.inc-actor-hint[data-fno="${fno}"]`).hidden = !(st === "fixed" && !actor);
+      }
 
       tbody.querySelectorAll(".btn-save-inc").forEach((btn) => {
         btn.addEventListener("click", async () => {
@@ -1767,6 +1784,7 @@
           const status = tbody.querySelector(`.inc-status-sel[data-fno="${fno}"]`).value;
           const ivDate = tbody.querySelector(`.inc-date-inp[data-fno="${fno}"]`).value || null;
           const notes = tbody.querySelector(`.inc-note-inp[data-fno="${fno}"]`).value;
+          const actor = tbody.querySelector(`.inc-actor-inp[data-fno="${fno}"]`).value.trim();
           try {
             await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/incidents/${fno}/action`, {
               method: "POST",
@@ -1776,7 +1794,7 @@
                 status,
                 intervention_date: ivDate,
                 notes,
-                actor: "Baş analitik",
+                actor,
               }),
             });
             // İnsident cədvəlini, M&V aktlarını və İş Masası KPI-larını yenilə
@@ -1851,7 +1869,8 @@
   }
 
   function actStatusPill(st) {
-    if (st === "təsdiqləndi") return `<span class="pill pill-green">✓ Təsdiqləndi</span>`;
+    if (st === "təsdiqləndi") return `<span class="pill pill-green">✓ Tədbirlə təsdiqləndi</span>`;
+    if (st === "normallaşdı") return `<span class="pill pill-sage">Normallaşdı (ölçülüb)</span>`;
     if (st === "qismən") return `<span class="pill pill-amber">◐ Qismən</span>`;
     if (st === "davam edir") return `<span class="pill pill-blue">● Davam edir</span>`;
     if (st === "təsdiqlənmədi") return `<span class="pill pill-red">✕ Təsdiqlənmədi</span>`;
@@ -1893,6 +1912,11 @@
       </div>`;
 
     $("#mvScenarioCards").innerHTML = cardsHtml + portCard;
+
+    const sm = mv.acts_summary || {};
+    $("#mvMeasuredSplit").innerHTML = `
+      <div class="mini-stat"><span>Tədbirlə təsdiqlənmiş qənaət ${tip("normal")}</span><b>${fmtNum(sm.verified_savings_kwh || 0)} kVt·s</b><small>≈ ${fmtNum(sm.verified_savings_azn || 0)} AZN · ${fmtNum(sm.verified || 0)} akt</small></div>
+      <div class="mini-stat"><span>Özü normallaşan (ölçülüb)</span><b>${fmtNum(sm.normalized_kwh || 0)} kVt·s</b><small>≈ ${fmtNum(sm.normalized_azn || 0)} AZN · tədbir qeydi yoxdur</small></div>`;
 
     const acts = mv.acts || [];
     const tbody = $("#mvActsTable tbody");
@@ -1945,7 +1969,8 @@
       if (a.status === "davam edir") return "tədbir hələ görülməyib";
       if (post[i] === null || !a.pre_daily_kwh) return "ölçmə gözlənilir";
       const drop = Math.max(0, Math.min(100, 100 * (1 - Math.max(0, post[i]) / a.pre_daily_kwh)));
-      return a.status === "təsdiqləndi" ? `−${drop.toFixed(0)}% ✓ təsdiq` : `−${drop.toFixed(0)}% · ${a.status}`;
+      if (a.status === "təsdiqləndi") return `−${drop.toFixed(0)}% ✓ tədbirlə təsdiq`;
+      return `−${drop.toFixed(0)}% · ${a.status}`;
     });
     window.Plotly.react(
       el,

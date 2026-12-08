@@ -1,7 +1,7 @@
 # Voltİz — vəziyyət, tarixçə və bilinən problemlər
 
 > Claude Code: sessiyanın əvvəlində bu faylı oxu. Problem düzələndə "Bilinən problemlər"də statusu yenilə; yeni qərar olanda "Qərarlar"a bir sətir əlavə et.
-> Son yenilənmə: 08.12.2026, 07:30
+> Son yenilənmə: 08.12.2026, 07:45
 
 ## 1. Tarixçə (qısa)
 | Tarix | Harada | Nə edildi |
@@ -26,6 +26,7 @@
 - Redaktə qaydası: bir anda **yalnız bir yerdə** (VS Code Claude Code **və ya** claude.ai söhbəti). Hər tamamlanmış işdən sonra commit + push.
 - **3D bina parametrikdir, real kontur deyil.** Sahə, mərtəbə və otaq/mərtəbə sayından avtomatik qurulur (`voltiz/bina_qur.py`, fərziyyələr `bina.json → ferziyyeler`-də, sxem `docs/BINA_JSON.md`-də). Mərtəbə və avadanlıq yükü simulyasiyadır. Bölgüdə yeni əmsal yoxdur: paylanan yüklər mərtəbələrə bərabər, `ahu_vav` N+1 qurğuya bərabər, qalanları öz yerinə; cəm `typical_profiles`-ə bərabərdir (test).
 - **İş günü datadan oxunur, təqvim yalnız ehtiyatdır.** Mətnlər `norm_text`-dən keçir ("İ".lower() problemi); sütun yoxdursa və ya bütün saatlar eyni dəyərdədirsə — B.e.–Cümə təqvimi, `server.log`-da WARNING, dashboard-da `data_warnings` (yalnız xəbərdarlıq olanda), UI-da sarı zolaq. Rəsmi bayram siyahısı hələ əlavə edilmir. A və B-nin yeni nəticələri etalondur (08.12 təsdiq).
+- **M&V statusu dürüstdür (T2):** "təsdiqləndi" yalnız İnsident-də tədbir tarixi + icraçı olanda; tədbir qeydi yoxdursa "normallaşdı (ölçülüb)". UI icraçını avtomatik yazmır (əvvəl "Baş analitik" yazırdı). Qənaət ikiyə bölünür: tədbirlə təsdiqlənmiş qənaət və özü normallaşan; köhnə açarlar (`confirmed_acts` və s.) qalır. Nümayiş bazası `scripts/demo_hazirla.py` ilə qurulur.
 - `/twin` cavabı dəyişdirilmir (qızıl nüsxədədir); 3D üçün yeni məlumat ayrıca `/floor_load`-dadır.
 - Forensika → 3D vurğulama tapıntının `system` sahəsinə görədir (məs. `SIMUL_HC` → `ahu_vav`).
 - **P3 sürəti nəticəni dəyişmir — bit-bit eynidir.** Proses hovuzunda işçilər BLAS-ı 1 iş axını ilə işlədir, azaldılma əsas prosesdə orijinal sıra ilə gedir; model keşi JSON-dur (`float.hex`), yazmazdan əvvəl geri oxunuş yoxlanır. Yeni paket yoxdur (numba/polars yox), Cholesky yox.

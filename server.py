@@ -318,6 +318,13 @@ async def api_dashboard(request: Request) -> JSONResponse:
             "base_savings_azn": base_scen["total_azn"],
             "confirmed_acts": mv_data["acts_summary"]["confirmed"],
             "measurable_acts": mv_data["acts_summary"]["measurable"],
+            "normalized_acts": mv_data["acts_summary"]["normalized"],
+            "verified_acts": mv_data["acts_summary"]["verified"],
+            "total_acts": mv_data["acts_summary"]["total"],
+            "verified_savings_kwh": mv_data["acts_summary"]["verified_savings_kwh"],
+            "verified_savings_azn": mv_data["acts_summary"]["verified_savings_azn"],
+            "normalized_kwh": mv_data["acts_summary"]["normalized_kwh"],
+            "normalized_azn": mv_data["acts_summary"]["normalized_azn"],
             "bes_current_grade": mv_data["passport"]["current_grade"],
             "bes_optimized_grade": mv_data["passport"]["optimized_grade"],
         },
@@ -508,7 +515,7 @@ async def api_incident_action(request: Request) -> JSONResponse:
 
     status = str(body.get("status") or "open")
     iv_date = body.get("intervention_date")
-    actor = str(body.get("actor") or "Baş analitik")
+    actor = str(body.get("actor") or "").strip()  # T2: boş qalır — "tədbirlə təsdiq" üçün real icraçı lazımdır
     notes = body.get("notes")
     chk = body.get("checklist_done")
 

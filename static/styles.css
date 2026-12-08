@@ -249,6 +249,7 @@ table.data-table tr.selected-row td:first-child { box-shadow: inset 3px 0 0 var(
 .pill-green { background: var(--save-soft); color: var(--save); border: 1px solid #BFE0BE; }
 .pill-amber { background: var(--amber-soft); color: var(--amber); border: 1px solid #F1D9A6; }
 .pill-blue { background: var(--slate-soft); color: var(--slate); border: 1px solid #CFDCEA; }
+.pill-sage { background: #EEF3EC; color: #4E6B57; border: 1px solid #CFDACB; }
 .pill-gray { background: var(--surface-soft); color: var(--ink-2); border: 1px solid var(--line); }
 .pill-dark { background: var(--forest-700); color: #fff; border: 1px solid var(--forest-700); }
 .pill-lime { background: var(--lime); color: var(--forest-900); border: 1px solid var(--lime-strong); }
@@ -405,6 +406,9 @@ input[type=file]::file-selector-button {
 
 /* Forensika detal statistikası */
 .mini-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 6px 0 12px; }
+.mini-stats-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.inc-actor-hint { margin-top: 4px; font-size: 11px; color: var(--amber); font-weight: 600; max-width: 180px; line-height: 1.3; }
+.inc-actor-hint[hidden] { display: none; }
 .mini-stat { background: var(--surface-soft); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .mini-stat span { font-size: 11px; color: var(--ink-3); font-weight: 600; }
 .mini-stat b { font-size: 15px; color: var(--ink); font-weight: 800; }

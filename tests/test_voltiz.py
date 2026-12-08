@@ -139,6 +139,31 @@ class VoltIzEngineTests(unittest.TestCase):
             self.assertEqual(act["status"], "təsdiqləndi")
             self.assertGreater(mv_res["scenarios"][1]["gas_bonus_azn"], 0.0)
 
+    def test_06b_status_split_normalized_vs_verified(self) -> None:
+        """T2: tədbir qeydi (tarix + icraçı) olmadan "təsdiqləndi" yoxdur; qənaət bölgüsünün cəmi = ölçülmüş ümumi azalma."""
+        target_no = next(f.no for f in self.bundle.findings if f.start.strftime("%Y-%m") == "2025-04")
+        cases = {
+            "tədbirsiz": {},
+            "icraçısız": {target_no: {"intervention_date": "2025-05-06", "actor": ""}},
+            "icraçılı": {target_no: {"intervention_date": "2025-05-06", "actor": "Baş energetik"}},
+        }
+        for name, iv_map in cases.items():
+            with self.subTest(name=name):
+                mv_res = mv_esco.compute_mv_and_passport(self.bds, self.model, self.bundle, interventions=iv_map)
+                acts, sm = mv_res["acts"], mv_res["acts_summary"]
+                act = next(a for a in acts if a["no"] == target_no)
+                if name == "icraçılı":
+                    self.assertEqual(act["status"], "təsdiqləndi")
+                    self.assertTrue(act["with_intervention"])
+                    self.assertGreater(sm["verified_savings_kwh"], 0.0)
+                else:
+                    self.assertNotIn("təsdiqləndi", [a["status"] for a in acts])
+                    self.assertEqual(sm["verified"], 0)
+                    self.assertEqual(sm["verified_savings_kwh"], 0.0)
+                total = sum(a["avoided_measured_kwh"] for a in acts)
+                self.assertAlmostEqual(sm["verified_savings_kwh"] + sm["normalized_kwh"], total, delta=0.1 * len(acts))
+                self.assertEqual(sm["confirmed"], sm["normalized"] + sm["verified"])
+
     def test_07_security_and_offline_invariants(self) -> None:
         # Kodda heç bir Telegram bot tokeni və ya xarici CDN linki olmamalıdır
         import re
@@ -156,6 +181,11 @@ class VoltIzEngineTests(unittest.TestCase):
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
 
+        # Real data/voltiz.db-yə (demo bazası) toxunmamaq üçün müvəqqəti baza (T2-b)
+        td = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        real_store = server.STORE
+        server.STORE = storage.OperationalStore(Path(td.name) / "api_test.db")
+        server.WORKSPACE_CACHE.clear()
         server._bootstrap_default_workspaces()
         cfg = uvicorn.Config(server.app, host="127.0.0.1", port=port, log_level="error")
         uv_srv = uvicorn.Server(cfg)
@@ -190,6 +220,9 @@ class VoltIzEngineTests(unittest.TestCase):
         finally:
             uv_srv.should_exit = True
             th.join(timeout=5)
+            server.STORE = real_store
+            server.WORKSPACE_CACHE.clear()
+            td.cleanup()
 
 
 if __name__ == "__main__":

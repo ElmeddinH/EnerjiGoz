@@ -13,9 +13,10 @@ Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.p
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
 .venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
-python -m unittest discover -s tests    # 30 test, ≈1–2 dəq
+python -m unittest discover -s tests    # 31 test, ≈1–2 dəq
 python scripts/qizil_nusxe.py --muqayise  # nəticə dəyişməyibmi? → "FƏRQ YOX"
 python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
+python scripts/demo_hazirla.py   # (DEMO_HAZIRLA.bat) nümayiş bazası: köhnə data/voltiz.db → data/_arxiv/, A №3 və №4 tədbirlə; server bağlı olmalıdır
 ```
 Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım deyil, brauzerdə **Ctrl+F5** kifayətdir
 (`index.html`-də `styles.css?v=N` / `app.js?v=N` versiyasını artır).
@@ -63,6 +64,8 @@ Köhnə UI ehtiyat nüsxəsi: `_backup_ui_v1/` (gitignore-dadır, yalnız lokal)
 ## Qaydalar (pozma)
 1. **Rəqəm əl ilə yazılmır** — UI-dakı hər rəqəm API-dən gəlir. 2025 datası üçün Voltİz nəticəsi: **7 tapıntı, 93 646 kVt·s (7.8%), ≈11 706 AZN**, qənaət 4 980–8 222 AZN/il, aktlar 5/5
    (08.12 T1-dən sonra: datadakı 21 həftəiçi bayram artıq qeyri-iş günüdür; əvvəl 88 829 idi).
+   M&V statusu: **"normallaşdı"** — tədbir qeydi yoxdur, sayğac normala qayıdıb; **"təsdiqləndi"** — yalnız İnsident-də tədbir tarixi + icraçı varsa.
+   "Qənaət" sözü yalnız tədbirlə təsdiqlənmiş üçün (`verified_savings_*`); qalanı "özü normallaşan (ölçülüb)" (`normalized_*`).
    `main`-dəki EnerjiGöz 93 964 kVt·s (7.8%) verir — fərq 318 kVt·s (0.3%). Rəsmi cədvəl hansı mühərrikdən — komanda qərarı.
 2. **Hər dəyişiklikdən sonra** `python scripts/yoxla.py --tests` 0 xəta ilə keçməlidir.
 3. **Oflayn**: CDN, xarici şrift, xarici API yoxdur (test_07 `https://cdn.` və `fonts.googleapis` axtarır). Plotly `static/vendor/`-dadır.

@@ -134,6 +134,17 @@ def _grid_search_regime(sub: pd.DataFrame, keep: np.ndarray, grid_h: np.ndarray,
     y = sub["kwh"].to_numpy(float)
     keep_f = keep.astype(float)
     design = _Design(sub, hours)
+    # (Th, Tc) → itki: incə şəbəkə kobud şəbəkədə hesablanmış nöqtələri təkrar hesablamır
+    losses: dict[tuple[float, float], float] = {}
+
+    def loss_at(th: float, tc: float) -> float:
+        key = (th, tc)
+        if key not in losses:
+            X = design.matrix(th, tc)
+            beta, sc = _irls_bisquare(X, y, keep_f, n_iter=10)
+            r = (y - X @ beta)[keep]
+            losses[key] = float(np.mean(np.minimum(r ** 2, (4.0 * sc) ** 2))) if len(r) else 1e18
+        return losses[key]
 
     def search(gh: np.ndarray, gc: np.ndarray, current_best=None):
         best = current_best
@@ -141,10 +152,7 @@ def _grid_search_regime(sub: pd.DataFrame, keep: np.ndarray, grid_h: np.ndarray,
             for tc in gc:
                 if tc <= th + 1.0:
                     continue
-                X = design.matrix(float(th), float(tc))
-                beta, sc = _irls_bisquare(X, y, keep_f, n_iter=10)
-                r = (y - X @ beta)[keep]
-                loss = float(np.mean(np.minimum(r ** 2, (4.0 * sc) ** 2))) if len(r) else 1e18
+                loss = loss_at(float(th), float(tc))
                 if best is None or loss < best[0]:
                     best = (loss, float(th), float(tc))
         return best
@@ -189,6 +197,8 @@ def fit_baseline(df: pd.DataFrame, max_iter: int = 6, z_cut: float = 3.0, pad_da
     }
     excluded: dict[str, set[pd.Timestamp]] = {k: set() for k in grids}
     model = BaselineModel()
+    # Eyni rejim + eyni saxlanan saatlar → eyni fit (dış döngüdə sabitləşmiş rejim təkrar hesablanmır)
+    fit_memo: dict[tuple[str, bytes], RegimeFit] = {}
 
     for _ in range(max_iter):
         changed = False
@@ -199,7 +209,11 @@ def fit_baseline(df: pd.DataFrame, max_iter: int = 6, z_cut: float = 3.0, pad_da
             keep = ~sub["date"].isin(excluded[r_key]).to_numpy()
             if keep.sum() < 36:
                 keep = np.ones(len(sub), dtype=bool)
-            fit_r = _grid_search_regime(sub, keep, grids[r_key][0], grids[r_key][1], r_key)
+            memo_key = (r_key, keep.tobytes())
+            fit_r = fit_memo.get(memo_key)
+            if fit_r is None:
+                fit_r = _grid_search_regime(sub, keep, grids[r_key][0], grids[r_key][1], r_key)
+                fit_memo[memo_key] = fit_r
             model.regimes[r_key] = fit_r
 
             res = sub["kwh"].to_numpy(float) - fit_r.predict(sub)

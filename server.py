@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 from logging.handlers import RotatingFileHandler
+import multiprocessing
 from pathlib import Path
 import threading
 import time
@@ -30,14 +31,17 @@ BINA_CACHE_DIR = DATA_DIR / "bina_cache"   # parametrik 3D bina keşi (gitignore
 _BINA_LOCK = threading.Lock()
 UPLOAD_DIR = DATA_DIR / "uploads"
 STATIC_DIR = ROOT / "static"
-STORE = storage.OperationalStore(DATA_DIR / "voltiz.db")
+# baseline proses hovuzunun işçisi (spawn) bu modulu yenidən import edir (__mp_main__ kimi):
+# orada SQLite, log faylı və bootstrap işə düşməməlidir
+_IN_POOL_WORKER = multiprocessing.current_process().name != "MainProcess"
+STORE = None if _IN_POOL_WORKER else storage.OperationalStore(DATA_DIR / "voltiz.db")
 
 LOG_DIR = ROOT / "logs"
 LOG_DIR.mkdir(exist_ok=True)
 
 # Server və brauzer xətaları fayla yazılır ki, Claude Code / mühəndis onları oxuya bilsin (logs/ gitignore-dadır)
 LOG = logging.getLogger("voltiz")
-if not LOG.handlers:
+if not LOG.handlers and not _IN_POOL_WORKER:
     LOG.setLevel(logging.INFO)
     _fh = RotatingFileHandler(LOG_DIR / "server.log", maxBytes=1_000_000, backupCount=2, encoding="utf-8")
     _fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))

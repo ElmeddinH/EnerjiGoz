@@ -22,7 +22,8 @@ def _csv(tmp: Path, daytype: list[str] | None, name: str = "t.csv") -> Path:
     rows = []
     for i, d in enumerate(days):
         for h in range(24):
-            r = {"date": d.strftime("%d.%m.%Y"), "hour": f"{h:02d}:00", "kwh": 20.0 + h, "temp": 5.0}
+            # occ: T9-dan sonra insan sayı sütunu yoxdursa OCC_MISSING xəbərdarlığı da çıxır — burada yalnız iş günü yoxlanılır
+            r = {"date": d.strftime("%d.%m.%Y"), "hour": f"{h:02d}:00", "kwh": 20.0 + h, "temp": 5.0, "occ": 10}
             if daytype is not None:
                 r["daytype"] = daytype[i]
             rows.append(r)

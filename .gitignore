@@ -12,3 +12,7 @@ data/portfel/
 exports/
 _backup_ui_v1/
 logs/
+
+# T9: yeni dataset fixture-ları (tests/fixtures/qur.py yaradır)
+tests/fixtures/*.csv
+tests/fixtures/*.xlsx

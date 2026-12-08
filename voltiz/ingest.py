@@ -1,7 +1,9 @@
 """Universal enerji sayğacı və bina metadata oxuyucusu (.xlsx / .csv)."""
 from __future__ import annotations
 
+import csv
 from dataclasses import dataclass, field
+import io
 import logging
 from pathlib import Path
 import re
@@ -58,6 +60,11 @@ def _strip_marks(value: Any) -> str:
 # Dəyər iş gününü bildirir (norm_text-dən keçmiş formada); qalan hər şey (qeyri-iş, bayram, …) — qeyri-iş
 WORKDAY_VALUES = frozenset(norm_text(v) for v in ("iş günü", "workday", "working", "true", "1", "yes", "bəli"))
 WARN_WORKDAY_CALENDAR = "İş günü məlumatı datada tapılmadı — təqvimdən götürüldü"
+WARN_OCC_MISSING = "İnsan sayı sütunu tapılmadı — baza modeli yalnız temperatur və iş rejimi ilə qurulub"
+
+
+class DatasetError(ValueError):
+    """İstifadəçiyə göstərilən, aydın Azərbaycanca mesajlı dataset xətası (çökmə yox)."""
 
 
 # Sütun adı nümunələri (regex, KİÇİK hərflə; _match_col sütun adını norm_text-dən keçirir)
@@ -111,6 +118,72 @@ def _find_header_row(raw: pd.DataFrame) -> int:
         if first in ("tarix", "date", "ts", "timestamp", "vaxt") or ("tarix" in row_join and "saat" in row_join):
             return i
     return 0
+
+
+def _decode(p: Path) -> str:
+    raw = p.read_bytes()
+    for enc in ("utf-8-sig", "cp1254", "latin-1"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def _read_csv_table(p: Path) -> pd.DataFrame:
+    """T9: CSV — başlıq sətri (ilk 40 sətirdə tarix/vaxt + sərfiyyat sütunu olan sətir), ayırıcı (; , tab) və
+    onluq vergül avtomatik tapılır. Tapılmasa — köhnə davranış (başlıq 1-ci sətir, ","). Üstdəki metadata atılır."""
+    text = _decode(p)
+    lines = text.splitlines()
+    hdr, sep = None, ","
+    for i, line in enumerate(lines[:40]):
+        for cand in (";", ",", "\t"):
+            if cand not in line:
+                continue
+            cells = next(csv.reader([line], delimiter=cand))
+            if len(cells) >= 3 and (_match_col(cells, COL_PATTERNS["date"]) or _match_col(cells, COL_PATTERNS["ts"])) \
+                    and _match_col(cells, COL_PATTERNS["kwh"]):
+                hdr, sep = i, cand
+                break
+        if hdr is not None:
+            break
+    if hdr is None:
+        hdr = 0
+    sample = "\n".join(lines[hdr + 1:hdr + 50])
+    decimal = "," if sep != "," and re.search(r"\d,\d", sample) else "."
+    try:
+        return pd.read_csv(io.StringIO(text), sep=sep, skiprows=hdr, decimal=decimal)
+    except (pd.errors.ParserError, ValueError) as exc:
+        raise DatasetError(f"CSV faylı oxunmadı ({p.name}): cədvəl formatı tanınmadı — {exc}") from exc
+
+
+def _to_num(s: pd.Series) -> pd.Series:
+    """Rəqəm sütunu; mətn kimi gəlibsə (məs. dırnaq içində "12,5") onluq vergül və boşluqlar düzəldilir."""
+    x = pd.to_numeric(s, errors="coerce")
+    if not pd.api.types.is_numeric_dtype(s) and x.isna().mean() > 0.5:
+        t = s.astype(str).str.replace("\u00a0", "", regex=False).str.replace(" ", "", regex=False).str.replace(",", ".", regex=False)
+        x = pd.to_numeric(t, errors="coerce")
+    return x
+
+
+def _gap_warning(ts: pd.Series) -> dict[str, str] | None:
+    """T9: saatlıq sırada çatışmayan saatlar (boşluq) — xəbərdarlıq, təhlil davam edir."""
+    full = pd.date_range(ts.min(), ts.max(), freq="h")
+    missing = full.difference(pd.DatetimeIndex(ts))
+    if len(missing) == 0:
+        return None
+    runs: list[tuple[pd.Timestamp, pd.Timestamp, int]] = []
+    start = prev = missing[0]
+    for t in missing[1:]:
+        if t - prev != pd.Timedelta(hours=1):
+            runs.append((start, prev, int((prev - start) / pd.Timedelta(hours=1)) + 1))
+            start = t
+        prev = t
+    runs.append((start, prev, int((prev - start) / pd.Timedelta(hours=1)) + 1))
+    s0, s1, n = max(runs, key=lambda r: r[2])
+    more = f"; cəmi {len(runs)} boşluq" if len(runs) > 1 else ""
+    return {"code": "DATA_GAP", "text": f"Datada {len(missing)} saat çatışmır (ən uzun boşluq: {s0:%d.%m.%Y %H:%M} – {s1:%d.%m.%Y %H:%M}, "
+                                        f"{n} saat{more}) — bu saatlar təhlilə daxil edilmədi"}
 
 
 def _parse_dates(s: pd.Series) -> pd.Series:
@@ -180,14 +253,7 @@ def load_building_dataset(
         hdr = _find_header_row(raw_top)
         df_raw = pd.read_excel(p, header=hdr)
     else:
-        df_try = pd.read_csv(p)
-        cols_join = " ".join(map(str, df_try.columns)).lower()
-        if not any(w in cols_join for w in ("tarix", "date", "ts", "kwh", "sərfiyyat", "serfiyyat")):
-            raw_top = pd.read_csv(p, header=None, nrows=18)
-            hdr = _find_header_row(raw_top)
-            df_raw = pd.read_csv(p, header=hdr)
-        else:
-            df_raw = df_try
+        df_raw = _read_csv_table(p)
 
     cols = list(map(str, df_raw.columns))
     df_raw.columns = cols
@@ -200,26 +266,36 @@ def load_building_dataset(
     occ_col = _match_col(cols, COL_PATTERNS["occ"])
     work_col = _match_col(cols, COL_PATTERNS["work"])
 
-    if kwh_col is None or temp_col is None:
-        raise ValueError(f"Məcburi sütunlar tapılmadı (kVt·saat və ya temperatur). Mövcud sütunlar: {cols}")
+    shown = ", ".join(f"«{c.strip()}»" for c in cols[:12]) + (" …" if len(cols) > 12 else "")
+    if kwh_col is None:
+        raise DatasetError("Elektrik sərfiyyatı sütunu tapılmadı (kVt·saat). Gözlənilən adlar: «Elektrik enerjisi sərfiyyatı (kVt·saat)», "
+                           f"«Sərfiyyat», «kWh». Faylda olan sütunlar: {shown}")
+    if temp_col is None:
+        raise DatasetError("Xarici temperatur sütunu tapılmadı. Baza modeli isitmə və soyutmanın havadan asılılığını hesablamaq üçün "
+                           "saatlıq xarici temperatur tələb edir — onsuz israfı ayırmaq olmur. Gözlənilən adlar: «Xarici temperatur (°C)», "
+                           f"«Temperatur», «Temp». Faylda olan sütunlar: {shown}")
 
     if ts_col is not None and (date_col is None or hour_col is None):
-        ts = pd.to_datetime(df_raw[ts_col], format="mixed")
+        ts = pd.to_datetime(df_raw[ts_col], format="mixed").dt.floor("h")
         dates = ts.dt.normalize()
         hours = ts.dt.hour.astype(int)
     else:
         if date_col is None or hour_col is None:
-            raise ValueError(f"Tarix və ya Saat sütunu tapılmadı. Mövcud sütunlar: {cols}")
+            raise DatasetError(f"Tarix və ya Saat sütunu tapılmadı. Gözlənilən adlar: «Tarix» + «Saat» və ya «Timestamp». "
+                               f"Faylda olan sütunlar: {shown}")
         dates = _parse_dates(df_raw[date_col])
         hours = _parse_hours(df_raw[hour_col])
         ts = dates + pd.to_timedelta(hours, unit="h")
 
-    kwh = pd.to_numeric(df_raw[kwh_col], errors="coerce")
-    temp = pd.to_numeric(df_raw[temp_col], errors="coerce")
-    occ = pd.to_numeric(df_raw[occ_col], errors="coerce").fillna(0.0) if occ_col else pd.Series(0.0, index=df_raw.index)
+    kwh = _to_num(df_raw[kwh_col])
+    temp = _to_num(df_raw[temp_col])
+    occ = _to_num(df_raw[occ_col]).fillna(0.0) if occ_col else pd.Series(0.0, index=df_raw.index)
 
     calendar_work = (dates.dt.day_of_week < 5).to_numpy()
     data_warnings: list[dict[str, str]] = []
+    if occ_col is None:
+        _LOG.warning("insan sayı sütunu tapılmadı — 0 qəbul edildi: %s", p.name)
+        data_warnings.append({"code": "OCC_MISSING", "text": WARN_OCC_MISSING})
     work = None
     if work_col is not None:
         w_raw = df_raw[work_col]
@@ -248,10 +324,29 @@ def load_building_dataset(
         "temp": temp,
         "occ": occ.astype(float),
         "work": np.asarray(work, dtype=bool),
-    }).dropna(subset=["ts", "kwh", "temp"]).sort_values("ts").drop_duplicates(subset=["ts"]).reset_index(drop=True)
+    }).dropna(subset=["ts", "kwh", "temp"]).sort_values("ts")
+
+    # T9: saatdan qısa interval (məs. 15 dəq) — saatlığa yığılır (kVt·s cəm, temperatur/insan orta). Əvvəl yalnız
+    # hər saatın ilk sətri qalırdı (kVt·s 4 dəfə az). Saatlıq datada (A, B) bu blok işləmir.
+    per_hour = clean.groupby("ts").size()
+    if not per_hour.empty and float(per_hour.median()) >= 2:
+        n_sub = int(round(float(per_hour.median())))
+        partial = int((per_hour < n_sub).sum())
+        clean = clean.groupby("ts", sort=True).agg(
+            date=("date", "first"), h=("h", "first"), kwh=("kwh", "sum"), temp=("temp", "mean"), occ=("occ", "mean"), work=("work", "first"),
+        ).reset_index()
+        note = f"; {partial} saat natamamdır" if partial else ""
+        data_warnings.append({"code": "INTERVAL_AGG", "text": f"{60 // n_sub} dəqiqəlik data saatlığa yığıldı: kVt·s cəmləndi, "
+                                                              f"temperatur və insan sayı ortalandı{note}"})
+        _LOG.warning("%s dəqiqəlik data saatlığa yığıldı: %s", 60 // n_sub, p.name)
+    clean = clean.drop_duplicates(subset=["ts"]).reset_index(drop=True)
 
     if clean.empty:
-        raise ValueError("Datasetdə etibarlı saatlıq sətir tapılmadı.")
+        raise DatasetError("Datasetdə etibarlı saatlıq sətir tapılmadı (tarix, sərfiyyat və temperatur dəyərləri oxunmadı).")
+    gap = _gap_warning(clean["ts"])
+    if gap:
+        data_warnings.append(gap)
+        _LOG.warning("%s: %s", p.name, gap["text"])
 
     eq_shares = dict(DEFAULT_SHARES)
     eq_src = "standart inzibati bina profili (simulyasiya)"

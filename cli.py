@@ -23,7 +23,14 @@ def main() -> None:
     args = ap.parse_args()
 
     t0 = time.time()
-    bds = ingest.load_building_dataset(args.dataset, equipment_path=args.equipment, building_name=args.building, area_m2=args.area)
+    try:
+        bds = ingest.load_building_dataset(args.dataset, equipment_path=args.equipment, building_name=args.building, area_m2=args.area)
+    except (ingest.DatasetError, FileNotFoundError) as exc:
+        # T9: aydın Azərbaycanca mesaj, traceback yox
+        print(f"XƏTA: {exc}", file=sys.stderr)
+        sys.exit(2)
+    for w in bds.data_warnings:
+        print(f"XƏBƏRDARLIQ: {w['text']}")
     model = baseline.fit_baseline(bds.df)
     bundle = forensics.run_forensics(bds, model)
     mv_data = mv_esco.compute_mv_and_passport(bds, model, bundle)

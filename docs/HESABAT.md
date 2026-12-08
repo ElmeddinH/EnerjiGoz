@@ -131,3 +131,30 @@ Açıq risk: 3D vizual yoxlama brauzerdə edilməyib (qabarcıq ölçüsü/şəf
 
 Açıq risklər: (1) əminlik formulu — model CV-ni əlavə etmək komanda qərarıdır; (2) P13 dublikat — düzəliş A/B rəqəmlərini dəyişə bilər, ona görə toxunulmadı; (3) "100 binaya" rəqəmi 5 dəfə azaldı (6% → 1.2%): sintetik obyektlərə yalnız 1–3 qısa nasazlıq yerləşdirilib, real binalarda (A 7.8%, B 1.6%) faiz fərqlidir — münsifə izah lazımdır.
 
+## T8 — Audit 08:25 · 08.12.2026 11:05 · bu bölmənin commit-i: "T8: ..."
+| Bənd | Nəticə |
+|---|---|
+| 1. P13 dedup | `forensics._dedup_candidates` (filtr ayrıca funksiyaya çıxarıldı, məntiq eyni): fərqli kod + üst-üstə düşmə **uzun** epizodun >50%-i + saatlar kəsişir + gün tipi uyğun → böyük israflı kod qalır, kiçiyi `related` ("Əlaqəli səbəb", Forensika kartında və portfel kartında), kVt·s bir dəfə. İllik WEEKEND qısa gecə epizodunu udmur (test). A/B qızıl nüsxəsi: yalnız yeni boş `related` açarı → FƏRQ YOX. Köhnə datada Obyekt-076: NIGHT_AC 3 730 + CYCLING 3 595 → bir tapıntı (NIGHT_AC, əlaqəli CYCLING) |
+| 2. Sintetik küy | Ağ küy (σ = 3.2 kVt × sahə) → A-nın baza modelinin təmiz günlərdəki saatlıq qalıqlarından **7 günlük blok bootstrap** (hovuz: 97 iş günü, 98 qeyri-iş günü; ±45 gün mövsüm; sahə × səmərəlilik ilə miqyas); hər obyektin öz RNG-si (`SEED+1`, nömrə). Plan (sahə, səmərəlilik, nasazlıqlar) dəyişməyib. Əminlik formulasına toxunulmayıb |
+| 3. 100 bina | `portfolio_real` silindi; simulyatorda "Orta israf %, fərziyyə" (`#wiWastePct`, default 5) — UI ilk yükləmədə də POST ilə göndərir. API-nin parametrsiz dəyəri 6% qalır (qızıl nüsxə dəyişmir). Alt mətn: "İstinad: A binası 7.8% (ölçülüb) · demo portfel 1.0% (sintetik)" — `/api/portfolio`-dan. A üçün 5%-də: 526 725 AZN/il |
+| 4. Xəritə | `portfel.scatter_positions`: şəhərdə nömrə sırası ilə günəbaxan spiralı, radius ≤ 0.08° (cos(enlik) düzəlişi), şəhərə görə sabit bucaq; dənizə düşsə radius ×0.75 (Bakı, Lənkəran sahili). RNG çəkilişləri olduğu kimi → sahə/nasazlıqlar eyni (yoxlandı). Hover və kartda "Şəhər mərkəzi ətrafında göstərilib — dəqiq ünvan yoxdur" |
+| 5. Etiketlər | Hero: "Xəta 7.37% (iş saatları; icazə ≤30%)"; rels başlığında da; portfel ⓘ: "Model xətası — CV(RMSE), iş saatları (əminliyə daxil deyil): A 7.4%, B 8.2%, sintetiklər 6.7–7.8%" (API, `cv_wh_pct`); kartda "əminlik 0.94 · xəta 7.4%"; 3D: "Avadanlıq bölgüsü R² 0.70 (simulyasiya)" |
+| Yoxlama | qızıl nüsxə FƏRQ YOX; 43/43 (+5: CV 8–12%, Obyekt-076, 2 dedup, səpələmə); `yoxla` 0 xəta; headless Edge: M&V, hero, 3D, portfel 1366×768 — overflow yox |
+
+Portfel: əvvəl / sonra (30 sintetik obyekt)
+
+| Göstərici | Əvvəl (ağ küy) | Sonra (blok bootstrap) | A binası |
+|---|---|---|---|
+| CV(RMSE), bütün saatlar | median 2.57% (2.11–3.02) | median **10.50%** (9.59–10.93) | 10.78% |
+| CV(RMSE), iş saatları | median 0.97% (0.81–1.13) | median **7.50%** (6.74–7.78) | 7.37% |
+| Əminlik paylanması | 1.00 × 23, 0.97 × 1, 0 × 6 (təmiz) | 1.00 × 22, 0.97 × 1, **0.70 × 1**, 0 × 6 (təmiz) | 0.94 |
+| Yerləşdirilmiş / tapılmış | 51 / 51 | 51 / 51 | — |
+| Tapıntı sayı | 52 (1 dublikat — P13) | 51 (dublikat yox) | 7 |
+| Yanlış tapıntı (yerləşdirilmişlə üst-üstə düşməyən) | 0 | 0 | — |
+| Təmiz 6 obyektdə tapıntı | 0 | 0 | — |
+| Sintetik cəmi israf | 508 488 kVt·s | 500 874 kVt·s | — |
+
+Qeyd: tapma 51/51 qaldı — yerləşdirilən nasazlıqlar A-nın qalıq küyündən xeyli böyükdür (amp = sahə × 0.7–1.3). Təsnifat dəyişdi: 16 freon sızmasının 2-si indi "Soyutma həddən aşağı qurulub" (COOL_SETPOINT) kimi, 1 SIMUL_HC "orta" əminliklə tapılır — tapılıb, amma kod fərqlidir; "51/51" iddiası UI-da yoxdur.
+
+Açıq risklər: (1) yerləşdirilən nasazlıqlar güclüdür → əminlik yenə əsasən 1.00; daha incə nasazlıqlar (amp < 0.5) sınanmayıb; (2) dedup qaydası real binada iki müstəqil, eyni vaxtlı problemi birləşdirə bilər (kVt·s əlaqəli səbəbdə görünür, itmir); (3) API-nin parametrsiz `portfolio_waste_pct` dəyəri 6%, UI 5% — sənədləşdirilib.
+

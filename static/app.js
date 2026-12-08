@@ -31,8 +31,7 @@
     ipmvp: "IPMVP Seçim C — beynəlxalq qənaət ölçmə protokolu. Tədbirdən sonra əsas sayğacla real qənaəti ölçür, təxmin etmir.",
     cvrmse: "Modelin orta xətası (CV(RMSE)). ASHRAE Guideline 14 saatlıq model üçün ≤30% tələb edir — nə qədər aşağıdırsa, model o qədər dəqiqdir.",
     bes: "BES — binanın enerji sinfi (A ən yaxşı, G ən pis). 1 m²-yə düşən illik sərfiyyata görə təyin olunur.",
-    portorta: "Orta israf = portfeldə təhlil olunmuş bütün obyektlərin cəmi israfı / cəmi illik istehlakı (təmiz obyektlər də daxil). Sintetik obyektlərə yalnız bir neçə qısa nasazlıq yerləşdirildiyi üçün bu faiz real binadan aşağı ola bilər.",
-    pfconf: "Əminlik bütün obyektlərdə eyni formula ilə hesablanır: hər tapıntının etibarlılıq səviyyəsi (yüksək / orta / aşağı) onun israfına görə çəkilib orta götürülür. Sintetik data küysüzdür → yerləşdirilən nasazlıqlar aydın görünür, detektorlar onları \"yüksək\" qiymətləndirir → əminlik yüksəkdir.",
+    pfconf: "Əminlik bütün obyektlərdə eyni formula ilə hesablanır: hər tapıntının etibarlılıq səviyyəsi (yüksək / orta / aşağı) onun israfına görə çəkilib orta götürülür.",
     normal: "Normallaşdı — epizod bitəndən sonra sayğac normala qayıdıb (ölçülüb), amma kimin hansı tədbiri gördüyü qeydə alınmayıb. Tədbirlə təsdiq — İnsident bölməsində tədbir tarixi və icraçı yazılıb, ölçmə həmin tarixdən aparılıb.",
     scen: "Ehtiyatlı: tədbir gec görülür və 70% effekt verir. Gözlənilən: standart reaksiya, problem tam aradan qalxır. Maksimum: bütün israf sıfırlanır.",
   };
@@ -256,7 +255,7 @@
       const wh = state.dashboard.model_validation.WH || state.dashboard.model_validation.overall || {};
       const pass = wh.ashrae_pass ? "PASS" : "YOXLA";
       ashEl.textContent = `G14 ${pass} · CV ${wh.cvrmse_pct ?? "—"}%`;
-      ashEl.title = `ASHRAE Guideline 14: ${pass} (CV(RMSE) ${wh.cvrmse_pct ?? "—"}%)`;
+      ashEl.title = `ASHRAE Guideline 14: ${pass} (CV(RMSE) ${wh.cvrmse_pct ?? "—"}%, ${state.dashboard.model_validation.WH ? "iş saatları" : "bütün saatlar"})`;
       ashEl.classList.toggle("warn", !wh.ashrae_pass);
     }
     const tgEl = $("#railTgInfo");
@@ -474,7 +473,7 @@
         apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/forensics`),
         apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/twin`),
         apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/incidents`),
-        apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/mv`),
+        fetchMvWithFormParams(wsId), // T8-3: simulyator sahələri ilə (orta israf fərziyyəsi default 5%)
       ]).finally(stopWatch);
 
       state.dashboard = dash;
@@ -555,7 +554,7 @@
       <div class="kpi-tile info">
         <div class="kpi-label">Modelə güvənmək olar?</div>
         <div class="kpi-val">${wh.ashrae_pass ? "Bəli ✓" : "Yoxlanmalı"}</div>
-        <div class="kpi-sub">Xəta ${wh.cvrmse_pct ?? "—"}% (icazə: ≤${g14Limit}%) ${tip("cvrmse")}</div>
+        <div class="kpi-sub">Xəta ${wh.cvrmse_pct ?? "—"}% (${d.model_validation && d.model_validation.WH ? "iş saatları" : "bütün saatlar"}; icazə: ≤${g14Limit}%) ${tip("cvrmse")}</div>
       </div>
     `;
 
@@ -1109,6 +1108,7 @@
     }
     $("#fdPhysBanner").innerHTML = `
       <div class="fact-row"><span class="fact-tag">Sübut</span><span>${esc(f.evidence_text)}</span></div>
+      ${(f.related || []).length ? `<div class="fact-row"><span class="fact-tag">Əlaqəli səbəb</span><span>${f.related.map((r) => `${esc(codeLabel(r.code))} (${fmtDay(r.start)} – ${fmtDay(r.end)})`).join("; ")} — eyni epizodu başqa detektor da tutub; kVt·s burada bir dəfə sayılıb</span></div>` : ""}
       <div class="fact-row"><span class="fact-tag">Miqyas</span><span>${esc(f.physical_equiv)}</span></div>
       <div class="fact-row"><span class="fact-tag fix">Nə etməli</span><span>${esc(f.guardrail)}</span></div>
     `;
@@ -1395,7 +1395,7 @@
     const t = state.twin;
     if (!t) return;
     const m = t.building_meta;
-    let txt = `${m.floors} mərtəbə × ${m.rooms_per_floor} otaq = ${fmtNum(m.total_rooms)} otaq (${fmtNum(m.area_m2)} m²) · Kalibrləmə R²=${m.calibration_r2} · Mənbə: ${m.equip_source}`;
+    let txt = `${m.floors} mərtəbə × ${m.rooms_per_floor} otaq = ${fmtNum(m.total_rooms)} otaq (${fmtNum(m.area_m2)} m²) · Avadanlıq bölgüsü R² ${fmtNum(m.calibration_r2, 2)} (simulyasiya) · Mənbə: ${m.equip_source}`;
     const b = state.bina;
     if (b && state.twin3dWs === state.wsId) {
       txt += ` · 3D: ${fmtNum(b.olculer.uzunluq_m, 0)} × ${fmtNum(b.olculer.derinlik_m, 0)} m, ${b.olculer.forma} (parametrik)`;
@@ -1942,16 +1942,17 @@
 
   // ---------------- 5. IPMVP M&V & WHAT-IF SİMULYATOR ----------------
 
-  async function fetchMvWithFormParams() {
+  async function fetchMvWithFormParams(wsId = state.wsId) {
     const payload = {
       tariff_azn: Number($("#wiTariff").value || 0.125),
       lag_multiplier: Number($("#wiLag").value || 1.0),
       guardrails_active: $("#wiGuards").value === "true",
       include_gas_bonus: $("#wiGas").value === "true",
       portfolio_buildings: Number($("#wiBuildings").value || 100),
+      portfolio_waste_pct: Number($("#wiWastePct").value || 5),
       capex_azn: Number($("#wiCapex").value || 4000),
     };
-    return apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/mv`, {
+    return apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/mv`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -1967,11 +1968,25 @@
     return `<span class="pill pill-gray">… Gözlənilir</span>`;
   }
 
+  // T8-3: "100 binaya" fərziyyəsi üçün istinadlar — rəqəmlər /api/portfolio-dan (A — real, demo portfel — sintetik)
+  function mvRefsText() {
+    const objs = (pf.data && pf.data.objects) || [];
+    const a = objs.find((o) => o.source === "real" && o.ws_id === "a_binasi_2025");
+    const aPct = a ? a.waste_pct : state.wsId === "a_binasi_2025" && state.dashboard ? (state.dashboard.kpis || {}).detected_waste_pct : null;
+    const syn = objs.filter((o) => o.source === "sintetik" && o.connected && o.annual_kwh);
+    const tot = syn.reduce((s, o) => s + o.annual_kwh, 0);
+    const synPct = tot > 0 ? (100 * syn.reduce((s, o) => s + (o.waste_kwh || 0), 0)) / tot : null;
+    const parts = [];
+    if (aPct !== null && aPct !== undefined) parts.push(`A binası ${fmtNum(aPct, 1)}% (ölçülüb)`);
+    if (synPct !== null) parts.push(`demo portfel ${fmtNum(synPct, 1)}% (sintetik)`);
+    return parts.length ? `İstinad: ${parts.join(" · ")}` : "";
+  }
+
   function renderMvView() {
     const mv = state.mv;
     if (!mv) return;
     const scens = mv.scenarios || [];
-    const port = mv.portfolio_real || mv.portfolio || {};
+    const port = mv.portfolio || {};
 
     const cardsHtml = scens
       .map((s) => {
@@ -1995,15 +2010,19 @@
     const portCard = `
       <div class="kpi-tile info">
         <div class="kpi-label">${fmtNum(port.buildings)} binaya tətbiq etsək</div>
-        <div class="kpi-hint">${port.source === "portfel"
-          ? `portfeldəki ${fmtNum(port.objects)} obyektin orta israfı ${fmtNum(port.assumed_waste_pct, 1)}% əsasında ${tip("portorta")}`
-          : `<span class="pill pill-amber">fərziyyə</span> hər binada ${fmtNum(port.assumed_waste_pct, 1)}% israf — portfel hələ hesablanmayıb`}</div>
+        <div class="kpi-hint"><span class="pill pill-amber">fərziyyə</span> hər binada ${fmtNum(port.assumed_waste_pct, 1)}% israf</div>
         <div class="kpi-val">${fmtNum(port.saved_azn_yr)} <span style="font-size:14px;">AZN/il</span></div>
         <div class="kpi-sub">${fmtNum(port.saved_mwh_yr, 1)} MVt·s/il · Tutma əmsalı ${port.capture_ratio_pct}%</div>
         <div class="kpi-sub">Karbon azalması: ${fmtNum(port.saved_co2_t_yr, 0)} t CO₂/il</div>
+        <div class="kpi-sub mv-port-refs" style="color:#6F8275;">${mvRefsText()}</div>
       </div>`;
 
     $("#mvScenarioCards").innerHTML = cardsHtml + portCard;
+    if (!pf.data) {
+      loadPortfolio()
+        .then(() => { const el = $(".mv-port-refs"); if (el) el.textContent = mvRefsText(); })
+        .catch(() => {});
+    }
 
     const sm = mv.acts_summary || {};
     $("#mvMeasuredSplit").innerHTML = `
@@ -2297,9 +2316,12 @@
         const real = (d.objects || []).filter((o) => o.source === "real" && o.connected);
         const synth = (d.objects || []).filter((o) => o.source === "sintetik" && o.findings_count);
         const sMin = synth.length ? Math.min(...synth.map((o) => o.confidence)) : null;
-        GLOSSARY.pfconf = GLOSSARY.pfconf.split(" Sintetik")[0] +
-          ` Sintetik data küysüzdür → yerləşdirilən nasazlıqlar aydın görünür, detektorlar onları "yüksək" qiymətləndirir → əminlik yüksəkdir${sMin !== null ? ` (${fmtNum(sMin, 2)}–${fmtNum(Math.max(...synth.map((o) => o.confidence)), 2)})` : ""}.` +
-          real.map((o) => ` ${o.id}: ${fmtNum(o.confidence, 2)}${(o.findings || []).some((f) => f.confidence !== "yüksək") ? ` — ${(o.findings || []).filter((f) => f.confidence !== "yüksək").map((f) => `${codeShort(f.code)} "${f.confidence}"`).join(", ")}` : ""}.`).join("");
+        const cvs = (d.objects || []).filter((o) => o.source === "sintetik" && o.connected).map((o) => o.cv_wh_pct).filter((v) => v !== null && v !== undefined);
+        const confs = synth.map((o) => o.confidence);
+        GLOSSARY.pfconf = GLOSSARY.pfconf.split(" Sintetik")[0].split(" Model xətası")[0] +
+          (sMin !== null ? ` Sintetik obyektlərdə yerləşdirilmiş nasazlıqlar aydın görünür, detektorlar onları adətən "yüksək" qiymətləndirir → əminlik ${fmtNum(Math.min(...confs), 2)}–${fmtNum(Math.max(...confs), 2)}.` : "") +
+          real.map((o) => ` ${o.id}: ${fmtNum(o.confidence, 2)}${(o.findings || []).some((f) => f.confidence !== "yüksək") ? ` — ${(o.findings || []).filter((f) => f.confidence !== "yüksək").map((f) => `${codeShort(f.code)} "${f.confidence}"`).join(", ")}` : ""}.`).join("") +
+          ` Model xətası — CV(RMSE), iş saatları (əminliyə daxil deyil): ${real.filter((o) => o.cv_wh_pct != null).map((o) => `${o.id} ${fmtNum(o.cv_wh_pct, 1)}%`).join(", ")}${cvs.length ? `${real.length ? ", " : ""}sintetiklər ${fmtNum(Math.min(...cvs), 1)}–${fmtNum(Math.max(...cvs), 1)}%` : ""}.`;
         GLOSSARY.prioritet = `Auditor prioriteti = israf (AZN) × əminlik. Əminlik — tapıntıların israfa görə çəkili orta etibarlılığı: ${Object.entries(w).map(([k, v]) => `${k} ${v}`).join(", ")}. Çox israf + yüksək əminlik = auditor ilk ora getməlidir.`;
       });
     }
@@ -2394,7 +2416,7 @@
     const size = (o) => 9 + 24 * Math.sqrt((o.annual_kwh || 0) / maxA);
     const maxPct = Math.max(0.1, ...conn.map((o) => o.waste_pct || 0)); // sintetik və real eyni şkalada
     const hover = (o) =>
-      `<b>${esc(o.name)}</b><br>${esc(o.city || "")} · ${esc(o.kind)}<br>İsraf: ${fmtNum(o.waste_kwh)} kVt·s (${fmtNum(o.waste_pct, 2)}%) · ≈ ${fmtNum(o.waste_azn)} AZN<br>BES sinfi: ${esc(o.bes_grade)} · tapıntı: ${o.findings_count}`;
+      `<b>${esc(o.name)}</b><br>${esc(o.city || "")} · ${esc(o.kind)}<br>İsraf: ${fmtNum(o.waste_kwh)} kVt·s (${fmtNum(o.waste_pct, 2)}%) · ≈ ${fmtNum(o.waste_azn)} AZN<br>BES sinfi: ${esc(o.bes_grade)} · tapıntı: ${o.findings_count}${o.location_note ? `<br><i>${esc(o.location_note)}</i>` : ""}`;
     const colorOf = (arr) =>
       pf.color === "bes"
         ? { color: arr.map((o) => BES_COLORS[o.bes_grade] || "#999") }
@@ -2451,11 +2473,11 @@
     box.innerHTML = head + `
       <div class="mini-stats mini-stats-2">
         <div class="mini-stat"><span>İsraf</span><b>${fmtNum(o.waste_kwh)} kVt·s</b><small>${fmtNum(o.waste_pct, 2)}% · ≈ ${fmtNum(o.waste_azn)} AZN</small></div>
-        <div class="mini-stat"><span>Prioritet ${tip("prioritet")}</span><b>${fmtNum(o.priority)}</b><small>əminlik ${fmtNum(o.confidence, 2)} ${tip("pfconf")}</small></div>
+        <div class="mini-stat"><span>Prioritet ${tip("prioritet")}</span><b>${fmtNum(o.priority)}</b><small>əminlik ${fmtNum(o.confidence, 2)}${o.cv_wh_pct != null ? ` · xəta ${fmtNum(o.cv_wh_pct, 1)}%` : ""} ${tip("pfconf")}</small></div>
         <div class="mini-stat"><span>BES sinfi</span><b><span class="pf-grade" style="background:${BES_COLORS[o.bes_grade] || "#999"}">${esc(o.bes_grade)}</span></b><small>${fmtNum(o.eui_kwh_m2, 1)} kVt·s/m²</small></div>
         <div class="mini-stat"><span>Qənaət potensialı</span><b>${fmtNum(o.savings_cons_azn)}–${fmtNum(o.savings_base_azn)}</b><small>AZN/il</small></div>
       </div>
-      ${finds.length ? finds.slice(0, 4).map((f) => `<div class="pf-find"><span>${esc(codeLabel(f.code))}<br><small style="color:#6F8275">${fmtDay(f.start)} – ${fmtDay(f.end)} · ${esc(f.part)}</small></span><b>${fmtNum(f.waste_kwh)} kVt·s</b></div>`).join("") +
+      ${finds.length ? finds.slice(0, 4).map((f) => `<div class="pf-find"><span>${esc(codeLabel(f.code))}<br><small style="color:#6F8275">${fmtDay(f.start)} – ${fmtDay(f.end)} · ${esc(f.part)}${(f.related || []).length ? ` · əlaqəli: ${f.related.map((c) => esc(codeShort(c))).join(", ")}` : ""}</small></span><b>${fmtNum(f.waste_kwh)} kVt·s</b></div>`).join("") +
           (finds.length > 4 ? `<div class="pf-more">+ ${finds.length - 4} tapıntı daha (${fmtNum(finds.slice(4).reduce((s, f) => s + f.waste_kwh, 0))} kVt·s) — İş Masasında</div>` : "")
         : `<div class="pf-find"><span>✓ Problem tapılmadı</span></div>`}
       ${o.source === "sintetik" && o.injected ? `<div class="pf-note">${o.injected.length ? `Sınaq üçün yerləşdirilmiş nasazlıq: ${o.injected.map((i) => esc(i.desc)).join("; ")}.` : "Təmiz obyekt — heç bir nasazlıq yerləşdirilməyib."} Mühərrik bunu bilmir, datadan özü tapır.</div>` : ""}

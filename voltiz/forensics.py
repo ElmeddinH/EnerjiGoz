@@ -176,6 +176,8 @@ class FindingRecord:
     checklist: list[str]
     hourly_profile: dict[str, Any] = field(default_factory=dict)
     temp_scatter: dict[str, Any] = field(default_factory=dict)
+    # T8-1: eyni epizodu tutan başqa detektor(lar) — "əlaqəli səbəb"; onların kVt·s-i bu tapıntıda bir dəfə sayılıb
+    related: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -408,6 +410,47 @@ def _physical_equivalent_text(code: str, mean_kw: float, bds: BuildingDataset) -
         units = max(1, int(round(mean_kw / 1.5)))
         extra = f"; fiziki ekvivalent ≈{units} ədəd 1.5 kVt kondisioner xətti"
     return f"Orta artıq +{mean_kw:.1f} kVt (mərtəbəyə {per_floor:.1f} kVt, {w_m2:.1f} Vt/m², otağa {w_room:.0f} Vt){extra}"
+
+
+def _same_episode(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """T8-1: iki fərqli detektor eyni epizodu tutubmu? Üst-üstə düşən günlər UZUN epizodun >50%-i,
+    saatlar kəsişir və gün tipi (iş / qeyri-iş) uyğundur. İllik WEEKEND qısa gecə epizodunu udmur."""
+    o0, o1 = max(a["start"], b["start"]), min(a["end"], b["end"])
+    if o1 < o0:
+        return False
+    overlap = (o1 - o0).days + 1
+    longest = max((a["end"] - a["start"]).days + 1, (b["end"] - b["start"]).days + 1)
+    if overlap <= 0.5 * longest:
+        return False
+    if not set(a["hours"]) & set(b["hours"]):
+        return False
+    return bool((a["wd_in"] and b["wd_in"]) or (a["nw_in"] and b["nw_in"]))
+
+
+def _dedup_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Dublikat/üst-üstə düşən sətirləri təmizlə (israfa görə azalan sıra ilə; böyük israflı qalır)."""
+    filtered: list[dict[str, Any]] = []
+    for c in sorted(candidates, key=lambda x: (-x["kwh"], x["start"])):
+        dup = False
+        for kept in filtered:
+            overlap = (c["start"] <= kept["end"]) and (kept["start"] <= c["end"])
+            if overlap and kept["code"] in ("CONSTANT", "CYCLING") and c["code"] in ("NIGHT_SCHED", "NIGHT_AC", "EARLY_START"):
+                dup = True
+                break
+            if overlap and kept["part"] == c["part"] and kept["code"] == c["code"]:
+                dup = True
+                break
+            # T8-1: fərqli kod, eyni epizod → böyük israflı kod qalır (sıralama -kwh), kiçiyi "əlaqəli səbəb", kVt·s bir dəfə
+            if overlap and kept["code"] != c["code"] and _same_episode(kept, c):
+                kept.setdefault("related", []).append({
+                    "code": c["code"], "start": f"{c['start']:%Y-%m-%d}", "end": f"{c['end']:%Y-%m-%d}",
+                    "part": c["part"], "kwh": round(float(c["kwh"]), 1), "confidence": c["confidence"],
+                })
+                dup = True
+                break
+        if not dup:
+            filtered.append(c)
+    return filtered
 
 
 def run_forensics(bds: BuildingDataset, model: BaselineModel) -> ForensicsBundle:
@@ -717,19 +760,7 @@ def run_forensics(bds: BuildingDataset, model: BaselineModel) -> ForensicsBundle
         })
 
     # Dublikat/üst-üstə düşən kiçik gecə sətirlərini təmizlə (məs. CONSTANT və ya CYCLING varsa eyni dövrdəki NIGHT_SCHED silinir)
-    filtered: list[dict[str, Any]] = []
-    for c in sorted(candidates, key=lambda x: (-x["kwh"], x["start"])):
-        dup = False
-        for kept in filtered:
-            overlap = (c["start"] <= kept["end"]) and (kept["start"] <= c["end"])
-            if overlap and kept["code"] in ("CONSTANT", "CYCLING") and c["code"] in ("NIGHT_SCHED", "NIGHT_AC", "EARLY_START"):
-                dup = True
-                break
-            if overlap and kept["part"] == c["part"] and kept["code"] == c["code"]:
-                dup = True
-                break
-        if not dup:
-            filtered.append(c)
+    filtered = _dedup_candidates(candidates)
 
     # Xronoloji sırala və <= 25 sətirlə məhdudlaşdır
     filtered = sorted(filtered[:25], key=lambda x: (x["start"], 0 if x["part"] == "qeyri-iş günü" else 1))
@@ -780,6 +811,7 @@ def run_forensics(bds: BuildingDataset, model: BaselineModel) -> ForensicsBundle
             checklist=list(cat["checklist"]),
             hourly_profile=hp,
             temp_scatter=ts_sc,
+            related=list(item.get("related", [])),
         ))
 
     tot_waste = sum(r.waste_kwh for r in records)

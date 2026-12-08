@@ -13,7 +13,7 @@ Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.p
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
 .venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
-python -m unittest discover -s tests    # 38 test, ≈1–2 dəq
+python -m unittest discover -s tests    # 43 test, ≈1.5–2 dəq
 python scripts/qizil_nusxe.py --muqayise  # nəticə dəyişməyibmi? → "FƏRQ YOX"
 python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
 python scripts/portfel_qur.py    # Nazirlik DEMO portfeli → data/portfel/ (bir dəfə, ~75 san)
@@ -42,7 +42,7 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `voltiz/mv_esco.py` | IPMVP Seçim C qənaət aktları, 3 ssenari, portfel, BES pasportu |
 | `voltiz/twin.py` | Avadanlıq simulyasiyası; `compute_floor_load` yükü mərtəbələrə/avadanlığa bölür (`/floor_load`) |
 | `voltiz/bina_qur.py` | Parametrik 3D bina (yalnız stdlib): sahə/mərtəbə/otaq → GLB + bina.json; keş `data/bina_cache/`. Sxem: `docs/BINA_JSON.md` |
-| `voltiz/portfel.py` | DEMO portfel (T6): A-nın baza modelindən sintetik obyektlər (sahə, şəhər temperaturu, səmərəlilik, `mv_esco.inject_fault`), seed 2025; hər biri tam pipeline-dan keçir. `scripts/portfel_qur.py` → `data/portfel/portfel.json`; API `/api/portfolio`, `/api/portfolio/{id}/open` |
+| `voltiz/portfel.py` | DEMO portfel (T6): A-nın baza modelindən sintetik obyektlər (küy: A-nın təmiz gün qalıqlarından 7 günlük blok bootstrap; sahə, şəhər temperaturu, səmərəlilik, `mv_esco.inject_fault`), seed 2025; hər biri tam pipeline-dan keçir. `scripts/portfel_qur.py` → `data/portfel/portfel.json`; API `/api/portfolio`, `/api/portfolio/{id}/open` |
 | `voltiz/storage.py` | SQLite (`data/voltiz.db`, gitignore) — insidentlər, yoxlama siyahısı, audit |
 | `voltiz/telegram_gateway.py` | Telegram bot (yalnız `.env` tokeni ilə) |
 | `voltiz/exporter.py` | Rəsmi 7 sütunlu cədvəl və tam M&V Excel |
@@ -53,7 +53,7 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `tests/test_voltiz.py` | 9 test (API, ixrac, oflayn/token invariantları, portfel proyeksiyası) |
 | `tests/test_bina.py` | 6 test (GLB başlığı/node-lar/extras, ölçü < 3 MB, fərziyyələr, yük cəmi, endpoint < 5 san) |
 | `tests/test_baseline_parallel.py`, `tests/test_model_cache.py` | 9 test: paralel = ardıcıl (bit-bit), fallback; keş miss→hit eyni, açar data/kod ilə dəyişir |
-| `tests/test_portfel.py` | 6 test: sərhəd nöqtələri, sabit seed + anonim adlar, anomaliyalı/təmiz obyekt real pipeline, portfel API |
+| `tests/test_portfel.py` | 11 test: sərhəd nöqtələri, səpələmə (≤0.08°, quruda), sabit seed + anonim adlar, anomaliyalı/təmiz obyekt real pipeline, CV 8–12%, Obyekt-076 epizodu bir tapıntı, dedup (`forensics._dedup_candidates`), portfel API |
 | `tests/test_ingest_norm.py` | 7 test: "İş günü"/"İŞ GÜNÜ" normallaşdırma (`norm_text`), sütun nümunələri kiçik hərflə, iş günü sütunu yoxdur/eyni dəyər → təqvim + `data_warnings` |
 | `scripts/qizil_nusxe.py`, `tests/golden/` | Qızıl nüsxə: optimallaşdırmadan əvvəlki API nəticələri; `--muqayise` |
 | `scripts/yoxla.py` | Diaqnostika (yuxarıya bax) |

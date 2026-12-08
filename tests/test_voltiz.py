@@ -164,17 +164,13 @@ class VoltIzEngineTests(unittest.TestCase):
                 self.assertAlmostEqual(sm["verified_savings_kwh"] + sm["normalized_kwh"], total, delta=0.1 * len(acts))
                 self.assertEqual(sm["confirmed"], sm["normalized"] + sm["verified"])
 
-    def test_06c_portfolio_projection_real_vs_assumed(self) -> None:
-        """T7-3: '100 binaya tətbiq etsək' portfelin real orta israfı ilə; keş yoxdursa köhnə fərziyyə + nişan. Köhnə açar dəyişmir."""
-        old = mv_esco.compute_mv_and_passport(self.bds, self.model, self.bundle, interventions={})
-        new = mv_esco.compute_mv_and_passport(self.bds, self.model, self.bundle, interventions={},
-                                              portfolio_basis={"waste_pct": 3.0, "objects": 32})
-        self.assertEqual(old["portfolio"], new["portfolio"])
-        self.assertEqual(old["portfolio_real"]["source"], "fərziyyə")
-        self.assertEqual(old["portfolio_real"]["saved_azn_yr"], old["portfolio"]["saved_azn_yr"])
-        pr = new["portfolio_real"]
-        self.assertEqual((pr["source"], pr["objects"], pr["assumed_waste_pct"]), ("portfel", 32, 3.0))
-        self.assertAlmostEqual(pr["saved_mwh_yr"], old["portfolio"]["saved_mwh_yr"] * 3.0 / 6.0, delta=0.2)
+    def test_06c_portfolio_projection_assumed_pct(self) -> None:
+        """T8-3: "100 binaya tətbiq etsək" — israf faizi simulyatorda fərziyyədir; proyeksiya ona mütənasibdir."""
+        r6 = mv_esco.compute_mv_and_passport(self.bds, self.model, self.bundle, interventions={})
+        r5 = mv_esco.compute_mv_and_passport(self.bds, self.model, self.bundle, interventions={}, portfolio_waste_pct=5.0)
+        self.assertNotIn("portfolio_real", r6)
+        self.assertEqual((r6["portfolio"]["assumed_waste_pct"], r5["portfolio"]["assumed_waste_pct"]), (6.0, 5.0))
+        self.assertAlmostEqual(r5["portfolio"]["saved_mwh_yr"], r6["portfolio"]["saved_mwh_yr"] * 5.0 / 6.0, delta=0.2)
 
     def test_07_security_and_offline_invariants(self) -> None:
         # Kodda heç bir Telegram bot tokeni və ya xarici CDN linki olmamalıdır

@@ -33,7 +33,6 @@ def compute_mv_and_passport(
     include_gas_bonus: bool = False,
     portfolio_buildings: int = 100,
     portfolio_waste_pct: float = 6.0,
-    portfolio_basis: dict[str, Any] | None = None,
     capex_azn: float = 4000.0,
     opex_azn: float = 1200.0,
 ) -> dict[str, Any]:
@@ -261,14 +260,8 @@ def compute_mv_and_passport(
             "saved_co2_t_yr": round(kwh * CO2_KG_PER_KWH / 1000.0, 1),
         }
 
+    # T8-3: israf faizi həmişə fərziyyədir (simulyatorda "Orta israf %, fərziyyə"); istinadlar UI-da /api/portfolio-dan
     portfolio = _project(portfolio_waste_pct)
-    # T7-3: israf faizi portfelin real ortasından (portfel keşi varsa); yoxdursa köhnə fərziyyə + "fərziyyə" nişanı.
-    # Köhnə "portfolio" açarı dəyişmir (qızıl nüsxə).
-    if portfolio_basis and portfolio_basis.get("waste_pct") is not None:
-        portfolio_real = {**_project(float(portfolio_basis["waste_pct"])), "source": "portfel",
-                          "objects": int(portfolio_basis.get("objects", 0))}
-    else:
-        portfolio_real = {**portfolio, "source": "fərziyyə", "objects": 0}
 
     # 4. Azərbaycan EEİS (NK 168) & BES Əməliyyat Enerji Pasportu
     eui_cur = annual_kwh / max(bds.area_m2, 1.0)
@@ -340,7 +333,6 @@ def compute_mv_and_passport(
             "normalized_azn": round(normalized_kwh * tariff_azn, 1),
         },
         "portfolio": portfolio,
-        "portfolio_real": portfolio_real,
         "passport": passport,
     }
 

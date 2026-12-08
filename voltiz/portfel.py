@@ -6,12 +6,15 @@ Rəqəm uydurulmur: hər sintetik obyektin nəticəsi Voltİz mühərrikinin tam
   1. A binasının (real dataset, Bakı) baza modelindən "təmiz" etalon proqnoz — canlı sınaqdakı üsul
      (`model.predict_clean_reference`, qeyri-iş günləri normal setback rejimi ilə).
   2. Şəhərə görə xarici temperatur sürüşdürülür (Naxçıvan: qışda −2, yayda +2 °C) və proqnoz yeni temperaturla qurulur.
-  3. Sahə miqyası (0.4–2.5×) və səmərəlilik əmsalı (0.85–1.25×) yükü miqyaslayır; saatlıq küy əlavə olunur.
+  3. Sahə miqyası (0.4–2.5×) və səmərəlilik əmsalı (0.85–1.25×) yükü miqyaslayır. Küy (T8): A-nın baza modelinin
+     təmiz günlərdəki (modeldən çıxarılmamış) saatlıq qalıqlarından 7 günlük blok bootstrap — iş və qeyri-iş günləri
+     ayrı hovuzdan, mövsümə uyğun (±45 gün), sahə × səmərəlilik ilə miqyaslanır. Beləliklə sintetik obyektin model
+     xətası (CV) real binaya yaxındır; əvvəlki ağ küy (σ = 3.2 kVt) datanı qeyri-real dərəcədə təmiz edirdi.
   4. Anomaliyalı obyektlərə canlı sınaqdakı nasazlıqlar (`mv_esco.inject_fault`) 1–3 ədəd yerləşdirilir;
      "təmiz" obyektlərə heç nə əlavə edilmir.
   5. Sənaye obyektləri təhlil olunmur: baza modeli istehsal həcmi tələb edir → "qoşulmayıb".
 
-Seed sabitdir — nəticə təkrarlanır. Obyekt adları anonimdir, yalnız real şəhər adı və koordinatı var.
+Seed sabitdir (hər obyektin öz RNG-si: SEED + nömrə) — nəticə təkrarlanır. Obyekt adları anonimdir, yalnız real şəhər adı və koordinatı var.
 """
 from __future__ import annotations
 
@@ -52,6 +55,11 @@ INDUSTRIAL_PLAN = ["Sumqayıt", "Sumqayıt", "Gəncə", "Mingəçevir"]
 WINTER_MONTHS = (11, 12, 1, 2, 3)
 SUMMER_MONTHS = (6, 7, 8, 9)
 CONF_WEIGHT = {"yüksək": 1.0, "orta": 0.7, "aşağı": 0.4}
+BLOCK_DAYS = 7
+SEASON_WINDOW_DAYS = 45
+SCATTER_MAX_DEG = 0.08  # T8-4: eyni şəhərdəki obyektlər mərkəz ətrafında səpələnir (dəqiq ünvan yoxdur)
+LOCATION_NOTE = "Şəhər mərkəzi ətrafında göstərilib — dəqiq ünvan yoxdur"
+GEO_PATH = Path(__file__).resolve().parent.parent / "static" / "vendor" / "geo" / "azerbaijan.geojson"
 
 
 @dataclass
@@ -72,6 +80,56 @@ class ObjectSpec:
 
 def _fmt_int(x: float) -> str:
     return f"{int(round(x)):,}".replace(",", " ")
+
+
+def _inside(x: float, y: float, ring: list) -> bool:
+    c = False
+    for i in range(len(ring)):
+        x1, y1 = ring[i]
+        x2, y2 = ring[i - 1]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            c = not c
+    return c
+
+
+def _border_polys() -> list:
+    if not GEO_PATH.exists():
+        return []
+    geo = json.loads(GEO_PATH.read_text(encoding="utf-8"))
+    polys = []
+    for ft in geo["features"]:
+        g = ft["geometry"]
+        polys += g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]]
+    return polys
+
+
+def _on_land(lon: float, lat: float, polys: list) -> bool:
+    return not polys or any(_inside(lon, lat, p[0]) and not any(_inside(lon, lat, h) for h in p[1:]) for p in polys)
+
+
+def scatter_positions(specs: list[ObjectSpec]) -> None:
+    """T8-4: deterministik səpələmə — hər şəhərdə obyektlər (nömrə sırası ilə) günəbaxan spiralı üzrə, radius ≤ 0.08°,
+    başlanğıc bucaq şəhərə görə sabit (seed). Mərkəzin özü boş qalır (real obyekt üçün). Nöqtə sərhəddən kənara
+    (dənizə) düşsə radius addım-addım kiçilir. Uzunluq dərəcəsi cos(enlik) ilə düzəldilir."""
+    polys = _border_polys()
+    golden = np.pi * (3.0 - np.sqrt(5.0))
+    for city in sorted({s.city for s in specs}):
+        group = sorted((s for s in specs if s.city == city), key=lambda s: s.obj_id)
+        c = CITIES[city]
+        phase = float(np.random.default_rng([SEED, sorted(CITIES).index(city)]).uniform(0, 2 * np.pi))
+        n = len(group)
+        for i, s in enumerate(group):
+            r = SCATTER_MAX_DEG * np.sqrt((i + 1) / n)
+            a = phase + i * golden
+            for _ in range(12):
+                lon = c["lon"] + r * np.cos(a) / np.cos(np.radians(c["lat"]))
+                lat = c["lat"] + r * np.sin(a)
+                if _on_land(lon, lat, polys):
+                    break
+                r *= 0.75
+            else:
+                lon, lat = c["lon"], c["lat"]
+            s.lon, s.lat = round(float(lon), 4), round(float(lat), 4)
 
 
 def plan_portfolio(seed: int = SEED) -> list[ObjectSpec]:
@@ -102,6 +160,7 @@ def plan_portfolio(seed: int = SEED) -> list[ObjectSpec]:
                     })
         specs.append(spec)
     specs.sort(key=lambda s: s.obj_id)
+    scatter_positions(specs)  # RNG çəkilişləri yuxarıda olduğu kimi qalır → sahə/nasazlıqlar dəyişmir
     return specs
 
 
@@ -112,12 +171,70 @@ def temp_shift(dates: pd.Series, city: str) -> np.ndarray:
     return np.where(np.isin(m, WINTER_MONTHS), winter, np.where(np.isin(m, SUMMER_MONTHS), summer, mid))
 
 
-def synth_dataframe(spec: ObjectSpec, base_df: pd.DataFrame, base_model: baseline.BaselineModel, rng: np.random.Generator) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
+def object_rng(spec: ObjectSpec) -> np.random.Generator:
+    """Hər obyektin öz sabit RNG-si — bir obyekti ayrıca (testdə) eyni datası ilə qurmaq olur."""
+    return np.random.default_rng([SEED + 1, int(spec.obj_id[-3:])])
+
+
+ResidualPools = dict[bool, list[tuple[pd.Timestamp, np.ndarray]]]
+
+
+def residual_pool(base_df: pd.DataFrame, base_model: baseline.BaselineModel) -> ResidualPools:
+    """A-nın baza modelinin saatlıq qalıqları (faktiki − model), yalnız modeldən çıxarılmamış (təmiz) günlər;
+    iş günü / qeyri-iş günü ayrı, tarix sırası ilə (blok daxilində ardıcıllıq saxlanılır)."""
+    res = base_df["kwh"].to_numpy(dtype=float) - base_model.predict(base_df)
+    excluded = {pd.Timestamp(d).normalize() for days in base_model.excluded_days.values() for d in days}
+    piv = pd.DataFrame({"date": base_df["date"].to_numpy(), "h": base_df["h"].to_numpy(), "res": res}).pivot(index="date", columns="h", values="res")
+    work = base_df.groupby("date")["work"].first()
+    pools: ResidualPools = {True: [], False: []}
+    for d, row in piv.iterrows():
+        ts = pd.Timestamp(d).normalize()
+        if ts in excluded or row.isna().any():
+            continue
+        pools[bool(work.loc[d])].append((ts, row.to_numpy(dtype=float)))
+    return pools
+
+
+def bootstrap_noise(df: pd.DataFrame, pools: ResidualPools, rng: np.random.Generator) -> np.ndarray:
+    """7 günlük blok bootstrap: hər blok üçün hər gün tipində mövsümə uyğun (±45 gün) təsadüfi başlanğıc,
+    blok daxilində həmin tipin təmiz günləri ardıcıl götürülür. Nəticə df sətirlərinə uyğun saatlıq massivdir."""
+    dates = [pd.Timestamp(d) for d in sorted(df["date"].unique())]
+    work = df.groupby("date")["work"].first()
+    doy = {typ: np.array([d.dayofyear for d, _ in pools[typ]]) for typ in pools}
+    by_day: dict[pd.Timestamp, np.ndarray] = {}
+    for b0 in range(0, len(dates), BLOCK_DAYS):
+        block = dates[b0:b0 + BLOCK_DAYS]
+        t = block[0].dayofyear
+        start: dict[bool, int] = {}
+        for typ, pool in pools.items():
+            if not pool:
+                continue
+            dist = np.abs(doy[typ] - t)
+            cand = np.flatnonzero(np.minimum(dist, 365 - dist) <= SEASON_WINDOW_DAYS)
+            start[typ] = int(rng.choice(cand)) if len(cand) else int(rng.integers(len(pool)))
+        k = {True: 0, False: 0}
+        for d in block:
+            typ = bool(work.loc[d])
+            pool = pools[typ] or pools[not typ]
+            s = start.get(typ, start.get(not typ, 0))
+            by_day[d] = pool[(s + k[typ]) % len(pool)][1]
+            k[typ] += 1
+    day_idx = {d: i for i, d in enumerate(dates)}
+    mat = np.vstack([by_day[d] for d in dates])
+    rows = np.array([day_idx[pd.Timestamp(d)] for d in df["date"].to_numpy()])
+    return mat[rows, df["h"].to_numpy(dtype=int)]
+
+
+def synth_dataframe(spec: ObjectSpec, base_df: pd.DataFrame, base_model: baseline.BaselineModel, rng: np.random.Generator,
+                    pools: ResidualPools | None = None) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     df = base_df.copy()
     df["temp"] = df["temp"] + temp_shift(df["date"], spec.city)
     scale = spec.area_m2 / BASE_AREA_M2
     pred = base_model.predict_clean_reference(df) * scale * spec.efficiency
-    df["kwh"] = np.maximum(15.0 * scale, pred + rng.normal(0.0, 3.2 * scale, size=len(df)))
+    if pools is None:
+        pools = residual_pool(base_df, base_model)
+    noise = bootstrap_noise(df, pools, rng) * scale * spec.efficiency
+    df["kwh"] = np.maximum(15.0 * scale, pred + noise)
     df["occ"] = np.round(df["occ"] * scale)
     injected = []
     for f in spec.faults:
@@ -170,9 +287,12 @@ def summarize(bds: ingest.BuildingDataset, model: baseline.BaselineModel, bundle
         "acts_normalized": mv["acts_summary"]["normalized"],
         "acts_total": mv["acts_summary"]["total"],
         "ashrae_pass": bool(model.validation.get("overall", {}).get("ashrae_pass")),
+        # T8: model xətası — CV(RMSE) iş saatlarında (WH) və bütün saatlarda; əminlik formulasına daxil deyil
+        "cv_wh_pct": model.validation.get("WH", {}).get("cvrmse_pct"),
+        "cv_all_pct": model.validation.get("overall", {}).get("cvrmse_pct"),
         "findings": [{"no": f.no, "code": f.code, "start": f"{f.start:%Y-%m-%d}", "end": f"{f.end:%Y-%m-%d}",
                       "part": f.part, "waste_kwh": round(f.waste_kwh, 1), "waste_azn": round(f.waste_azn, 1),
-                      "confidence": f.confidence} for f in bundle.findings],
+                      "confidence": f.confidence, "related": [r["code"] for r in f.related]} for f in bundle.findings],
     }
 
 
@@ -191,20 +311,21 @@ def build_portfolio(root: Path, out_dir: Path, cache_dir: Path | None, real_obje
     base = ingest.load_building_dataset(root / "data" / "Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx")
     base_model, _ = baseline.fit_baseline_cached(base.df, cache_dir)
     specs = plan_portfolio()
-    rng = np.random.default_rng(SEED + 1)
+    pools = residual_pool(base.df, base_model)
+    log(f"  qalıq hovuzu (A, təmiz günlər): iş günü {len(pools[True])}, qeyri-iş {len(pools[False])}")
     objects: list[dict[str, Any]] = []
     t_all = time.perf_counter()
     for spec in specs:
         item: dict[str, Any] = {
             "id": spec.obj_id, "name": spec.name, "city": spec.city, "kind": spec.kind, "area_m2": spec.area_m2,
-            "lon": spec.lon, "lat": spec.lat, "source": "sintetik",
+            "lon": spec.lon, "lat": spec.lat, "source": "sintetik", "location_note": LOCATION_NOTE,
         }
         if spec.kind != "inzibati bina":
             item.update({"connected": False, "note": INDUSTRIAL_NOTE})
             objects.append(item)
             log(f"  {spec.obj_id} {spec.city:<10} sənaye — {INDUSTRIAL_NOTE}")
             continue
-        df, injected = synth_dataframe(spec, base.df, base_model, rng)
+        df, injected = synth_dataframe(spec, base.df, base_model, object_rng(spec), pools)
         csv = out_dir / f"{spec.obj_id.lower()}.csv"
         write_csv(df, csv)
         res, meta = analyze_csv(csv, spec, cache_dir)

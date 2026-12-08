@@ -549,16 +549,6 @@ def _load_portfel() -> dict[str, Any] | None:
     return _PORTFEL_CACHE["data"]
 
 
-def _portfolio_basis() -> dict[str, Any] | None:
-    """T7-3: portfeldə təhlil olunmuş obyektlərin orta israfı = cəmi israf kVt·s / cəmi illik kVt·s (keş yoxdursa None)."""
-    data = _load_portfel()
-    objs = [o for o in (data or {}).get("objects", []) if o.get("connected") and o.get("annual_kwh")]
-    total = sum(float(o["annual_kwh"]) for o in objs)
-    if not objs or total <= 0:
-        return None
-    return {"waste_pct": 100.0 * sum(float(o.get("waste_kwh") or 0.0) for o in objs) / total, "objects": len(objs)}
-
-
 async def api_portfolio(request: Request) -> JSONResponse:
     """DEMO portfel: əvvəlcədən hesablanmış nəticələr (hər obyekt Voltİz mühərriki ilə təhlil olunub)."""
     data = _load_portfel()
@@ -625,7 +615,6 @@ async def api_mv_whatif(request: Request) -> JSONResponse:
         include_gas_bonus=bool(params.get("include_gas_bonus", False)),
         portfolio_buildings=int(params.get("portfolio_buildings", 100)),
         portfolio_waste_pct=float(params.get("portfolio_waste_pct", 6.0)),
-        portfolio_basis=_portfolio_basis(),
         capex_azn=float(params.get("capex_azn", 4000.0)),
         opex_azn=float(params.get("opex_azn", 1200.0)),
     )

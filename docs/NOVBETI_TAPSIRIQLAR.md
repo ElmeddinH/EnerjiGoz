@@ -97,5 +97,10 @@ PLANDA VER: fayllar, sintetik variant metodikası (nə dəyişir, necə), precom
 1) Portfel əminliyi: formul A ilə eynidir → ⓘ izahı; 2) 61 = 51 + 7 + 2 + 1 dublikat (HESABAT); 3) "100 binaya tətbiq etsək" portfelin real orta israfı ilə;
 4) portfel üfüqi overflow; 5) BES histoqramı; 6) xəritə etiketi + boş yer; 7) "≈ −100% (normal həddə)"; 8) 3D və portfel brauzerdə (headless Edge) yoxlandı.
 
+
+## T8 — Audit 08:25 ✅
+1) P13 dedup (eyni epizod → bir tapıntı, "əlaqəli səbəb"); 2) sintetik küy — A-nın qalıqlarından 7 günlük blok bootstrap, portfel yenidən hesablandı;
+3) "100 binaya" — fərziyyə sahəsi (default 5%) + istinadlar API-dən; 4) xəritədə şəhər ətrafında deterministik səpələmə; 5) etiketlər (iş saatları xətası, CV ⓘ, avadanlıq bölgüsü R²).
+
 ---
 Hamısı bitəndə: `DEMO_HAZIRLA.bat` işlət, server restart, mənə "Ctrl+F5 et" de. VEZIYYET.md-ni yenilə, push.

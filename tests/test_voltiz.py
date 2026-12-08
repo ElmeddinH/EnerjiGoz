@@ -54,7 +54,9 @@ class VoltIzEngineTests(unittest.TestCase):
         self.assertTrue(wh_val["ashrae_pass"])
         self.assertLessEqual(wh_val["cvrmse_pct"], 15.0)
         self.assertLessEqual(abs(wh_val["nmbe_pct"]), 5.0)
-        self.assertGreaterEqual(wh_val["r2"], 0.94)
+        # 08.12 T1: 21 bayram iş saatlarından çıxdı → WH dispersiyası azaldı, R² 0.947→0.907;
+        # CV(RMSE) 7.93→7.37%, NMBE yaxşılaşdı. G14 meyarı CV/NMBE-dir, R² deyil.
+        self.assertGreaterEqual(wh_val["r2"], 0.90)
         self.assertGreaterEqual(ov_val["r2"], 0.98)
         self.assertTrue(ov_val["ashrae_pass"])
 

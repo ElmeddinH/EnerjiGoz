@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import logging
 from pathlib import Path
 import re
 from typing import Any
+import unicodedata
 
 import numpy as np
 import pandas as pd
@@ -17,6 +19,8 @@ CANONICAL_EQUIP = [
     ("lighting_it", "İşıqlandırma, liftlər və İT avadanlıqları", 0.103),
     ("server_ac", "Server otağının dəqiq kondisionerləri", 0.085),
 ]
+
+_LOG = logging.getLogger("voltiz")
 
 DEFAULT_SHARES = {k: v for k, _, v in CANONICAL_EQUIP}
 EQUIP_LABELS = {k: lbl for k, lbl, _ in CANONICAL_EQUIP}
@@ -33,12 +37,48 @@ class BuildingDataset:
     equip_shares: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_SHARES))
     equip_source: str = "standart inzibati bina profili"
     source_filename: str = ""
+    data_warnings: list[dict[str, str]] = field(default_factory=list)
+
+
+def norm_text(value: Any) -> str:
+    """Mətn müqayisəsi üçün: NFKD → birləşdirici işarələr atılır → casefold → boşluqlar sıxılır.
+
+    "İş günü", "İŞ GÜNÜ", " iş  günü " → "is gunu". Python-da "İ".lower() "i̇" (i + U+0307) verir,
+    ona görə sadə .lower() Azərbaycan böyük hərfləri ilə uyğun gəlmir (VEZIYYET P12).
+    """
+    return " ".join(_strip_marks(value).casefold().split())
+
+
+def _strip_marks(value: Any) -> str:
+    """NFKD → birləşdirici işarələr atılır ("ş" → "s", "İ" → "I"); registr və boşluqlar toxunulmur."""
+    t = unicodedata.normalize("NFKD", str(value))
+    return "".join(ch for ch in t if not unicodedata.combining(ch))
+
+
+# Dəyər iş gününü bildirir (norm_text-dən keçmiş formada); qalan hər şey (qeyri-iş, bayram, …) — qeyri-iş
+WORKDAY_VALUES = frozenset(norm_text(v) for v in ("iş günü", "workday", "working", "true", "1", "yes", "bəli"))
+WARN_WORKDAY_CALENDAR = "İş günü məlumatı datada tapılmadı — təqvimdən götürüldü"
+
+
+# Sütun adı nümunələri (regex, KİÇİK hərflə; _match_col sütun adını norm_text-dən keçirir)
+COL_PATTERNS: dict[str, list[str]] = {
+    "ts": [r"^ts$", r"^timestamp$", r"^datetime$"],
+    "date": [r"^tarix", r"^date$", r"gün.*tarix"],
+    "hour": [r"^saat$", r"^hour$", r"^h$"],
+    "kwh": [r"elektrik.*sərfiyyat", r"sərfiyyat", r"serfiyyat", r"istehlak", r"kwh", r"kvt", r"electric", r"energy", r"power"],
+    "temp": [r"temperatur", r"^temp", r"temp_", r"hava.*°c", r"outdoor"],
+    "occ": [r"işçi.*say", r"istifadəçi.*say", r"insan", r"^occ", r"people"],
+    "work": [r"iş\s*/\s*qeyri-iş", r"^daytype", r"workday", r"^work", r"is_work", r"gün\s*tipi"],
+}
 
 
 def _match_col(cols: list[str], patterns: list[str]) -> str | None:
+    # Nümunələrdən yalnız diakritik atılır ("gün\s*tipi" → "gun\s*tipi"); casefold YOX — o, regex siniflərini
+    # pozur (\S → \s, \D → \d, \W → \w). Nümunələr kiçik hərflə yazılmalıdır (test_ingest_norm yoxlayır).
+    pats = [_strip_marks(pat) for pat in patterns]
     for c in cols:
-        low = str(c).strip().lower()
-        for pat in patterns:
+        low = norm_text(c)
+        for pat in pats:
             if re.search(pat, low):
                 return c
     return None
@@ -152,13 +192,13 @@ def load_building_dataset(
     cols = list(map(str, df_raw.columns))
     df_raw.columns = cols
 
-    ts_col = _match_col(cols, [r"^ts$", r"^timestamp$", r"^datetime$"])
-    date_col = _match_col(cols, [r"^tarix", r"^date$", r"gün.*tarix"])
-    hour_col = _match_col(cols, [r"^saat$", r"^hour$", r"^h$"])
-    kwh_col = _match_col(cols, [r"elektrik.*sərfiyyat", r"sərfiyyat", r"serfiyyat", r"istehlak", r"kwh", r"kvt", r"electric", r"energy", r"power"])
-    temp_col = _match_col(cols, [r"temperatur", r"^temp", r"temp_", r"hava.*°c", r"outdoor"])
-    occ_col = _match_col(cols, [r"işçi.*say", r"istifadəçi.*say", r"insan", r"^occ", r"people"])
-    work_col = _match_col(cols, [r"iş\s*/\s*qeyri-iş", r"^daytype", r"workday", r"^work", r"is_work", r"gün\s*tipi"])
+    ts_col = _match_col(cols, COL_PATTERNS["ts"])
+    date_col = _match_col(cols, COL_PATTERNS["date"])
+    hour_col = _match_col(cols, COL_PATTERNS["hour"])
+    kwh_col = _match_col(cols, COL_PATTERNS["kwh"])
+    temp_col = _match_col(cols, COL_PATTERNS["temp"])
+    occ_col = _match_col(cols, COL_PATTERNS["occ"])
+    work_col = _match_col(cols, COL_PATTERNS["work"])
 
     if kwh_col is None or temp_col is None:
         raise ValueError(f"Məcburi sütunlar tapılmadı (kVt·saat və ya temperatur). Mövcud sütunlar: {cols}")
@@ -178,15 +218,27 @@ def load_building_dataset(
     temp = pd.to_numeric(df_raw[temp_col], errors="coerce")
     occ = pd.to_numeric(df_raw[occ_col], errors="coerce").fillna(0.0) if occ_col else pd.Series(0.0, index=df_raw.index)
 
+    calendar_work = (dates.dt.day_of_week < 5).to_numpy()
+    data_warnings: list[dict[str, str]] = []
+    work = None
     if work_col is not None:
         w_raw = df_raw[work_col]
         if w_raw.dtype == bool:
-            work = w_raw.values
+            work = w_raw.to_numpy()
         else:
-            w_str = w_raw.astype(str).str.strip().str.lower()
-            work = w_str.isin(["iş günü", "is gunu", "workday", "working", "true", "1", "yes", "bəli"]).values
+            w_str = w_raw.astype(str)
+            norm_map = {v: norm_text(v) in WORKDAY_VALUES for v in w_str.unique()}
+            work = w_str.map(norm_map).to_numpy(dtype=bool)
+        # Qoruyucu: bütün saatlar eyni dəyərdədirsə, sütun məlumat vermir (P12: hamısı False idi)
+        if len(np.unique(work)) < 2 and len(np.unique(calendar_work)) > 1:
+            _LOG.warning("iş günü sütunu (%s) bütün saatlarda eyni dəyərdədir — təqvimdən götürüldü (B.e.–Cümə): %s",
+                         work_col, p.name)
+            work = None
     else:
-        work = (dates.dt.day_of_week < 5).values
+        _LOG.warning("iş günü sütunu tapılmadı — təqvimdən götürüldü (B.e.–Cümə): %s", p.name)
+    if work is None:
+        work = calendar_work
+        data_warnings.append({"code": "WORKDAY_CALENDAR", "text": WARN_WORKDAY_CALENDAR})
 
     clean = pd.DataFrame({
         "ts": ts,
@@ -223,4 +275,5 @@ def load_building_dataset(
         equip_shares=eq_shares,
         equip_source=eq_src,
         source_filename=p.name,
+        data_warnings=data_warnings,
     )

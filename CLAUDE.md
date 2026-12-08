@@ -13,7 +13,7 @@ Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.p
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
 .venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
-python -m unittest discover -s tests    # 23 test, ≈1–2 dəq
+python -m unittest discover -s tests    # 30 test, ≈1–2 dəq
 python scripts/qizil_nusxe.py --muqayise  # nəticə dəyişməyibmi? → "FƏRQ YOX"
 python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
 ```
@@ -49,6 +49,7 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `tests/test_voltiz.py` | 8 test (API, ixrac, oflayn/token invariantları) |
 | `tests/test_bina.py` | 6 test (GLB başlığı/node-lar/extras, ölçü < 3 MB, fərziyyələr, yük cəmi, endpoint < 5 san) |
 | `tests/test_baseline_parallel.py`, `tests/test_model_cache.py` | 9 test: paralel = ardıcıl (bit-bit), fallback; keş miss→hit eyni, açar data/kod ilə dəyişir |
+| `tests/test_ingest_norm.py` | 7 test: "İş günü"/"İŞ GÜNÜ" normallaşdırma (`norm_text`), sütun nümunələri kiçik hərflə, iş günü sütunu yoxdur/eyni dəyər → təqvim + `data_warnings` |
 | `scripts/qizil_nusxe.py`, `tests/golden/` | Qızıl nüsxə: optimallaşdırmadan əvvəlki API nəticələri; `--muqayise` |
 | `scripts/yoxla.py` | Diaqnostika (yuxarıya bax) |
 | `.vscode/` | Tapşırıqlar (server, diaqnostika, testlər), debug konfiqurasiyası, `.venv` interpretatoru |
@@ -60,8 +61,9 @@ Tokenlər `styles.css` başındakı `:root`-dadır. Qrafik rəngləri: faktiki `
 Köhnə UI ehtiyat nüsxəsi: `_backup_ui_v1/` (gitignore-dadır, yalnız lokal).
 
 ## Qaydalar (pozma)
-1. **Rəqəm əl ilə yazılmır** — UI-dakı hər rəqəm API-dən gəlir. 2025 datası üçün Voltİz nəticəsi: **7 tapıntı, 88 829 kVt·s (7.4%), ≈11 104 AZN**, qənaət 4 782–7 972 AZN/il, aktlar 5/5.
-   Diqqət: `main`-dəki EnerjiGöz 93 964 kVt·s (7.8%) verir — iki mühərrik fərqlidir. Nümayişdə hansının istifadə olunacağı komanda qərarıdır.
+1. **Rəqəm əl ilə yazılmır** — UI-dakı hər rəqəm API-dən gəlir. 2025 datası üçün Voltİz nəticəsi: **7 tapıntı, 93 646 kVt·s (7.8%), ≈11 706 AZN**, qənaət 4 980–8 222 AZN/il, aktlar 5/5
+   (08.12 T1-dən sonra: datadakı 21 həftəiçi bayram artıq qeyri-iş günüdür; əvvəl 88 829 idi).
+   `main`-dəki EnerjiGöz 93 964 kVt·s (7.8%) verir — fərq 318 kVt·s (0.3%). Rəsmi cədvəl hansı mühərrikdən — komanda qərarı.
 2. **Hər dəyişiklikdən sonra** `python scripts/yoxla.py --tests` 0 xəta ilə keçməlidir.
 3. **Oflayn**: CDN, xarici şrift, xarici API yoxdur (test_07 `https://cdn.` və `fonts.googleapis` axtarır). Plotly `static/vendor/`-dadır.
 4. **Token heç vaxt koda/commit-ə düşmür** — yalnız `.env` (gitignore). test_07 token regex-i ilə yoxlayır; koda 8–11 rəqəmli + `:` ardıcıllığı yazma.

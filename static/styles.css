@@ -166,6 +166,14 @@ html, body {
 .hero-band .kpi-grid { margin-bottom: 0; }
 .hero-band .panel-subtitle, .hero-verdict { color: rgba(255,255,255,.72); font-size: 13px; margin: 0 0 16px; }
 
+/* Data xəbərdarlığı (məs. iş günü təqvimdən götürüldü) — hero-nun altında sarı zolaq */
+.data-warn-band { display: flex; flex-direction: column; gap: 6px; margin: -6px 0 18px; }
+.data-warn-band[hidden] { display: none; }
+.data-warn { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: var(--r-md);
+  background: #FFF6D6; border: 1px solid #F1D9A6; color: #6B4A0E; font-size: 13.5px; font-weight: 600; }
+.data-warn::before { content: "!"; flex: 0 0 22px; height: 22px; border-radius: 50%; background: #E3B341; color: #fff;
+  display: grid; place-items: center; font-weight: 800; font-size: 13px; }
+
 .loop-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 .loop-step {
   display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12);

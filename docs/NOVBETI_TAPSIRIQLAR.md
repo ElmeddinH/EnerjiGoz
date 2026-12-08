@@ -1,0 +1,96 @@
+# Növbəti tapşırıqlar (claude.ai auditi, 08.12.2026 06:15)
+
+Qaydalar hər tapşırıqda: CLAUDE.md qaydaları; hər addımdan sonra `qizil_nusxe --muqayise` + `scripts/yoxla.py --tests` (0 xəta);
+hər tapşırıq ayrıca commit; **hər tapşırıq bitəndə push** (ehtiyat) və mənə 3–5 sətirlik cədvəl hesabatı ver, sonra növbətisinə keç.
+Qızıl nüsxəni dəyişən hər şeydə: əvvəl fərqi göstər, təsdiq gözlə.
+Kontekst dolursa: bu faylda bitən tapşırığın qarşısına ✅ yaz, `/compact` et, davam et.
+
+**İCRA SIRASI: T0 → T1 → T2 → T3 → T6 → T5 → T4.** (T6 "tətbiq və miqyas" meyarına — 20 bal — birbaşa işləyir, 3D düzəlişlərindən vacibdir.
+T4 yalnız vaxt qalsa. Code freeze: 9 dekabr 22:00.)
+
+---
+
+## T0 — PUSH (ehtiyat)
+P3 qəbul olundu, 1b-dəki dəyişiklik də. Hazırkı bütün commit-ləri push et.
+
+## T1 — P12: "İş günü" (böyük İ) oxunmur · komanda qərarı: DÜZƏLT ✅
+a) `ingest.py`: mətn müqayisəsi üçün bir normallaşdırma funksiyası yaz:
+   `unicodedata` NFKD → birləşdirici işarələri (combining marks) at → `casefold` → boşluqları sıxışdır.
+   Sütun adları və "iş günü / qeyri-iş / bayram" dəyərləri bu funksiyadan keçsin.
+   Test: "İş günü", "İŞ GÜNÜ", "iş günü", " İş  günü " → hamısı iş günü.
+b) Qoruyucu: iş günü sütunu yoxdursa və ya bütün saatlar eyni dəyərdədirsə (hamısı iş / hamısı qeyri-iş),
+   təqvimdən çıxar (B.e.–Cümə iş günü), `logs/server.log`-a WARNING yaz və dashboard cavabına `data_warnings` sahəsi əlavə et.
+   UI-da hero-nun altında sarı zolaq: "İş günü məlumatı datada tapılmadı — təqvimdən götürüldü".
+   (Rəsmi bayramları hələ əlavə etmə — siyahını istifadəçi təsdiqləyəndən sonra.)
+c) A-nın qızıl nüsxəsi FƏRQ YOX olmalıdır. B-nin qızıl nüsxəsini yenilə, amma ƏVVƏL göstər və DAYAN:
+   B əvvəl/sonra — tapıntı sayı, israf kVt·s, %, ilk təhlil vaxtı. Təsdiqdən sonra yeni etalon kimi yaz.
+d) Keş açarının dəyişdiyini yoxla (köhnə model_cache istifadə olunmamalıdır).
+e) VEZIYYET.md: P12 → həll edildi; qərarlar bölməsinə sətir.
+
+## T2 — DÜRÜSTLÜK: qənaət aktlarının statusu + təmiz demo bazası  (ən vacib məzmun məsələsi)
+Problem: M&V-də aktlar `intervention_date=null, actor=""` olduğu halda "təsdiqləndi" göstərir; İnsident-də isə hamısı "Açıq".
+Hero "Qənaət sübut olundumu? 5/5 tədbir — tədbirdən sonra sayğacla ölçülüb" deyir. Münsif "hansı tədbir, kim gördü?" soruşsa, cavab yoxdur.
+a) `mv_esco` statusunu ayır: **"normallaşdı"** (tədbir qeydi yoxdur, epizoddan sonra sayğac normala qayıdıb — tarixi data, IPMVP metodu)
+   və **"təsdiqləndi"** (yalnız İnsident-də `intervention_date` + `actor` varsa, ölçmə həmin tarixdən).
+   UI: "Normallaşdı (ölçülüb)" — boz-yaşıl pill; "Tədbirlə təsdiqləndi" — yaşıl pill.
+   Hero KPI və loop-step 3 mətnləri buna uyğun (məs. "5/7 epizod normallaşdı · N tədbirlə təsdiq"). "Tədbir işlədimi?" qrafikində də.
+   Qızıl nüsxədə yalnız status mətnləri dəyişməlidir, rəqəmlər yox — fərqi göstər, təsdiq gözlə.
+b) `scripts/demo_hazirla.py` + `DEMO_HAZIRLA.bat`: `data/voltiz.db` → `data/_arxiv/voltiz_<tarix>.db`, təmiz baza, demo hekayəsi:
+   №4 → fixed, 2025-07-17, actor "Soyutma servis podratçısı", qeyd "Kondensator təmizləndi, freon dolduruldu";
+   №3 → fixed, 2025-05-06, actor "Baş energetik", qeyd "BMS-də isitmə/soyutma ölü zonası 2°C qoyuldu"; qalanları açıq.
+   Audit jurnalında yalnız bu hadisələr. Testlər demo bazasına toxunmasın. CLAUDE.md-yə əmri əlavə et.
+
+## T3 — UI düzəlişləri (brauzer auditi, 1568×717)
+1) `switchView`: bölmə dəyişəndə `window.scrollTo(0,0)`; yalnız konkret sətrə keçiddə (İş Sifarişinə Keç və s.) həmin sətrə sürüşdür.
+   Rels tooltipi klikdən sonra gizlənsin (indi açıq qalıb məzmunu örtür).
+2) İnsident: status seçimlərində ingilis mötərizələri yox ("Açıq", "Tədbir görüldü", ...); tarix GG.AA.İİİİ göstərilsin
+   (API formatı dəyişməsin). Audit jurnalında hadisə növləri Azərbaycanca: incident_update → "Status dəyişdi", stress_test → "Canlı sınaq".
+3) Rəsmi cədvəlin altında: "kVt·s rəsmi formata uyğun 10-a qədər yuvarlaqlaşdırılıb" (İş Masası ilə cədvəl arasındakı fərq — rəqəmlər API-dən).
+4) Pareto mesajı həmişə ilk 3 problem: "Ən böyük 3 problem israfın N%-ni verir (≈ X AZN)".
+5) "Tədbir işlədimi?" qrafikində hər sətrin sonunda iri mətn: "əvvəl → sonra kVt·s/gün · −N%" (bütün rəqəmlər API-dən).
+6) Eyni kodlu təkrar tapıntılar (№5, №6): alt mətndə "təkrarlanıb".
+
+## T4 — 3D əkiz Mərhələ A düzəlişləri (brauzer auditi)
+A) Təkər tələsi: canvas üstündə təkər səhifəni sürüşdürsün; zoom yalnız Ctrl+təkər; küncdə ipucu "Ctrl + təkər: yaxınlaşdır".
+B) Vizual mesaj: 14:00-da yükün ≈82%-i damdakı çillerdədir, amma bütün mərtəbələr eyni rəngdə parlayır.
+   (1) avadanlıq markerlərinin ölçüsü/parıltısı saatın yükünə mütənasib; (2) canvas yanında "İndi enerji haradadır" zolağı:
+   Dam / Mərtəbələr / Zirzəmi / Server, % — rəqəmlər `/floor_load`-dan; (3) əfsanədə "mərtəbə yükü sahəyə görə bərabər bölünüb".
+C) Tapıntı zolağı tapıntının öz rəqəmlərini göstərsin (+N kVt, gün sayı, kVt·s, AZN, "Nə etməli" bir sətir); vurğu #B8502F, yumşaq pulsasiya;
+   gün tipi tapıntının dövründən avtomatik (noy–mar qış, iyn–sen yay); SIMUL_HC → chiller_vrf + boiler_pumps ikisi də, zolaqda
+   "isitmə və soyutma eyni anda" (tapıntı→sistem xəritəsi siyahı).
+D) Etiket toqquşması: şaquli sürüşdür; filtr/fokusda yalnız aid etiketlər.
+E) Canvas hündürlüyü min(620px, 68vh).  F) Default rejim "Fasad"; fokusda "Daxili".
+G) PCFSoftShadowMap → PCFShadowMap.  H) Daxili şkala #2E7D4F → #E3B341 → #B8502F.
++ `bina.json` ferziyyeler: ahu_vav qurğu sayına görə bölgü qaydası.  + `yoxla.py --temizle` (logs/ arxivləmə).
+
+## T5 — P10
+`requests`-i `requirements.txt`-ə əlavə et (artıq .venv-dədir, testlər üçün — icazə verilib), versiyanı .venv-dəki ilə sabitlə. P10-u bağla.
+
+## T6 — NAZİRLİK PORTFEL PANELİ (xəritə + reytinq)  · əvvəl PLAN, təsdiq gözlə
+Məqsəd: Energetika Nazirliyi / EİS baxışı — "1 bina → 100 obyekt". Qanun 359-VIQ: ≥10 000 m² və ya ≥250 t n.e. obyektlər
+məcburi enerji idarəetməsinə düşür; nazirliyin auditorları ildə bir hesabat görür. Panel: hansı obyektə ilk növbədə auditor göndərmək lazımdır.
+QAYDALAR (pozma):
+- **Rəqəm uydurma.** Portfeldəki hər obyektin nəticəsi Voltİz mühərrikinin REAL təhlilindən gəlir: A binasının datası əsasında
+  sintetik variantlar yarat (sahə/mərtəbə miqyası, iqlim zonasına görə temperatur sürüşməsi, mövcud stresstest inyeksiyası ilə
+  fərqli anomaliya tipləri və ya anomaliyasız "təmiz" obyektlər), sonra hər birini tam pipeline-dan keçir (ingest→baseline→forensics→mv).
+  Nəticələr data/portfel/ altında keşlənir (gitignore), scripts/portfel_qur.py ilə BİR DƏFƏ əvvəlcədən hesablanır.
+- **Real şirkət/zavod adı YOX.** Obyektlər anonimdir: "Obyekt-017 · Gəncə · inzibati bina · 12 400 m²". Yalnız real şəhər adları və koordinatları.
+  A və B binaları real datasetlərdir — onlar xüsusi işarə ilə.
+- Hər yerdə aydın nişan: "DEMO PORTFEL — sintetik obyektlər, hər biri Voltİz mühərriki ilə təhlil olunub".
+- Sənaye obyektləri (zavod/fabrik): baza modeli istehsal həcmi tələb edir → xəritədə boz "qoşulmayıb — növbəti mərhələ (istehsal datası lazımdır)" kimi
+  göstərilə bilər, nəticə uydurulmur.
+- Oflayn: CDN/tile server yox. Azərbaycan sərhədi lokal GeoJSON (Natural Earth, public domain) static/vendor/geo/-də;
+  xəritə Plotly ilə lon/lat oxlarında çəkilir. **Xəritə Azərbaycanın beynəlxalq tanınmış ərazisini tam göstərməlidir — Qarabağ və
+  Naxçıvan daxil.** GeoJSON-u bu baxımdan yoxla və mənə göstər.
+GÖRÜNÜŞ (yeni bölmə "Portfel", relsdə yeni ikon; mövcud id-lərə toxunma):
+- Üstdə KPI: obyekt sayı · cəmi israf (MVt·s, AZN) · ölçülə bilən qənaət · BES sinfi paylanması (A–G).
+- Xəritə: obyektlər nöqtə kimi; rəng = israf % (yaşıl→terra) və ya BES sinfi (seçim); ölçü = illik sərfiyyat; hover: ad, şəhər, tip, israf, sinif.
+- Reytinq cədvəli: "Auditor üçün prioritet" (israf AZN × əminlik), filtr: şəhər, tip, sinif. Sətrə klik → həmin obyekt iş masasında açılır
+  (A/B üçün real; sintetiklər üçün də, çünki təhlil keşdədir).
+- "Portfeldə ən çox rast gələn problemlər" — kod üzrə say və AZN (codeLabel ilə), məs. "Həftəsonu rejimi: 23 obyekt, ≈ X AZN".
+- Agro Invest üslubu: chip filtrlər, kartlar, sağda seçilmiş obyekt kartı.
+MVP ölçüsü: 25–40 obyekt (precompute vaxtı ~5 san × N; noutbukda bir dəfə).
+PLANDA VER: fayllar, sintetik variant metodikası (nə dəyişir, necə), precompute vaxtı, risk, vaxt təxmini. Təsdiq gözlə.
+
+---
+Hamısı bitəndə: `DEMO_HAZIRLA.bat` işlət, server restart, mənə "Ctrl+F5 et" de. VEZIYYET.md-ni yenilə, push.

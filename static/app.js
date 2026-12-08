@@ -8,7 +8,7 @@
 
   // Kodları insan dilinə çevirən lüğət (münsif və operator üçün)
   const CODE_INFO = {
-    WEEKEND: { label: "Həftəsonu gecə rejimi işləmir", short: "Həftəsonu rejimi" },
+    WEEKEND: { label: "Həftəsonu və bayram günləri rejimi", short: "Həftəsonu və bayram günləri rejimi" },
     HEATER: { label: "Fərdi elektrik qızdırıcıları", short: "Fərdi qızdırıcılar" },
     SIMUL_HC: { label: "Eyni anda isitmə və soyutma", short: "İsitmə + soyutma" },
     CHILLER_DEGRADE: { label: "Çillerin səmərəliliyi düşür", short: "Çiller zəifləyir" },
@@ -528,6 +528,12 @@
       </div>
     `;
 
+    // Data xəbərdarlıqları (məs. iş günü sütunu yoxdur → təqvimdən); mətn API-dən gəlir
+    const warnEl = $("#wbDataWarnings");
+    const warns = d.data_warnings || [];
+    warnEl.innerHTML = warns.map((w) => `<div class="data-warn">${esc(w.text)}</div>`).join("");
+    warnEl.hidden = !warns.length;
+
     const vEl = $("#wbVerdictText");
     const yr = String(b.date_end || "").slice(0, 4);
     if ((k.findings_count || 0) > 0) {
@@ -552,7 +558,7 @@
         <tr class="clickable-row ${state.selectedFindingNo === f.no ? "selected-row" : ""}" data-fno="${f.no}">
           <td><span class="no-badge">${f.no}</span></td>
           <td><div class="prob-title">${esc(codeLabel(f.code))}</div><div class="prob-sub">${esc(stripHyp(f.cause))}</div></td>
-          <td style="white-space:nowrap;"><div class="prob-title">${fmtDay(f.start)} – ${fmtDay(f.end)}</div><div class="prob-sub">${f.code === "WEEKEND" ? "hər həftəsonu" : daysSpan(f.start, f.end) + " gün"} · ${esc(f.part)}</div></td>
+          <td style="white-space:nowrap;"><div class="prob-title">${fmtDay(f.start)} – ${fmtDay(f.end)}</div><div class="prob-sub">${f.code === "WEEKEND" ? "hər həftəsonu və bayram" : daysSpan(f.start, f.end) + " gün"} · ${esc(f.part)}</div></td>
           <td style="min-width:170px;"><div class="share-row"><b>${fmtNum(f.waste_kwh)}</b><span class="prob-sub">${fmtNum(share, 1)}%</span></div><div class="share-bar"><span style="width:${((100 * (f.waste_kwh || 0)) / maxW).toFixed(1)}%"></span></div></td>
           <td style="font-weight:700;white-space:nowrap;">${fmtNum(f.waste_azn)} AZN</td>
           <td>${confPill(f.confidence)}</td>
@@ -990,7 +996,7 @@
             fmtDay(f.start),
             fmtDay(f.end),
             fmtNum(f.waste_kwh),
-            f.code === "WEEKEND" ? "hər həftəsonu" : `${daysSpan(f.start, f.end)} gün`,
+            f.code === "WEEKEND" ? "hər həftəsonu və bayram" : `${daysSpan(f.start, f.end)} gün`,
           ]),
           hovertemplate: "%{y}<br>%{customdata[0]} – %{customdata[1]} (%{customdata[3]})<br>%{customdata[2]} kVt·s<extra></extra>",
         },
@@ -1065,7 +1071,7 @@
       fdStats.innerHTML = `
         <div class="mini-stat waste"><span>Artıq sərfiyyat</span><b>${fmtNum(f.waste_kwh)} kVt·s</b></div>
         <div class="mini-stat waste"><span>Dəyəri</span><b>≈ ${fmtNum(f.waste_azn)} AZN</b></div>
-        <div class="mini-stat"><span>Müddət</span><b>${f.code === "WEEKEND" ? "Hər həftəsonu" : daysSpan(f.start, f.end) + " gün"}</b><small>${fmtDay(f.start)} – ${fmtDay(f.end)}</small></div>
+        <div class="mini-stat"><span>Müddət</span><b>${f.code === "WEEKEND" ? "Hər həftəsonu və bayram" : daysSpan(f.start, f.end) + " gün"}</b><small>${fmtDay(f.start)} – ${fmtDay(f.end)}</small></div>
         <div class="mini-stat"><span>Orta artıq güc</span><b>+${fmtNum(f.mean_excess_kw, 1)} kVt</b></div>
         <div class="mini-stat"><span>Əminlik</span><b>${confPill(f.confidence)}</b></div>
         <div class="mini-stat"><span>Məsul</span><b class="owner">${esc(f.owner)}</b></div>`;

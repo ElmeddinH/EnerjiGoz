@@ -1,7 +1,7 @@
 # Voltİz — vəziyyət, tarixçə və bilinən problemlər
 
 > Claude Code: sessiyanın əvvəlində bu faylı oxu. Problem düzələndə "Bilinən problemlər"də statusu yenilə; yeni qərar olanda "Qərarlar"a bir sətir əlavə et.
-> Son yenilənmə: 08.12.2026, 05:20
+> Son yenilənmə: 08.12.2026, 07:30
 
 ## 1. Tarixçə (qısa)
 | Tarix | Harada | Nə edildi |
@@ -15,6 +15,7 @@
 | 08.12 03:40 | Claude Code (VS Code) | P3 hazırlıq: `scripts/qizil_nusxe.py` + `tests/golden/` (commit abdcac5); profil: vaxtın >90%-i `baseline.py` grid search-də `lstsq`; optimallaşdırma planı təsdiq gözləyir |
 | 08.12 05:00 | Claude Code (VS Code) | 3D əkiz Mərhələ A: `voltiz/bina_qur.py` (parametrik GLB + bina.json), `/model.glb`, `/bina.json`, `/floor_load`, three.js görünüşü (`static/twin3d.js`, `static/vendor/three/`), Forensika → 3D vurğulama, `docs/BINA_JSON.md`. Commit-lər 1f88cfd, 45a4d4f, a4ee953, 6268272. Saat sürgüsü (`twinHour`) sonraya qalır |
 | 08.12 05:20 | Claude Code (VS Code) | P3 həll edildi: dizayn matrisi bir dəfə (43980f2), təkrar fit/nöqtə yox (7cae0f7), proses hovuzu (5635d19), arxa fonda əvvəlcədən təhlil + kilid + `/api/health` mərhələsi (809a3b6), model disk keşi (bcd7979). İlk təhlil A 24.5 → 5.6 san, B 45.9 → 8.0 san; keşdən A 0.8, B 0.3 san. Hər addımda qızıl nüsxə FƏRQ YOX, nəticə bit-bit eyni. Testlər 14 → 23 |
+| 08.12 07:30 | Claude Code (VS Code) | T1 / P12: `ingest.norm_text` (NFKD → casefold), iş günü sütunu yoxdur/eyni dəyərdədir → təqvim + `data_warnings` + hero altında sarı zolaq. A-nın da sütun adı oxunmurdu (21 bayram iş günü sayılırdı): A 88 829 → 93 646 kVt·s (7.8%), B 2 679 → 8 076 kVt·s; qızıl nüsxə komanda təsdiqi ilə yeniləndi. №1 UI adı "Həftəsonu və bayram günləri rejimi". Testlər 23 → 30 |
 
 ## 2. Qərarlar
 - Voltİz EnerjiGöz-dən **ayrı** məhsuldur; `main` (Streamlit EnerjiGöz) ilə birləşdirilmir. Branch: `voltiz-enterprise`.
@@ -24,6 +25,7 @@
 - Nümayiş axını: Hero → "İsraf haradan gəlir?" → №4 Çiller → M&V "Tədbir işlədimi?".
 - Redaktə qaydası: bir anda **yalnız bir yerdə** (VS Code Claude Code **və ya** claude.ai söhbəti). Hər tamamlanmış işdən sonra commit + push.
 - **3D bina parametrikdir, real kontur deyil.** Sahə, mərtəbə və otaq/mərtəbə sayından avtomatik qurulur (`voltiz/bina_qur.py`, fərziyyələr `bina.json → ferziyyeler`-də, sxem `docs/BINA_JSON.md`-də). Mərtəbə və avadanlıq yükü simulyasiyadır. Bölgüdə yeni əmsal yoxdur: paylanan yüklər mərtəbələrə bərabər, `ahu_vav` N+1 qurğuya bərabər, qalanları öz yerinə; cəm `typical_profiles`-ə bərabərdir (test).
+- **İş günü datadan oxunur, təqvim yalnız ehtiyatdır.** Mətnlər `norm_text`-dən keçir ("İ".lower() problemi); sütun yoxdursa və ya bütün saatlar eyni dəyərdədirsə — B.e.–Cümə təqvimi, `server.log`-da WARNING, dashboard-da `data_warnings` (yalnız xəbərdarlıq olanda), UI-da sarı zolaq. Rəsmi bayram siyahısı hələ əlavə edilmir. A və B-nin yeni nəticələri etalondur (08.12 təsdiq).
 - `/twin` cavabı dəyişdirilmir (qızıl nüsxədədir); 3D üçün yeni məlumat ayrıca `/floor_load`-dadır.
 - Forensika → 3D vurğulama tapıntının `system` sahəsinə görədir (məs. `SIMUL_HC` → `ahu_vav`).
 - **P3 sürəti nəticəni dəyişmir — bit-bit eynidir.** Proses hovuzunda işçilər BLAS-ı 1 iş axını ilə işlədir, azaldılma əsas prosesdə orijinal sıra ilə gedir; model keşi JSON-dur (`float.hex`), yazmazdan əvvəl geri oxunuş yoxlanır. Yeni paket yoxdur (numba/polars yox), Cholesky yox.
@@ -32,7 +34,7 @@
 ## 3. Bilinən problemlər
 | # | Problem | Təsir | Status |
 |---|---|---|---|
-| P1 | **İki mühərrik, iki rəqəm:** Voltİz 88 829 kVt·s (7.4%), `main`-dəki EnerjiGöz 93 964 kVt·s (7.8%) | Münsif fərqli rəqəm görsə etibar itir | AÇIQ — komanda qərarı |
+| P1 | **İki mühərrik, iki rəqəm:** Voltİz 88 829 kVt·s (7.4%), `main`-dəki EnerjiGöz 93 964 kVt·s (7.8%) | Münsif fərqli rəqəm görsə etibar itir | QİSMƏN — T1-dən sonra Voltİz 93 646 kVt·s (7.8%): fərq 318 kVt·s (0.3%), səbəb bayramlar idi (Voltİz A-da iş günü sütununu oxumurdu). Rəsmi cədvəl hansı mühərrikdən — komanda qərarı |
 | P2 | `.env`-də Telegram tokeni boşdur → `/api/telegram/sync` 400 verir, hero-da dövrənin 2-ci addımı ✓ deyil | Nümayişdə "məsula getdi" addımı zəif görünür | AÇIQ — istifadəçi tokeni yazmalıdır (Claude Code `.env`-i oxuya bilməz) |
 | P3 | Yeni datasetin ilk təhlili yavaş idi: A ≈25 san, B ≈46 san (`baseline.py` grid search-də 13 605 / 6 330 `lstsq`); təhlil zamanı server heç bir sorğuya cavab vermirdi | 11 dekabr canlı yükləmədə gözləmə | HƏLL EDİLDİ — ilk təhlil A 5.6 san, B 8.0 san (8 işçili proses hovuzu, açılışı 1.2–1.9 san daxil); təkrar açılışda model keşdən: A 0.8, B 0.3 san; default iş mühitləri server açılanda arxa fonda təhlil olunur; təhlil zamanı `/api/health` 3–8 ms-də cavab verir və mərhələni göstərir, UI açılış ekranında mərhələni yazır. Nəticə bit-bit eynidir (qızıl nüsxə + `tests/test_baseline_parallel.py`, `tests/test_model_cache.py`). Söndürmək: `VOLTIZ_SERIAL=1`, `VOLTIZ_MODEL_CACHE=0` |
 | P4 | №1 Həftəsonu rejimi: "tədbir hələ görülməyib", qənaət 0 | Ən çox görünən tapıntının sübutu yoxdur | AÇIQ — nümayişdə №4-dən istifadə et |
@@ -43,7 +45,7 @@
 | P9 | İnsident cədvəlində tarix sahəsi brauzer dilinə görə `mm/dd/yyyy` göstərir | Kosmetik | AÇIQ |
 | P10 | `requests` testlərdə istifadə olunur, amma `requirements.txt`-də yoxdur | Təmiz quraşdırmada testlər düşə bilər | AÇIQ — `/yoxla` göstərir; paket əlavə etmək qaydaya görə əvvəl soruşulmalıdır |
 | P11 | Windows-da internetsiz ilk quraşdırma (wheels) hələ sınanmayıb | Final günü risk | AÇIQ |
-| P12 | B binasında (`demo_B_binasi.csv`) `work` sütunu hamısı False → bütün il bir NW rejimi kimi modelləşir. Səbəb (`ingest.py` ~186): CSV-də `İş günü` yazılıb, Python-da `"İ".lower()` → `"i̇"` (i + birləşən nöqtə U+0307), `"iş günü"` ilə uyğun gəlmir; 6192 iş saatı NW sayılır | B-nin tapıntıları və baza modeli yanlış rejimdədir | AÇIQ — düzəldilməyib (düzəliş B-nin qızıl nüsxəsini dəyişəcək; əvvəl komanda qərarı) |
+| P12 | ~~B binasında~~ A və B binalarında (`demo_B_binasi.csv`) `work` sütunu hamısı False → bütün il bir NW rejimi kimi modelləşir. Səbəb (`ingest.py` ~186): CSV-də `İş günü` yazılıb, Python-da `"İ".lower()` → `"i̇"` (i + birləşən nöqtə U+0307), `"iş günü"` ilə uyğun gəlmir; 6192 iş saatı NW sayılır | B-nin tapıntıları və baza modeli yanlış rejimdədir | HƏLL EDİLDİ (T1) — `norm_text` dəyərləri və sütun adlarını normallaşdırır. A-da da səhv var idi: "İş / qeyri-iş günü" sütunu tapılmırdı, təqvim işlənirdi və 21 həftəiçi bayram iş günü sayılırdı (indi 5760 iş saatı). B-də 6192 iş saatı oxunur, model WH/WO/NW. Qızıl nüsxə yeniləndi (A 93 646, B 8 076 kVt·s); `tests/test_ingest_norm.py` |
 
 ## 4. Diaqnostika və jurnallar
 | Nə | Harada |

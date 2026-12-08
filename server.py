@@ -293,7 +293,7 @@ async def api_dashboard(request: Request) -> JSONResponse:
     base_scen = next(s for s in mv_data["scenarios"] if s["key"] == "baza")
     cons_scen = next(s for s in mv_data["scenarios"] if s["key"] == "konservativ")
 
-    return JSONResponse({
+    payload: dict[str, Any] = {
         "ws_id": ws_id,
         "building": {
             "name": bds.building_name,
@@ -355,7 +355,11 @@ async def api_dashboard(request: Request) -> JSONResponse:
             }
             for f in bundle.findings
         ],
-    })
+    }
+    # Yalnız xəbərdarlıq olanda: datanın öz məlumatı işlənəndə cavab dəyişmir (A-nın qızıl nüsxəsi)
+    if bds.data_warnings:
+        payload["data_warnings"] = list(bds.data_warnings)
+    return JSONResponse(payload)
 
 
 async def api_forensics(request: Request) -> JSONResponse:

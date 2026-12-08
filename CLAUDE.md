@@ -13,7 +13,7 @@ Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.p
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
 .venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
-python -m unittest discover -s tests    # 14 test, ≈2 dəq
+python -m unittest discover -s tests    # 23 test, ≈1–2 dəq
 python scripts/qizil_nusxe.py --muqayise  # nəticə dəyişməyibmi? → "FƏRQ YOX"
 python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
 ```
@@ -35,7 +35,7 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 |---|---|
 | `server.py` | Starlette API + statik fayllar (port 8090). `/api/workspaces/{id}/dashboard|forensics|twin|incidents|mv`, ixrac |
 | `voltiz/ingest.py` | Excel/CSV yükləmə, saatlıq dataset |
-| `voltiz/baseline.py` | Fiziki baza model (WH/WO/NW rejimləri, ASHRAE G14 yoxlaması) |
+| `voltiz/baseline.py` | Fiziki baza model (WH/WO/NW rejimləri, ASHRAE G14 yoxlaması). Grid search proses hovuzunda (`VOLTIZ_SERIAL=1` söndürür), parametrlər `data/model_cache/`-də keşlənir (`VOLTIZ_MODEL_CACHE=0` söndürür); nəticə bit-bit eynidir |
 | `voltiz/forensics.py` | 6 detektor, tapıntı kodları (`WEEKEND`, `HEATER`, `SIMUL_HC`, `CHILLER_DEGRADE`, `COOL_SETPOINT`, `OVERHEAT`, …) |
 | `voltiz/mv_esco.py` | IPMVP Seçim C qənaət aktları, 3 ssenari, portfel, BES pasportu |
 | `voltiz/twin.py` | Avadanlıq simulyasiyası; `compute_floor_load` yükü mərtəbələrə/avadanlığa bölür (`/floor_load`) |
@@ -48,6 +48,7 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `static/vendor/three/` | three.js r186 (MIT) + OrbitControls, GLTFLoader; `index.html`-də importmap. CDN yoxdur |
 | `tests/test_voltiz.py` | 8 test (API, ixrac, oflayn/token invariantları) |
 | `tests/test_bina.py` | 6 test (GLB başlığı/node-lar/extras, ölçü < 3 MB, fərziyyələr, yük cəmi, endpoint < 5 san) |
+| `tests/test_baseline_parallel.py`, `tests/test_model_cache.py` | 9 test: paralel = ardıcıl (bit-bit), fallback; keş miss→hit eyni, açar data/kod ilə dəyişir |
 | `scripts/qizil_nusxe.py`, `tests/golden/` | Qızıl nüsxə: optimallaşdırmadan əvvəlki API nəticələri; `--muqayise` |
 | `scripts/yoxla.py` | Diaqnostika (yuxarıya bax) |
 | `.vscode/` | Tapşırıqlar (server, diaqnostika, testlər), debug konfiqurasiyası, `.venv` interpretatoru |

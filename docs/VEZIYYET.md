@@ -1,7 +1,7 @@
 # Voltİz — vəziyyət, tarixçə və bilinən problemlər
 
 > Claude Code: sessiyanın əvvəlində bu faylı oxu. Problem düzələndə "Bilinən problemlər"də statusu yenilə; yeni qərar olanda "Qərarlar"a bir sətir əlavə et.
-> Son yenilənmə: 08.12.2026, 05:00
+> Son yenilənmə: 08.12.2026, 05:20
 
 ## 1. Tarixçə (qısa)
 | Tarix | Harada | Nə edildi |
@@ -14,6 +14,7 @@
 | 08.12 03:25 | Claude (claude.ai, bulud) | Claude Code mühiti: xəta jurnalları (`logs/`), `/api/health`, `/api/client-log`, `scripts/yoxla.py`, `/yoxla` və `/duzelt` əmrləri, `.vscode` tapşırıqları, bu sənəd |
 | 08.12 03:40 | Claude Code (VS Code) | P3 hazırlıq: `scripts/qizil_nusxe.py` + `tests/golden/` (commit abdcac5); profil: vaxtın >90%-i `baseline.py` grid search-də `lstsq`; optimallaşdırma planı təsdiq gözləyir |
 | 08.12 05:00 | Claude Code (VS Code) | 3D əkiz Mərhələ A: `voltiz/bina_qur.py` (parametrik GLB + bina.json), `/model.glb`, `/bina.json`, `/floor_load`, three.js görünüşü (`static/twin3d.js`, `static/vendor/three/`), Forensika → 3D vurğulama, `docs/BINA_JSON.md`. Commit-lər 1f88cfd, 45a4d4f, a4ee953, 6268272. Saat sürgüsü (`twinHour`) sonraya qalır |
+| 08.12 05:20 | Claude Code (VS Code) | P3 həll edildi: dizayn matrisi bir dəfə (43980f2), təkrar fit/nöqtə yox (7cae0f7), proses hovuzu (5635d19), arxa fonda əvvəlcədən təhlil + kilid + `/api/health` mərhələsi (809a3b6), model disk keşi (bcd7979). İlk təhlil A 24.5 → 5.6 san, B 45.9 → 8.0 san; keşdən A 0.8, B 0.3 san. Hər addımda qızıl nüsxə FƏRQ YOX, nəticə bit-bit eyni. Testlər 14 → 23 |
 
 ## 2. Qərarlar
 - Voltİz EnerjiGöz-dən **ayrı** məhsuldur; `main` (Streamlit EnerjiGöz) ilə birləşdirilmir. Branch: `voltiz-enterprise`.
@@ -25,13 +26,15 @@
 - **3D bina parametrikdir, real kontur deyil.** Sahə, mərtəbə və otaq/mərtəbə sayından avtomatik qurulur (`voltiz/bina_qur.py`, fərziyyələr `bina.json → ferziyyeler`-də, sxem `docs/BINA_JSON.md`-də). Mərtəbə və avadanlıq yükü simulyasiyadır. Bölgüdə yeni əmsal yoxdur: paylanan yüklər mərtəbələrə bərabər, `ahu_vav` N+1 qurğuya bərabər, qalanları öz yerinə; cəm `typical_profiles`-ə bərabərdir (test).
 - `/twin` cavabı dəyişdirilmir (qızıl nüsxədədir); 3D üçün yeni məlumat ayrıca `/floor_load`-dadır.
 - Forensika → 3D vurğulama tapıntının `system` sahəsinə görədir (məs. `SIMUL_HC` → `ahu_vav`).
+- **P3 sürəti nəticəni dəyişmir — bit-bit eynidir.** Proses hovuzunda işçilər BLAS-ı 1 iş axını ilə işlədir, azaldılma əsas prosesdə orijinal sıra ilə gedir; model keşi JSON-dur (`float.hex`), yazmazdan əvvəl geri oxunuş yoxlanır. Yeni paket yoxdur (numba/polars yox), Cholesky yox.
+- Rejim datası işçilərə `initializer` ilə deyil, **paylaşılan yaddaşla** gedir: hovuz bir dəfə açılır, data isə hər rejimdə/hər datasetdə fərqlidir. Hər rejim axtarışı üçün data bir dəfə yazılır, tapşırıqda yalnız rejim açarı və (Th, Tc) gedir; işçi datanı bir dəfə köçürür və keşləyir.
 
 ## 3. Bilinən problemlər
 | # | Problem | Təsir | Status |
 |---|---|---|---|
 | P1 | **İki mühərrik, iki rəqəm:** Voltİz 88 829 kVt·s (7.4%), `main`-dəki EnerjiGöz 93 964 kVt·s (7.8%) | Münsif fərqli rəqəm görsə etibar itir | AÇIQ — komanda qərarı |
 | P2 | `.env`-də Telegram tokeni boşdur → `/api/telegram/sync` 400 verir, hero-da dövrənin 2-ci addımı ✓ deyil | Nümayişdə "məsula getdi" addımı zəif görünür | AÇIQ — istifadəçi tokeni yazmalıdır (Claude Code `.env`-i oxuya bilməz) |
-| P3 | Yeni datasetin ilk təhlili yavaşdır: Windows-da A ≈25–27 san, B ≈43–48 san. Səbəb: `baseline.py` grid search-də 13 605 (A) / 6 330 (B) `lstsq` çağırışı. B-də `work` sütunu hamısı False → bütün il bir 8760×27 NW rejimi. Əlavə: təhlil `async` handler-də sinxron gedir, ona görə həmin 25–45 san ərzində server **heç bir sorğuya** (`/api/health` daxil) cavab vermir | 11 dekabr canlı yükləmədə gözləmə | AÇIQ — qızıl nüsxə hazırdır; optimallaşdırma planı (proses hovuzu, memo, arxa fonda əvvəlcədən təhlil) təsdiq gözləyir |
+| P3 | Yeni datasetin ilk təhlili yavaş idi: A ≈25 san, B ≈46 san (`baseline.py` grid search-də 13 605 / 6 330 `lstsq`); təhlil zamanı server heç bir sorğuya cavab vermirdi | 11 dekabr canlı yükləmədə gözləmə | HƏLL EDİLDİ — ilk təhlil A 5.6 san, B 8.0 san (8 işçili proses hovuzu, açılışı 1.2–1.9 san daxil); təkrar açılışda model keşdən: A 0.8, B 0.3 san; default iş mühitləri server açılanda arxa fonda təhlil olunur; təhlil zamanı `/api/health` 3–8 ms-də cavab verir və mərhələni göstərir, UI açılış ekranında mərhələni yazır. Nəticə bit-bit eynidir (qızıl nüsxə + `tests/test_baseline_parallel.py`, `tests/test_model_cache.py`). Söndürmək: `VOLTIZ_SERIAL=1`, `VOLTIZ_MODEL_CACHE=0` |
 | P4 | №1 Həftəsonu rejimi: "tədbir hələ görülməyib", qənaət 0 | Ən çox görünən tapıntının sübutu yoxdur | AÇIQ — nümayişdə №4-dən istifadə et |
 | P5 | №5: qrafikdə "−95%", status isə "gözlənilir" (ölçmə günləri azdır) | Kiçik çaşqınlıq | AÇIQ |
 | P6 | BES sinfi optimallaşdırmadan sonra da C (64.5 → 61.1 kVt·s/m², B üçün ≤58) | "Sinif dəyişmir" sualı | AÇIQ — izah sual-cavaba |
@@ -40,6 +43,7 @@
 | P9 | İnsident cədvəlində tarix sahəsi brauzer dilinə görə `mm/dd/yyyy` göstərir | Kosmetik | AÇIQ |
 | P10 | `requests` testlərdə istifadə olunur, amma `requirements.txt`-də yoxdur | Təmiz quraşdırmada testlər düşə bilər | AÇIQ — `/yoxla` göstərir; paket əlavə etmək qaydaya görə əvvəl soruşulmalıdır |
 | P11 | Windows-da internetsiz ilk quraşdırma (wheels) hələ sınanmayıb | Final günü risk | AÇIQ |
+| P12 | B binasında (`demo_B_binasi.csv`) `work` sütunu hamısı False → bütün il bir NW rejimi kimi modelləşir. Səbəb (`ingest.py` ~186): CSV-də `İş günü` yazılıb, Python-da `"İ".lower()` → `"i̇"` (i + birləşən nöqtə U+0307), `"iş günü"` ilə uyğun gəlmir; 6192 iş saatı NW sayılır | B-nin tapıntıları və baza modeli yanlış rejimdədir | AÇIQ — düzəldilməyib (düzəliş B-nin qızıl nüsxəsini dəyişəcək; əvvəl komanda qərarı) |
 
 ## 4. Diaqnostika və jurnallar
 | Nə | Harada |
@@ -50,5 +54,7 @@
 | Son yoxlamanın cədvəli | `logs/yoxlama_son.md` |
 | Server xətaları (500, traceback) | `logs/server.log` |
 | Brauzer JS xətaları + uğursuz API çağırışları | `logs/client_errors.log` (JSON sətirləri; `type`: js-error / promise / api) |
-| Server sağlamlığı | `GET /api/health` |
+| Server sağlamlığı | `GET /api/health` → `analysis` (hər iş mühitinin mərhələsi: queued / running + step / ready + seconds, model_cache), `pool` (işçi sayı, açılış vaxtı, fallback) |
+| Paralelliyi söndürmək | `VOLTIZ_SERIAL=1` (nəticə eynidir, sadəcə yavaş) |
+| Model keşini söndürmək / təmizləmək | `VOLTIZ_MODEL_CACHE=0` · `data/model_cache/` qovluğunu sil (gitignore) |
 `logs/` gitignore-dadır.

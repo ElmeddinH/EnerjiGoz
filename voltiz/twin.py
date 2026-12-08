@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from .baseline import BaselineModel
-from .bina_qur import MARKER_NODES, YUK_BOLGUSU
+from .bina_qur import FLOOR_EQUIP_NODES, MARKER_NODES, YUK_BOLGUSU
 from .forensics import ForensicsBundle
 from .ingest import BuildingDataset, CANONICAL_EQUIP, EQUIP_LABELS
 
@@ -60,6 +60,19 @@ def compute_floor_load(twin_data: dict[str, Any], floors: int) -> dict[str, Any]
             ],
             "total_kw": [round(sum(series[k][h] for k in series), 3) for h in range(len(hours))],
         }
+        # 3D-dəki 6 avadanlıq node-unun hər birinə düşən yük (etiketlər üçün; rəqəm UI-da hesablanmır)
+        zero = [0.0] * len(hours)
+        node_kw = {
+            **{node: markers[node] for node in MARKER_NODES},
+            "ahu_vav__mertebeler": [sum(per_floor[f]["ahu_vav"][h] for f in range(n)) if "ahu_vav" in series else 0.0 for h in range(len(hours))],
+            "lighting_it__qalxanlar": series.get("lighting_it", zero),
+            "server_ac__mertebe_01": series.get("server_ac", zero),
+        }
+        profiles_out[slug]["equipment"] = [
+            {"id": node, "system": sys, "location": loc, "kw": [round(x, 3) for x in node_kw[node]]}
+            for node, (sys, loc) in {**MARKER_NODES, **FLOOR_EQUIP_NODES}.items()
+        ]
+        profiles_out[slug]["peak_floor_kw"] = max((max(fl["total_kw"]) for fl in profiles_out[slug]["floors"]), default=0.0)
     return {
         "disclaimer": DISCLAIMER + " Mərtəbə və avadanlıq bölgüsü fərziyyədir (bina.json → ferziyyeler).",
         "floors": n,

@@ -408,3 +408,44 @@ input[type=file]::file-selector-button {
 .fact-tag { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--slate); background: var(--slate-soft); border-radius: 8px; padding: 3px 8px; text-align: center; }
 .fact-tag.fix { color: var(--save); background: var(--save-soft); }
 
+
+/* 3D Rəqəmsal Əkiz (three.js) — parametrik bina, simulyasiya yükü */
+.twin3d-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+.twin3d-host { position: relative; height: 560px; border-radius: var(--r-md); overflow: hidden;
+  background: linear-gradient(180deg, #F7FAF5 0%, #E9F0E5 100%); border: 1px solid var(--line); }
+.twin3d-host[hidden] { display: none; }
+.twin3d-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+.twin3d-canvas:active { cursor: grabbing; }
+.twin3d-badge { position: absolute; top: 12px; left: 12px; z-index: 3; background: var(--forest-900); color: var(--lime);
+  font-size: 11.5px; font-weight: 800; letter-spacing: .07em; padding: 6px 12px; border-radius: var(--pill);
+  box-shadow: var(--shadow-float); cursor: help; }
+.twin3d-toolbar { position: absolute; top: 10px; right: 12px; z-index: 3; display: flex; gap: 6px; align-items: center; }
+.twin3d-toolbar .seg-group { background: rgba(255,255,255,.92); }
+.twin3d-toolbar .btn { background: rgba(255,255,255,.92); }
+.twin3d-toolbar .btn[aria-pressed="true"] { background: var(--lime); border-color: var(--lime-strong); color: var(--forest-900); }
+.twin3d-legend { position: absolute; left: 12px; bottom: 12px; z-index: 3; background: rgba(255,255,255,.94);
+  border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; font-size: 12px; color: var(--ink-2);
+  max-width: 360px; box-shadow: var(--shadow-card); }
+.twin3d-legend b { color: var(--ink); }
+.twin3d-legend .scale { height: 8px; border-radius: 4px; margin: 6px 0 3px;
+  background: linear-gradient(90deg, #2E7D4F, #E3B341, #B8502F); }
+.twin3d-legend .scale-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); }
+.twin3d-legend .note { margin-top: 6px; font-size: 11px; color: var(--ink-3); }
+.twin3d-tip { position: fixed; z-index: 60; pointer-events: none; background: var(--forest-900); color: #fff;
+  font-size: 12px; line-height: 1.45; padding: 8px 11px; border-radius: 10px; box-shadow: var(--shadow-float); max-width: 300px; }
+.twin3d-tip b { color: var(--lime); }
+.twin3d-tip small { color: #A9C2B1; }
+.twin3d-labels { position: absolute; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
+.twin3d-label { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 11px; font-weight: 700;
+  background: rgba(255,255,255,.95); color: var(--ink); border: 1px solid var(--line-strong);
+  border-left: 4px solid var(--slate); padding: 3px 8px; border-radius: 8px; box-shadow: var(--shadow-card); }
+.twin3d-label[data-sys="chiller_vrf"] { border-left-color: #5F7A99; }
+.twin3d-label[data-sys="ahu_vav"] { border-left-color: #2A6044; }
+.twin3d-label[data-sys="boiler_pumps"] { border-left-color: #E3B341; }
+.twin3d-label[data-sys="lighting_it"] { border-left-color: #9CCB6A; }
+.twin3d-label[data-sys="server_ac"] { border-left-color: #12261A; }
+.twin3d-label.focus { background: var(--lime); border-color: var(--lime-strong); }
+.twin3d-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 4;
+  font-weight: 700; color: var(--ink-2); background: rgba(247,250,245,.85); }
+.twin3d-host[data-loaded="true"] .twin3d-loading { display: none; }
+@media (max-width: 900px) { .twin3d-host { height: 420px; } .twin3d-legend { max-width: 240px; } }

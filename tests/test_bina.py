@@ -103,6 +103,14 @@ class TestBinaQur(unittest.TestCase):
                 lit = [f["systems"]["lighting_it"][14] for f in out["floors"]]
                 self.assertAlmostEqual(max(lit), min(lit), places=6)
             self.assertEqual({m["id"] for m in fl["profiles"]["summer_workday"]["markers"]}, set(bina_qur.MARKER_NODES))
+            # 6 avadanlıq node-unun yükü: cəmi + heaters_plugs (node-suz) = profil cəmi
+            for slug, prof in twin_data["typical_profiles"].items():
+                out = fl["profiles"][slug]
+                self.assertEqual({e["id"] for e in out["equipment"]}, set(bina_qur.MARKER_NODES) | set(bina_qur.FLOOR_EQUIP_NODES))
+                for h in (3, 14):
+                    eq = sum(e["kw"][h] for e in out["equipment"]) + prof["series"]["heaters_plugs"]["kw"][h]
+                    self.assertAlmostEqual(eq, out["total_kw"][h], delta=0.001 * (floors + 6))
+                self.assertEqual(out["peak_floor_kw"], max(max(f["total_kw"]) for f in out["floors"]))
 
 
 class TestBinaEndpoints(unittest.TestCase):

@@ -80,6 +80,12 @@
     auxMode: "acf",
     selectedFindingNo: 1,
     selectedActNo: 1,
+    floorLoad: null, // /floor_load — mərtəbə və avadanlıq yükü (simulyasiya)
+    bina: null, // /bina.json — parametrik binanın təsviri
+    twin3d: null, // three.js görünüşü (static/twin3d.js)
+    twin3dWs: null,
+    twin3dFailed: false,
+    twin3dXray: new URLSearchParams(location.search).get("gorunus") !== "fasad",
   };
 
   function $(sel) {
@@ -419,6 +425,15 @@
 
       $("#navFindingsCount").textContent = String(findings.length);
       updateRailStatus();
+
+      state.floorLoad = null;
+      apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/floor_load`)
+        .then((fl) => {
+          if (state.wsId !== wsId) return;
+          state.floorLoad = fl;
+          if (state.activeView === "twin") renderTwin3d();
+        })
+        .catch(() => {});
 
       renderWorkbench();
       renderForensicsView();
@@ -1280,8 +1295,7 @@
     const t = state.twin;
     if (!t) return;
     $("#twinDisclaimerText").textContent = t.disclaimer;
-    const m = t.building_meta;
-    $("#twinMetaSub").textContent = `${m.floors} mərtəbə × ${m.rooms_per_floor} otaq = ${fmtNum(m.total_rooms)} otaq (${fmtNum(m.area_m2)} m²) · Kalibrləmə R²=${m.calibration_r2} · Mənbə: ${m.equip_source}`;
+    setTwinMetaSub();
 
     const tbody = $("#twinEquipTable tbody");
     tbody.innerHTML = (t.equipment_table || [])
@@ -1304,7 +1318,167 @@
     }
   }
 
+  function setTwinMetaSub() {
+    const t = state.twin;
+    if (!t) return;
+    const m = t.building_meta;
+    let txt = `${m.floors} mərtəbə × ${m.rooms_per_floor} otaq = ${fmtNum(m.total_rooms)} otaq (${fmtNum(m.area_m2)} m²) · Kalibrləmə R²=${m.calibration_r2} · Mənbə: ${m.equip_source}`;
+    const b = state.bina;
+    if (b && state.twin3dWs === state.wsId) {
+      txt += ` · 3D: ${fmtNum(b.olculer.uzunluq_m, 0)} × ${fmtNum(b.olculer.derinlik_m, 0)} m, ${b.olculer.forma} (parametrik)`;
+    }
+    $("#twinMetaSub").textContent = txt;
+  }
+
+  // ---- three.js 3D bina (parametrik, simulyasiya yükü). Rəqəmlər /floor_load-dan gəlir. ----
+  const TWIN_HOUR = 14; // saat sürgüsü sonraya qalır
+  const EQUIP_NODE_LABEL = {
+    chiller_vrf__dam: "Çiller + VRF · dam",
+    ahu_vav__dam: "Mərkəzi AHU · dam",
+    boiler_pumps__zirzemi: "Qazanxana · zirzəmi",
+    server_ac__mertebe_01: "Server otağı · 1-ci mərtəbə",
+    ahu_vav__mertebeler: "Mərtəbə AHU-ları",
+    lighting_it__qalxanlar: "Elektrik qalxanları + lift",
+  };
+  let twin3dPending = null;
+
+  function sysLabel(sys) {
+    const slug = $("#twinProfileSelect").value || "summer_workday";
+    const prof = state.twin && state.twin.typical_profiles && state.twin.typical_profiles[slug];
+    return (prof && prof.series[sys] && prof.series[sys].label) || sys;
+  }
+
+  function ensureTwin3d() {
+    if (!WEBGL_OK || state.twin3dFailed || !state.wsId) return Promise.resolve(null);
+    const wsId = state.wsId;
+    if (state.twin3d && state.twin3dWs === wsId) return Promise.resolve(state.twin3d);
+    if (twin3dPending && twin3dPending.ws === wsId) return twin3dPending.p;
+    const host = $("#twin3dHost");
+    const enc = encodeURIComponent(wsId);
+    const p = (async () => {
+      try {
+        const mod = await import("/static/twin3d.js?v=8");
+        if (state.twin3d) {
+          state.twin3d.dispose();
+          state.twin3d = null;
+          host.querySelectorAll(".twin3d-canvas, .twin3d-labels").forEach((el) => el.remove());
+        }
+        host.hidden = false;
+        host.dataset.loaded = "false";
+        $("#chartTwin3d").style.display = "none";
+        const ctl = mod.createTwin3D(host, { onHover: twin3dHover });
+        const bina = await apiFetch(`/api/workspaces/${enc}/bina.json`);
+        await ctl.load(`/api/workspaces/${enc}/model.glb`, bina);
+        if (state.wsId !== wsId) {
+          ctl.dispose();
+          return null;
+        }
+        ctl.setXray(state.twin3dXray);
+        if ($("#twin3dSimple").getAttribute("aria-pressed") === "true") ctl.setSimple(true);
+        state.twin3d = ctl;
+        state.twin3dWs = wsId;
+        state.bina = bina;
+        setTwinMetaSub();
+        return ctl;
+      } catch (err) {
+        state.twin3dFailed = true;
+        reportClientError({ type: "js-error", message: `3D əkiz yüklənmədi: ${err.message}`, stack: err.stack });
+        host.hidden = true;
+        $("#chartTwin3d").style.display = "";
+        renderTwin3d(); // Plotly ehtiyat görünüşü
+        return null;
+      } finally {
+        twin3dPending = null;
+      }
+    })();
+    twin3dPending = { ws: wsId, p };
+    return p;
+  }
+
+  async function renderTwin3dThree() {
+    const ctl = await ensureTwin3d();
+    if (!ctl) return;
+    const sys = $("#twinSysFilter").value || "all";
+    const slug = $("#twinProfileSelect").value || "summer_workday";
+    const fl = state.floorLoad;
+    const legend = $("#twin3dLegend");
+    ctl.setFilter(sys);
+    if (!fl || !fl.profiles || !fl.profiles[slug]) {
+      legend.innerHTML = "<b>Simulyasiya yükü hazırlanır…</b>";
+      return;
+    }
+    const prof = fl.profiles[slug];
+    const h = TWIN_HOUR;
+    let floors;
+    let peak;
+    let note = "";
+    if (sys === "all") {
+      floors = prof.floors.map((f) => ({ floor: f.floor, kw: f.total_kw[h] }));
+      peak = prof.peak_floor_kw;
+    } else if (prof.floors.some((f) => f.systems[sys])) {
+      floors = prof.floors.map((f) => ({ floor: f.floor, kw: f.systems[sys] ? f.systems[sys][h] : null }));
+      peak = Math.max(...prof.floors.filter((f) => f.systems[sys]).map((f) => Math.max(...f.systems[sys])));
+    } else {
+      floors = prof.floors.map((f) => ({ floor: f.floor, kw: null }));
+      peak = 0;
+      const eq = prof.equipment.find((e) => e.system === sys);
+      note = `${esc(sysLabel(sys))} mərtəbələrdə deyil — yeri: ${esc(eq ? eq.location : "—")}`;
+    }
+    ctl.setLoads({
+      floors,
+      peak,
+      equipment: prof.equipment.map((e) => ({ id: e.id, kw: e.kw[h], peak: Math.max(...e.kw) })),
+    });
+    ctl.setLabels(
+      prof.equipment.map((e) => ({
+        id: e.id,
+        system: e.system,
+        text: `${EQUIP_NODE_LABEL[e.id] || e.id} · ${fmtNum(e.kw[h], 1)} kVt`,
+        cls: state.twinFocusSystem === e.system ? "focus" : "",
+      }))
+    );
+    const what = sys === "all" ? "bütün sistemlər" : esc(sysLabel(sys));
+    legend.innerHTML = `
+      <b>${esc(prof.label)} · saat ${String(h).padStart(2, "0")}:00</b> — mərtəbə rəngi: ${what}, simulyasiya yükü
+      ${peak > 0 ? `<div class="scale"></div><div class="scale-row"><span>0 kVt</span><span>${fmtNum(peak, 1)} kVt (gün ərzində mərtəbə maksimumu)</span></div>` : ""}
+      ${note ? `<div class="note">${note}</div>` : ""}
+      <div class="note">Bina sahə, mərtəbə və otaq sayından avtomatik qurulub — real kontur deyil. Yük bölgüsü fərziyyədir.</div>`;
+  }
+
+  function twin3dHover(info, x, y) {
+    const tip = $("#twin3dTip");
+    const fl = state.floorLoad;
+    const slug = $("#twinProfileSelect").value || "summer_workday";
+    const prof = fl && fl.profiles && fl.profiles[slug];
+    if (!info || !prof) {
+      tip.hidden = true;
+      return;
+    }
+    const h = TWIN_HOUR;
+    let html = "";
+    if (info.kind === "floor") {
+      const f = prof.floors.find((r) => r.floor === info.floor);
+      if (!f) return;
+      const parts = Object.keys(f.systems)
+        .map((k) => `${esc(sysLabel(k))}: ${fmtNum(f.systems[k][h], 1)} kVt`)
+        .join("<br>");
+      html = `Mərtəbə ${f.floor} · <b>${fmtNum(f.total_kw[h], 1)} kVt</b> (${String(h).padStart(2, "0")}:00)<br>${parts}<br><small>Simulyasiya · ${esc(prof.label)}</small>`;
+    } else {
+      const e = prof.equipment.find((r) => r.id === info.id);
+      if (!e) return;
+      html = `${esc(EQUIP_NODE_LABEL[e.id] || e.id)} · <b>${fmtNum(e.kw[h], 1)} kVt</b><br>${esc(sysLabel(e.system))}<br><small>Simulyasiya · yeri fərziyyədir</small>`;
+    }
+    tip.innerHTML = html;
+    tip.hidden = false;
+    tip.style.left = `${x + 14}px`;
+    tip.style.top = `${y + 14}px`;
+  }
+
   function renderTwin3d() {
+    if (WEBGL_OK && !state.twin3dFailed) {
+      renderTwin3dThree();
+      return;
+    }
     if (!window.Plotly || !state.twin) return;
     const voxels = state.twin.voxels || [];
     const sysFilter = $("#twinSysFilter").value || "all";
@@ -2012,7 +2186,27 @@
 
     // 3D Əkiz filtrləri
     $("#twinSysFilter").addEventListener("change", renderTwin3d);
-    $("#twinProfileSelect").addEventListener("change", renderTwinProfile);
+    $("#twinProfileSelect").addEventListener("change", () => {
+      renderTwinProfile();
+      renderTwin3d();
+    });
+    document.querySelectorAll("#twin3dViewGroup .seg-btn").forEach((btn) => {
+      btn.classList.toggle("active", (btn.dataset.view3d === "xray") === state.twin3dXray);
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#twin3dViewGroup .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        state.twin3dXray = btn.dataset.view3d === "xray";
+        if (state.twin3d) {
+          state.twin3d.setXray(state.twin3dXray);
+          renderTwin3d();
+        }
+      });
+    });
+    $("#twin3dHome").addEventListener("click", () => state.twin3d && state.twin3d.home());
+    $("#twin3dSimple").addEventListener("click", (e) => {
+      const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
+      e.currentTarget.setAttribute("aria-pressed", String(on));
+      if (state.twin3d) state.twin3d.setSimple(on);
+    });
 
     // What-If Simulyator yenilənməsi
     const triggerWhatIf = async () => {
@@ -2079,6 +2273,10 @@
 
     bindCommandPalette();
     setTimeout(hideBoot, 90000); // ehtiyat: server cavab verməsə belə overlay ilişməsin
-    initWorkspaces();
+    // ?bolme=twin — bölməni birbaşa açır (nümayiş linki və ekran görüntüsü üçün)
+    const startView = new URLSearchParams(location.search).get("bolme");
+    initWorkspaces().then(() => {
+      if (startView && document.getElementById(`view-${startView}`)) switchView(startView);
+    });
   });
 })();

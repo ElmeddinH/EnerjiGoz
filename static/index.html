@@ -4,8 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Voltİz Enterprise — Analitik Enerji İş Masası &amp; IPMVP M&amp;V</title>
-  <link rel="stylesheet" href="/static/styles.css?v=6" />
+  <link rel="stylesheet" href="/static/styles.css?v=8" />
   <script src="/static/vendor/plotly.min.js"></script>
+  <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js","three/addons/":"/static/vendor/three/addons/"}}</script>
 </head>
 <body>
   <div class="app-shell">
@@ -254,39 +255,64 @@
             <span id="twinDisclaimerText"></span>
           </div>
 
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">3D Bina Rəqəmsal Əkizi</h2>
+                <p class="panel-subtitle" id="twinMetaSub">—</p>
+              </div>
+              <div class="twin3d-controls">
+              <select id="twinProfileSelect" class="ws-select" style="min-width:170px;" title="Gün tipi: 3D bina və profil qrafiki">
+                <option value="summer_workday">Yay iş günü (İyul)</option>
+                <option value="winter_workday">Qış iş günü (Yanvar)</option>
+                <option value="non_workday">Qeyri-iş günü</option>
+              </select>
+              <select id="twinSysFilter" class="ws-select" style="min-width:190px;">
+                <option value="all">Bütün sistemlər</option>
+                <option value="chiller_vrf">Çiller və VRF soyutma</option>
+                <option value="ahu_vav">AHU ventilyasiya</option>
+                <option value="boiler_pumps">Qazanxana və nasoslar</option>
+                <option value="heaters_plugs">Fərdi qızdırıcılar</option>
+                <option value="lighting_it">İşıq, lift və İT</option>
+                <option value="server_ac">Server otağı (24/7)</option>
+              </select>
+              </div>
+            </div>
+            <div id="twin3dHost" class="twin3d-host" hidden>
+              <div class="twin3d-badge" title="Bina binanın sahə, mərtəbə və otaq sayından avtomatik qurulub (real kontur deyil). Mərtəbə və avadanlıq yükləri simulyasiyadır.">SİMULYASİYA · parametrik bina, real ölçmə deyil</div>
+              <div class="twin3d-toolbar">
+                <div class="seg-group" id="twin3dViewGroup">
+                  <button class="seg-btn active" data-view3d="xray">Daxili</button>
+                  <button class="seg-btn" data-view3d="facade">Fasad</button>
+                </div>
+                <button class="btn btn-sm" id="twin3dHome">Ümumi görünüş</button>
+                <button class="btn btn-sm" id="twin3dSimple" aria-pressed="false" title="Kölgələri söndürür — zəif kompüterdə daha axıcı">Sadə rejim</button>
+              </div>
+              <div class="twin3d-legend" id="twin3dLegend"></div>
+              <div class="twin3d-tip" id="twin3dTip" hidden></div>
+              <div class="twin3d-loading" id="twin3dLoading">3D bina qurulur…</div>
+            </div>
+            <div id="chartTwin3d" style="width:100%;height:430px;"></div>
+          </div>
+
           <div class="grid-2">
             <div class="panel">
               <div class="panel-header">
                 <div>
-                  <h2 class="panel-title">3D Bina Rəqəmsal Əkizi (Mərtəbə × Fasad İntensivliyi)</h2>
-                  <p class="panel-subtitle" id="twinMetaSub">—</p>
+                  <h2 class="panel-title">6 Avadanlıq Qrupu Saatlıq Yük Profili (Simulyasiya)</h2>
+                  <p class="panel-subtitle">Alt-sayğac illik balansına kalibrlənmiş profil · gün tipi yuxarıda seçilir</p>
                 </div>
-                <select id="twinSysFilter" class="ws-select" style="min-width:190px;">
-                  <option value="all">Bütün sistemlər</option>
-                  <option value="chiller_vrf">Çiller və VRF soyutma</option>
-                  <option value="ahu_vav">AHU ventilyasiya</option>
-                  <option value="boiler_pumps">Qazanxana və nasoslar</option>
-                  <option value="heaters_plugs">Fərdi qızdırıcılar</option>
-                  <option value="server_ac">Server otağı (24/7)</option>
-                </select>
               </div>
-              <div id="chartTwin3d" style="width:100%;height:430px;"></div>
+              <div id="chartTwinProfile" style="width:100%;height:280px;"></div>
             </div>
-
             <div class="panel">
               <div class="panel-header">
                 <div>
-                  <h2 class="panel-title">6 Avadanlıq Qrupu Saatlıq Yük Profili (Simulyasiya)</h2>
-                  <p class="panel-subtitle">Alt-sayğac illik balansına kalibrlənmiş profil</p>
+                  <h2 class="panel-title">Avadanlıq qrupları: illik pay və israf</h2>
+                  <p class="panel-subtitle">İllik balans alt-sayğac paylarına görə bölünüb (simulyasiya)</p>
                 </div>
-                <select id="twinProfileSelect" class="ws-select" style="min-width:190px;">
-                  <option value="summer_workday">Yay iş günü (İyul)</option>
-                  <option value="winter_workday">Qış iş günü (Yanvar)</option>
-                  <option value="non_workday">Qeyri-iş günü</option>
-                </select>
               </div>
-              <div id="chartTwinProfile" style="width:100%;height:250px;"></div>
-              <div class="table-wrap" style="margin-top:10px;">
+              <div class="table-wrap">
                 <table class="data-table" id="twinEquipTable">
                   <thead>
                     <tr><th>Avadanlıq qrupu</th><th>İllik, kVt·s</th><th>Pay, %</th><th>Aid edilən israf, kVt·s</th></tr>
@@ -543,6 +569,6 @@
     <div class="boot-status" id="bootStatus">Fiziki baza modeli qurulur…</div>
     <div class="boot-foot">ENERGY &amp; AI HACKATHON 2026 · ON-PREM</div>
   </div>
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=8"></script>
 </body>
 </html>

@@ -16,7 +16,7 @@ import math
 import struct
 from typing import Any
 
-GENERATOR_VERSION = "1"
+GENERATOR_VERSION = "2"   # dəyişəndə data/bina_cache avtomatik yenilənir
 
 SYSTEMS = ("chiller_vrf", "ahu_vav", "boiler_pumps", "heaters_plugs", "lighting_it", "server_ac")
 
@@ -65,7 +65,7 @@ PALETTE = {
     "pilaster": ("#F6F8F3", 0.85, 0),
     "trim": ("#FBFCF9", 0.8, 0),
     "plinth": ("#7E8B7C", 0.95, 0),
-    "glass": ("#2D463B", 0.22, 0.3),
+    "glass": ("#6F8D8E", 0.18, 0.05),
     "frame": ("#1E3327", 0.6, 0.1),
     "canopy": ("#12261A", 0.6, 0.1),
     "accent": ("#CDF26B", 0.5, 0),

@@ -23,6 +23,29 @@ def _design_matrix(sub: pd.DataFrame, hours: list[int], th: float, tc: float) ->
     return np.column_stack(cols)
 
 
+class _Design:
+    """Rejimin dizayn matrisi: saat göstəriciləri və occ sütunları bir dəfə qurulur.
+
+    matrix(th, tc) _design_matrix ilə bit-bit eyni massivi qaytarır (eyni dəyərlər, eyni sütun
+    sırası, C-sırası); grid search-də hər nöqtədə yalnız iki temperatur sütunu yenidən hesablanır.
+    """
+
+    def __init__(self, sub: pd.DataFrame, hours: list[int]) -> None:
+        h_vals = sub["h"].values
+        cols = [(h_vals == hr).astype(float) for hr in hours]
+        cols.append(sub["occ"].values.astype(float))
+        self.base = np.column_stack(cols)
+        self.temp = sub["temp"].values
+        self.n_fixed = len(cols)
+
+    def matrix(self, th: float, tc: float) -> np.ndarray:
+        X = np.empty((self.base.shape[0], self.n_fixed + 2), dtype=float)
+        X[:, : self.n_fixed] = self.base
+        X[:, self.n_fixed] = np.maximum(0.0, th - self.temp)
+        X[:, self.n_fixed + 1] = np.maximum(0.0, self.temp - tc)
+        return X
+
+
 def _irls_bisquare(X: np.ndarray, y: np.ndarray, mask_w: np.ndarray | None = None, n_iter: int = 35, c: float = 4.685) -> tuple[np.ndarray, float]:
     base_w = np.ones(len(y), dtype=float) if mask_w is None else mask_w.astype(float)
     w = base_w.copy()
@@ -110,6 +133,7 @@ def _grid_search_regime(sub: pd.DataFrame, keep: np.ndarray, grid_h: np.ndarray,
     hours = sorted(sub["h"].unique().tolist())
     y = sub["kwh"].to_numpy(float)
     keep_f = keep.astype(float)
+    design = _Design(sub, hours)
 
     def search(gh: np.ndarray, gc: np.ndarray, current_best=None):
         best = current_best
@@ -117,7 +141,7 @@ def _grid_search_regime(sub: pd.DataFrame, keep: np.ndarray, grid_h: np.ndarray,
             for tc in gc:
                 if tc <= th + 1.0:
                     continue
-                X = _design_matrix(sub, hours, float(th), float(tc))
+                X = design.matrix(float(th), float(tc))
                 beta, sc = _irls_bisquare(X, y, keep_f, n_iter=10)
                 r = (y - X @ beta)[keep]
                 loss = float(np.mean(np.minimum(r ** 2, (4.0 * sc) ** 2))) if len(r) else 1e18
@@ -132,7 +156,7 @@ def _grid_search_regime(sub: pd.DataFrame, keep: np.ndarray, grid_h: np.ndarray,
     fine_h = np.arange(th0 - 2.0, th0 + 2.01, 0.5)
     fine_c = np.arange(tc0 - 2.0, tc0 + 2.01, 0.5)
     _, th_f, tc_f = search(fine_h, fine_c, best)
-    X_final = _design_matrix(sub, hours, th_f, tc_f)
+    X_final = design.matrix(th_f, tc_f)
     beta_f, sigma_f = _irls_bisquare(X_final, y, keep_f, n_iter=35)
     return RegimeFit(regime=regime_name, hours=hours, th=th_f, tc=tc_f, beta=beta_f, sigma_kwh=sigma_f)
 

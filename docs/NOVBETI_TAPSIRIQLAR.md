@@ -116,7 +116,7 @@ Code freeze: 9 dekabr 22:00. Final: 11 dekabr. **Avtopilot:** hər addımdan son
 ayrıca commit → push → burada ✅ → HESABAT-a cədvəl. Rəqəm dəyişirsə DAYAN (T11-də ayrıca icazə). Dayanma halları: icazəsiz rəqəm dəyişikliyi,
 testi keçirmək üçün həddi yumşaltmaq, yeni paket, `.env` / `main` / `data/` orijinal datasetlər, eyni xəta 3 cəhddən sonra, T11 şərtləri ödənmir.
 
-## T10 — Brauzer auditi düzəlişləri
+## T10 — Brauzer auditi düzəlişləri ✅
 1) Pasport hüquqi istinadlar: (a) NK Qərar №168 (09.06.2026) = EEİS Əsasnaməsi — A–G başlığından çıxar; mənbə yoxdursa "Şərti A–G şkala (nümunəvi;
    rəsmi siniflər 'Binalar üçün minimum enerji effektivliyi Normaları'nda)"; (b) "EEF ≥20% kapital qrant" → "Enerji Effektivliyi Fondu (2024; idarəçi —
    Energetika Tənzimləmə Agentliyi): güzəştli kredit — 15 ilədək, illik 5%, 10 mln AZN-dək. Dünya Bankı Fondu Super ESCO kimi istifadəni təklif edib (iyun 2026)."; (c) "LBNL dünya medianı 4–9%" sil.

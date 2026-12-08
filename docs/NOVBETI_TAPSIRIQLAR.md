@@ -102,5 +102,8 @@ PLANDA VER: fayllar, sintetik variant metodikası (nə dəyişir, necə), precom
 1) P13 dedup (eyni epizod → bir tapıntı, "əlaqəli səbəb"); 2) sintetik küy — A-nın qalıqlarından 7 günlük blok bootstrap, portfel yenidən hesablandı;
 3) "100 binaya" — fərziyyə sahəsi (default 5%) + istinadlar API-dən; 4) xəritədə şəhər ətrafında deterministik səpələmə; 5) etiketlər (iş saatları xətası, CV ⓘ, avadanlıq bölgüsü R²).
 
----
-Hamısı bitəndə: `DEMO_HAZIRLA.bat` işlət, server restart, mənə "Ctrl+F5 et" de. VEZIYYET.md-ni yenilə, push.
+
+## T9 — Yeni dataset dayanıqlığı və kor test ⛔ (2-ci bənddə DAYANDI)
+1) Yeni dataset dayanıqlığı ✅ (8 variant, `tests/test_yeni_dataset.py`); 3) Rəsmi cədvəl testi + cli ≤60 san ✅;
+2) Kor test ⛔ — Voltİz 61.3% tapma / 52.6% ±30% / 0.00 yanlış vs EnerjiGöz 94% / 90% / 0.10 → qayda üzrə dayandı, düzəliş edilmədi (komanda qərarı, P1).
+ `DEMO_HAZIRLA.bat` işlət, server restart, mənə "Ctrl+F5 et" de. VEZIYYET.md-ni yenilə, push.

@@ -158,3 +158,41 @@ Qeyd: tapma 51/51 qaldı — yerləşdirilən nasazlıqlar A-nın qalıq küyün
 
 Açıq risklər: (1) yerləşdirilən nasazlıqlar güclüdür → əminlik yenə əsasən 1.00; daha incə nasazlıqlar (amp < 0.5) sınanmayıb; (2) dedup qaydası real binada iki müstəqil, eyni vaxtlı problemi birləşdirə bilər (kVt·s əlaqəli səbəbdə görünür, itmir); (3) API-nin parametrsiz `portfolio_waste_pct` dəyəri 6%, UI 5% — sənədləşdirilib.
 
+## T9 — Yeni dataset dayanıqlığı və kor test · 08.12.2026 14:17 · ⛔ 2-ci bənddə DAYANDI
+| Bənd | Nəticə |
+|---|---|
+| 1. Yeni dataset | `tests/fixtures/qur.py` A-dan 10 fayl (8 variant; a və c iki faylla) qurur (gitignore). **Əvvəl:** başlıq 10-cu sətirdə CSV — çökürdü (ParserError); `;` CSV və dırnaqlı onluq vergül — xəta; **15 dəqiqəlik data səssizcə səhv idi (kVt·s 4 dəfə az — hər saatın ilk rübü qalırdı)**; boşluq və insan sayı yoxluğu — xəbərdarlıqsız; temperatur yoxdur — qarışıq mesaj. **İndi** (`ingest`): CSV başlıq sətri / ayırıcı / onluq vergül avtomatik; saatdan qısa interval saatlığa yığılır (INTERVAL_AGG); DATA_GAP (dövr + saat sayı), OCC_MISSING; `DatasetError` aydın mesajla; `cli.py` xətada traceback-siz, kod 2, xəbərdarlıqları çap edir. a/b/c/d → A ilə eyni rəsmi cədvəl (7 tapıntı, 93 646 kVt·s); e 93 511, f 90 791, g 88 829 kVt·s (xəbərdarlıqla). Server: upload → dashboard 200, `data_warnings` düz; h → 400 + mesaj. A/B yolu dəyişməyib (qızıl nüsxə FƏRQ YOX) |
+| 3. Rəsmi cədvəl | `tests/test_resmi_cedvel.py`: 7 sütun adı və sırası, "kVt·saat" vahidi, `#,##0` format, № ardıcıl, ISO tarixlər, günün hissəsi siyahıdan, kVt·s tam ədəd (≥200 → onluğa), səbəb "(fərziyyə)"; ≤25 sətir — `forensics.OFFICIAL_MAX_ROWS`, `official_dataframe`-də də qoruyucu (30 tapıntılı bundle → 25). `cli.py` keşsiz: **7.3–9.8 san** (daxili ölçmə, 9 variant), testdə hər biri ≤60 san (divar vaxtı) |
+| 2. Kor test | `scripts/kor_test.py` — EnerjiGöz `tests/bench.py` (main, `git show` ilə oxundu, toxunulmadı) metodikası: eyni seed-lər (1000–1069), eyni 8 tip və çəkilər, eyni inyeksiya və rəsmi qiymətləndirmə; təmiz bina Voltİz baza modelindən. **Nəticə EnerjiGöz-dən pisdir → DAYANDIM, düzəltməyə çalışmadım** |
+| Yoxlama | qızıl nüsxə FƏRQ YOX; 52/52 (+9); `yoxla` 0 xəta. `test_ingest_norm` fixture-una `occ` sütunu əlavə olundu (yoxlamalar eyni qaldı — yeni OCC_MISSING xəbərdarlığı iş günü testinə qarışmasın) |
+
+Kor test — yan-yana:
+
+| Göstərici | Voltİz (08.12, `scripts/kor_test.py`) | EnerjiGöz (main, 07.12) |
+|---|---|---|
+| Ssenari / həqiqi anomaliya | 70 / 194 | 70 / 194 |
+| Tapılma % | **61.3%** | 94.0% |
+| kVt·s ±30% daxilində % | **52.6%** | 90.0% |
+| Ssenari başına yanlış sətir | **0.00** | 0.10 |
+| Anomaliyasız ssenarilərdə yanlış sətir (12) | **0.00** | 0.42 |
+| Səbəb təsnifatı % (uyğun kodu olan tiplər, 86 tapılmış) | 58.1% | ölçülməyib |
+| Zəif nasazlıq tapma % (0.5× / 1× / 2× küy std, 40 hər biri) | 2.5% / 37.5% / 50.0% | ölçülməyib |
+| 70 ssenarinin ümumi vaxtı | 222.9 san (3.2 san/ssenari, keşsiz) | — |
+
+Tip üzrə (Voltİz):
+
+| Tip | Say | Tapıldı | Təsnifat düz | Qeyd |
+|---|---|---|---|---|
+| izahsız artım | 33 | 33 (100%) | — | Voltİz-də "izahsız" kodu yoxdur; temperatura görə SIMUL_HC 11, OVERHEAT 8, COOL_SETPOINT 8, HEATER 6 |
+| qızdırıcılar | 12 | 12 (100%) | 11/12 | |
+| freon sızması | 33 | 25 (76%) | 14/25 | 11-i COOL_SETPOINT kimi; 8 buraxılıb (avq–sen, kiçik) |
+| gecə kondisioneri | 29 | 18 (62%) | 13/18 | 11 buraxılıb (8–25 kVt, gecə həddi 900 kVt·s / z 2.8) |
+| həftəsonu rejimi | 20 | 12 (60%) | 12/12 | qismən il (60–180 gün) — 8 buraxılıb; WEEKEND yalnız bütün il üçün |
+| periodik boyler | 41 | 19 (46%) | 0/19 | **15-də CYCLING tapılıb, amma hissə "gecə"** — rəsmi qayda "bütün gün" tələb edir → sayılmır |
+| axşam işığı | 17 | 0 (0%) | — | Voltİz-də axşam (18–22) pəncərəsi yoxdur |
+| sıçrayış | 9 | 0 (0%) | — | Voltİz-də bir günlük sıçrayış detektoru yoxdur |
+
+Qeyd: fərqin əsas hissəsi (a) rəsmi "günün hissəsi" etiketindən — CYCLING həmişə "gecə" yazılır, (b) Voltİz-də olmayan detektorlardan (axşam, sıçrayış), (c) qismən-il həftəsonu rejimindən gəlir. Yanlış sətir Voltİz-də 0-dır (EnerjiGöz 0.10 / 0.42). Zəif nasazlıq: 0.5× küydə praktik olaraq görünmür, 2×-də yarısı.
+
+Açıq risklər / komanda qərarı (P1): rəsmi cədvəl hansı mühərrikdən? Kor testə görə EnerjiGöz tapmada xeyli üstündür (94% vs 61%), Voltİz yanlış həyəcanda üstündür (0 vs 0.10). Düzəliş yolları (edilməyib, təsdiq gözləyir): CYCLING üçün "bütün gün" hissəsi, axşam pəncərəsi, sıçrayış detektoru, qismən-il WEEKEND — hər biri A/B qızıl nüsxəsini dəyişə bilər. Sonluq addımları (DEMO_HAZIRLA, server restart) DAYAN səbəbindən icra edilmədi; server T8 kodu ilə işləyir, demo bazası T8-dəndir.
+

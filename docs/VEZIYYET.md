@@ -1,7 +1,7 @@
 # Voltİz — vəziyyət, tarixçə və bilinən problemlər
 
 > Claude Code: sessiyanın əvvəlində bu faylı oxu. Problem düzələndə "Bilinən problemlər"də statusu yenilə; yeni qərar olanda "Qərarlar"a bir sətir əlavə et.
-> Son yenilənmə: 08.12.2026, 11:05
+> Son yenilənmə: 08.12.2026, 14:17
 
 ## 1. Tarixçə (qısa)
 | Tarix | Harada | Nə edildi |
@@ -22,6 +22,7 @@
 | 08.12 07:45 | Claude Code (VS Code) | Nümayiş bazası `demo_hazirla.py` ilə quruldu (köhnə DB → `data/_arxiv/`): A №3 və №4 tədbirlə təsdiqli, "7 epizoddan 5-də normala qayıtdı · 2-i tədbirlə təsdiqli"; server yenidən açıldı |
 | 08.12 08:15 | Claude Code (VS Code) | T7 audit düzəlişləri: portfel əminlik ⓘ, "100 binaya" portfelin real orta israfı ilə (`portfolio_real`), ⓘ balonu overflow-u (34px), BES histoqramı, xəritə etiketi, "≈ −100% (normal həddə)"; headless Edge ilə 1366×768/1568×717 ekran yoxlaması. Testlər 37 → 38 |
 | 08.12 11:05 | Claude Code (VS Code) | T8: P13 dedup (eyni epizod → bir tapıntı + "əlaqəli səbəb"), sintetik küy A-nın qalıqlarından 7 günlük blok bootstrap (CV 2.6 → 10.5%, A 10.8%), "100 binaya" yenə fərziyyə (simulyatorda sahə, default 5%) + istinadlar, xəritədə şəhər ətrafında səpələmə, etiketlər (iş saatları xətası, avadanlıq bölgüsü R²). Testlər 38 → 43 |
+| 08.12 14:17 | Claude Code (VS Code) | T9: yeni dataset dayanıqlığı (8 variant; 15 dəq datası əvvəl səssizcə 4× az kVt·s verirdi — düzəldi), rəsmi cədvəl testi, kor test (EnerjiGöz metodikası) — Voltİz 61% tapma vs EnerjiGöz 94% → DAYANDI. Testlər 43 → 52 |
 
 ## 2. Qərarlar
 - Voltİz EnerjiGöz-dən **ayrı** məhsuldur; `main` (Streamlit EnerjiGöz) ilə birləşdirilmir. Branch: `voltiz-enterprise`.
@@ -36,6 +37,7 @@
 - **Nazirlik portfeli DEMO-dur (T6):** 30 sintetik inzibati obyekt A-nın baza modelindən qurulur (sahə 0.4–2.5×, şəhər temperatur sürüşməsi, səmərəlilik 0.85–1.25×, canlı sınaq nasazlıqları; 6-sı təmiz), hər biri tam pipeline-dan keçir; 4 sənaye obyekti "qoşulmayıb". Adlar anonimdir, yalnız real şəhər koordinatları. Sərhəd: Natural Earth admin-0 (Naxçıvan və Qarabağ daxil, testlə). Prioritet = israf AZN × əminlik (yüksək 1.0, orta 0.7, aşağı 0.4). T8: küy — A-nın baza modelinin təmiz gün qalıqlarından 7 günlük blok bootstrap (iş/qeyri-iş ayrı, ±45 gün mövsüm), hər obyektin öz RNG-si; koordinatlar şəhər mərkəzi ətrafında deterministik səpələnir (≤0.08°, quruda), "dəqiq ünvan yoxdur".
 - **Portfel əminliyi (T7)** bütün obyektlərdə eyni formuladır: tapıntıların etibarlılıq səviyyəsinin israfa görə çəkili ortası. Model CV formulaya daxil deyil; ⓘ-də ayrıca göstərilir (CV(RMSE), iş saatları). T8-dən sonra sintetik küy realdır (CV A-ya yaxın), əminlik yenə əsasən 1.00 — yerləşdirilmiş nasazlıqlar güclüdür.
 - **"100 binaya tətbiq etsək" (T8):** israf faizi **fərziyyədir** — simulyatorda "Orta israf %, fərziyyə" (default 5%; API-nin parametrsiz dəyəri 6% qızıl nüsxə üçün qalır, UI həmişə sahəni göndərir). Alt mətndə istinad: A binası (real) və demo portfel (sintetik) faizləri `/api/portfolio`-dan. T7-dəki portfel ortası (1.2%) silindi: sintetik obyektlərə qısa nasazlıqlar yerləşdirildiyi üçün o, real binanı təmsil etmir.
+- **Yeni dataset (T9):** CSV başlıq/ayırıcı/onluq vergül avtomatik; 15 dəq → saatlıq (kVt·s cəm); boşluq, insan sayı, iş günü yoxluğu — xəbərdarlıq və davam; temperatur və ya sərfiyyat yoxdursa — `DatasetError` (aydın mesaj, CLI kod 2, server 400). Rəsmi cədvəl ≤25 sətir (`OFFICIAL_MAX_ROWS`).
 - `/twin` cavabı dəyişdirilmir (qızıl nüsxədədir); 3D üçün yeni məlumat ayrıca `/floor_load`-dadır.
 - Forensika → 3D vurğulama tapıntının `system` sahəsinə görədir; istisnalar `app.js → FINDING_SYSTEMS`-dədir (T4: `SIMUL_HC` → çiller + qazanxana, "isitmə və soyutma eyni anda"). Gün tipi tapıntının dövründən avtomatik seçilir; default görünüş Fasad, fokusda Daxili.
 - **P3 sürəti nəticəni dəyişmir — bit-bit eynidir.** Proses hovuzunda işçilər BLAS-ı 1 iş axını ilə işlədir, azaldılma əsas prosesdə orijinal sıra ilə gedir; model keşi JSON-dur (`float.hex`), yazmazdan əvvəl geri oxunuş yoxlanır. Yeni paket yoxdur (numba/polars yox), Cholesky yox.
@@ -44,7 +46,7 @@
 ## 3. Bilinən problemlər
 | # | Problem | Təsir | Status |
 |---|---|---|---|
-| P1 | **İki mühərrik, iki rəqəm:** Voltİz 88 829 kVt·s (7.4%), `main`-dəki EnerjiGöz 93 964 kVt·s (7.8%) | Münsif fərqli rəqəm görsə etibar itir | QİSMƏN — T1-dən sonra Voltİz 93 646 kVt·s (7.8%): fərq 318 kVt·s (0.3%), səbəb bayramlar idi (Voltİz A-da iş günü sütununu oxumurdu). Rəsmi cədvəl hansı mühərrikdən — komanda qərarı |
+| P1 | **İki mühərrik, iki rəqəm:** Voltİz 88 829 kVt·s (7.4%), `main`-dəki EnerjiGöz 93 964 kVt·s (7.8%) | Münsif fərqli rəqəm görsə etibar itir | QİSMƏN — T1-dən sonra Voltİz 93 646 kVt·s (7.8%): fərq 318 kVt·s (0.3%), səbəb bayramlar idi (Voltİz A-da iş günü sütununu oxumurdu). Rəsmi cədvəl hansı mühərrikdən — komanda qərarı. Kor test 08.12 (aşağıda, "P1 kor test"): EnerjiGöz tapmada üstün, Voltİz yanlış həyəcanda |
 | P2 | `.env`-də Telegram tokeni boşdur → `/api/telegram/sync` 400 verir, hero-da dövrənin 2-ci addımı ✓ deyil | Nümayişdə "məsula getdi" addımı zəif görünür | AÇIQ — istifadəçi tokeni yazmalıdır (Claude Code `.env`-i oxuya bilməz) |
 | P3 | Yeni datasetin ilk təhlili yavaş idi: A ≈25 san, B ≈46 san (`baseline.py` grid search-də 13 605 / 6 330 `lstsq`); təhlil zamanı server heç bir sorğuya cavab vermirdi | 11 dekabr canlı yükləmədə gözləmə | HƏLL EDİLDİ — ilk təhlil A 5.6 san, B 8.0 san (8 işçili proses hovuzu, açılışı 1.2–1.9 san daxil); təkrar açılışda model keşdən: A 0.8, B 0.3 san; default iş mühitləri server açılanda arxa fonda təhlil olunur; təhlil zamanı `/api/health` 3–8 ms-də cavab verir və mərhələni göstərir, UI açılış ekranında mərhələni yazır. Nəticə bit-bit eynidir (qızıl nüsxə + `tests/test_baseline_parallel.py`, `tests/test_model_cache.py`). Söndürmək: `VOLTIZ_SERIAL=1`, `VOLTIZ_MODEL_CACHE=0` |
 | P4 | №1 Həftəsonu rejimi: "tədbir hələ görülməyib", qənaət 0 | Ən çox görünən tapıntının sübutu yoxdur | AÇIQ — nümayişdə №4-dən istifadə et |
@@ -57,6 +59,21 @@
 | P11 | Windows-da internetsiz ilk quraşdırma (wheels) hələ sınanmayıb | Final günü risk | AÇIQ |
 | P12 | ~~B binasında~~ A və B binalarında (`demo_B_binasi.csv`) `work` sütunu hamısı False → bütün il bir NW rejimi kimi modelləşir. Səbəb (`ingest.py` ~186): CSV-də `İş günü` yazılıb, Python-da `"İ".lower()` → `"i̇"` (i + birləşən nöqtə U+0307), `"iş günü"` ilə uyğun gəlmir; 6192 iş saatı NW sayılır | B-nin tapıntıları və baza modeli yanlış rejimdədir | HƏLL EDİLDİ (T1) — `norm_text` dəyərləri və sütun adlarını normallaşdırır. A-da da səhv var idi: "İş / qeyri-iş günü" sütunu tapılmırdı, təqvim işlənirdi və 21 həftəiçi bayram iş günü sayılırdı (indi 5760 iş saatı). B-də 6192 iş saatı oxunur, model WH/WO/NW. Qızıl nüsxə yeniləndi (A 93 646, B 8 076 kVt·s); `tests/test_ingest_norm.py` |
 | P13 | **Dublikat tapıntı:** Obyekt-076 — bir gecə epizodu (11–26 iyun) həm NIGHT_AC, həm CYCLING kimi tapılırdı, israf ikiqat sayılırdı | Portfel cəmi ≈3 600 kVt·s çox | HƏLL EDİLDİ (T8) — `forensics._dedup_candidates`: fərqli kod, üst-üstə düşmə uzun epizodun >50%-i + saat kəsişməsi + gün tipi uyğun → böyük israflı qalır, digəri `related` ("Əlaqəli səbəb"), kVt·s bir dəfə. A/B qızıl nüsxəsi FƏRQ YOX (yalnız boş `related` açarı); testlər `TestDedup`, Obyekt-076 |
+
+### P1 kor test (08.12.2026, `scripts/kor_test.py`; ətraflı — HESABAT T9)
+
+| Göstərici | Voltİz (08.12, `scripts/kor_test.py`) | EnerjiGöz (main, 07.12) |
+|---|---|---|
+| Ssenari / həqiqi anomaliya | 70 / 194 | 70 / 194 |
+| Tapılma % | **61.3%** | 94.0% |
+| kVt·s ±30% daxilində % | **52.6%** | 90.0% |
+| Ssenari başına yanlış sətir | **0.00** | 0.10 |
+| Anomaliyasız ssenarilərdə yanlış sətir (12) | **0.00** | 0.42 |
+| Səbəb təsnifatı % (uyğun kodu olan tiplər, 86 tapılmış) | 58.1% | ölçülməyib |
+| Zəif nasazlıq tapma % (0.5× / 1× / 2× küy std, 40 hər biri) | 2.5% / 37.5% / 50.0% | ölçülməyib |
+| 70 ssenarinin ümumi vaxtı | 222.9 san (3.2 san/ssenari, keşsiz) | — |
+
+Səbəblər: CYCLING "gecə" etiketi (rəsmi qayda "bütün gün" — 15 tapıntı sayılmır), axşam və sıçrayış detektoru yoxdur, qismən-il həftəsonu rejimi. Düzəliş komanda qərarı ilə.
 
 ## 4. Diaqnostika və jurnallar
 | Nə | Harada |

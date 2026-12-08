@@ -13,10 +13,12 @@ Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.p
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
 .venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
-python -m unittest discover -s tests    # 43 test, ≈1.5–2 dəq
+python -m unittest discover -s tests    # 52 test, ≈4 dəq (test_yeni_dataset ≈2.5 dəq: cli.py keşsiz × 9)
 python scripts/qizil_nusxe.py --muqayise  # nəticə dəyişməyibmi? → "FƏRQ YOX"
 python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
 python scripts/portfel_qur.py    # Nazirlik DEMO portfeli → data/portfel/ (bir dəfə, ~75 san)
+python scripts/kor_test.py       # kor test (EnerjiGöz bench metodikası): 70 + 12 anomaliyasız + zəif 3×20, ~8 dəq → exports/kor_test/
+python tests/fixtures/qur.py     # T9: A-dan 8 yeni-dataset variantı (testlər özü də qurur)
 python scripts/demo_hazirla.py   # (DEMO_HAZIRLA.bat) nümayiş bazası: köhnə data/voltiz.db → data/_arxiv/, A №3 və №4 tədbirlə; server bağlı olmalıdır
 ```
 Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım deyil, brauzerdə **Ctrl+F5** kifayətdir
@@ -36,7 +38,7 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | Fayl | Nə edir |
 |---|---|
 | `server.py` | Starlette API + statik fayllar (port 8090). `/api/workspaces/{id}/dashboard|forensics|twin|incidents|mv`, ixrac |
-| `voltiz/ingest.py` | Excel/CSV yükləmə, saatlıq dataset |
+| `voltiz/ingest.py` | Excel/CSV yükləmə, saatlıq dataset. CSV: başlıq sətri, ayırıcı (; , tab), onluq vergül avtomatik; saatdan qısa interval saatlığa yığılır; `data_warnings`: WORKDAY_CALENDAR, OCC_MISSING, DATA_GAP, INTERVAL_AGG; temperatur/sərfiyyat yoxdursa `DatasetError` (aydın mesaj) |
 | `voltiz/baseline.py` | Fiziki baza model (WH/WO/NW rejimləri, ASHRAE G14 yoxlaması). Grid search proses hovuzunda (`VOLTIZ_SERIAL=1` söndürür), parametrlər `data/model_cache/`-də keşlənir (`VOLTIZ_MODEL_CACHE=0` söndürür); nəticə bit-bit eynidir |
 | `voltiz/forensics.py` | 6 detektor, tapıntı kodları (`WEEKEND`, `HEATER`, `SIMUL_HC`, `CHILLER_DEGRADE`, `COOL_SETPOINT`, `OVERHEAT`, …) |
 | `voltiz/mv_esco.py` | IPMVP Seçim C qənaət aktları, 3 ssenari, portfel, BES pasportu |
@@ -54,6 +56,9 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `tests/test_bina.py` | 6 test (GLB başlığı/node-lar/extras, ölçü < 3 MB, fərziyyələr, yük cəmi, endpoint < 5 san) |
 | `tests/test_baseline_parallel.py`, `tests/test_model_cache.py` | 9 test: paralel = ardıcıl (bit-bit), fallback; keş miss→hit eyni, açar data/kod ilə dəyişir |
 | `tests/test_portfel.py` | 11 test: sərhəd nöqtələri, səpələmə (≤0.08°, quruda), sabit seed + anonim adlar, anomaliyalı/təmiz obyekt real pipeline, CV 8–12%, Obyekt-076 epizodu bir tapıntı, dedup (`forensics._dedup_candidates`), portfel API |
+| `tests/test_yeni_dataset.py` | 6 test (T9): 8 variant (başlıq 3/10-cu sətir, ingiliscə, `;`/onluq vergül, 15 dəq, 48 saat boşluq, insan/iş günü/temperatur yoxdur) — ingest + `cli.py` (≤60 san) + server upload/dashboard, `data_warnings` |
+| `tests/test_resmi_cedvel.py` | 3 test: rəsmi cədvəl 7 sütun (ad, sıra, vahid), format, ≤25 sətir (`forensics.OFFICIAL_MAX_ROWS`) |
+| `scripts/kor_test.py` | Kor test — EnerjiGöz `tests/bench.py` metodikası (main, oxunub), Voltİz mühərriki; zəif nasazlıq və səbəb təsnifatı əlavəsi |
 | `tests/test_ingest_norm.py` | 7 test: "İş günü"/"İŞ GÜNÜ" normallaşdırma (`norm_text`), sütun nümunələri kiçik hərflə, iş günü sütunu yoxdur/eyni dəyər → təqvim + `data_warnings` |
 | `scripts/qizil_nusxe.py`, `tests/golden/` | Qızıl nüsxə: optimallaşdırmadan əvvəlki API nəticələri; `--muqayise` |
 | `scripts/yoxla.py` | Diaqnostika (yuxarıya bax) |

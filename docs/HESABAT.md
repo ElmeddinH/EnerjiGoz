@@ -131,7 +131,7 @@ Açıq risk: 3D vizual yoxlama brauzerdə edilməyib (qabarcıq ölçüsü/şəf
 
 Açıq risklər: (1) əminlik formulu — model CV-ni əlavə etmək komanda qərarıdır; (2) P13 dublikat — düzəliş A/B rəqəmlərini dəyişə bilər, ona görə toxunulmadı; (3) "100 binaya" rəqəmi 5 dəfə azaldı (6% → 1.2%): sintetik obyektlərə yalnız 1–3 qısa nasazlıq yerləşdirilib, real binalarda (A 7.8%, B 1.6%) faiz fərqlidir — münsifə izah lazımdır.
 
-## T8 — Audit 08:25 · 08.12.2026 11:05 · bu bölmənin commit-i: "T8: ..."
+## T8 — Audit 08:25 · 08.12.2026 11:05 · `11b5ea8`
 | Bənd | Nəticə |
 |---|---|
 | 1. P13 dedup | `forensics._dedup_candidates` (filtr ayrıca funksiyaya çıxarıldı, məntiq eyni): fərqli kod + üst-üstə düşmə **uzun** epizodun >50%-i + saatlar kəsişir + gün tipi uyğun → böyük israflı kod qalır, kiçiyi `related` ("Əlaqəli səbəb", Forensika kartında və portfel kartında), kVt·s bir dəfə. İllik WEEKEND qısa gecə epizodunu udmur (test). A/B qızıl nüsxəsi: yalnız yeni boş `related` açarı → FƏRQ YOX. Köhnə datada Obyekt-076: NIGHT_AC 3 730 + CYCLING 3 595 → bir tapıntı (NIGHT_AC, əlaqəli CYCLING) |

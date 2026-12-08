@@ -57,6 +57,31 @@
     const parts = String(iso).split("-");
     return `${Number(parts[2])} ${AZ_MONTHS[Number(parts[1]) - 1] || parts[1]}`;
   }
+  // GG.AA.İİİİ ↔ API-nin İİİİ-AA-GG formatı (API dəyişmir)
+  function isoToAz(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+    return m ? `${m[3]}.${m[2]}.${m[1]}` : "";
+  }
+  function azToIso(txt) {
+    const t = String(txt || "").trim();
+    if (!t) return null;
+    const m = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(t);
+    if (!m) return undefined;
+    const iso = `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+    const d = new Date(iso + "T00:00:00");
+    return Number.isNaN(d.getTime()) || d.getDate() !== Number(m[1]) ? undefined : iso;
+  }
+  function fmtStamp(ts) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(ts || ""));
+    return m ? `${m[3]}.${m[2]}.${m[1]} ${m[4]}:${m[5]}` : String(ts || "");
+  }
+  // Eyni kodlu tapıntı daha əvvəl də varsa (məs. №5 və №6) — "təkrarlanıb"
+  function isRepeat(f, list) {
+    return (list || []).some((o) => o.code === f.code && o.no < f.no);
+  }
+  const INC_STATUS_AZ = { open: "Açıq", dispatched: "Göndərildi", fixed: "Tədbir görüldü", escalated: "Eskalasiya", muted: "Səssiz" };
+  const AUDIT_EVENT_AZ = { incident_update: "Status dəyişdi", stress_test: "Canlı sınaq", telegram_dispatch: "Telegram göndərildi", telegram_sync: "Telegram yeniləndi", workspace_upload: "Dataset yükləndi" };
+
   function daysSpan(a, b) {
     const ms = new Date(b) - new Date(a);
     return Number.isFinite(ms) ? Math.round(ms / 86400000) + 1 : 0;
@@ -179,6 +204,7 @@
 
   function switchView(viewName) {
     state.activeView = viewName;
+    window.scrollTo(0, 0); // bölmə dəyişəndə yuxarıdan; konkret sətrə keçid çağıran özü sonra sürüşdürür
     document.querySelectorAll("#mainNav .nav-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.view === viewName);
     });
@@ -558,7 +584,7 @@
           return `
         <tr class="clickable-row ${state.selectedFindingNo === f.no ? "selected-row" : ""}" data-fno="${f.no}">
           <td><span class="no-badge">${f.no}</span></td>
-          <td><div class="prob-title">${esc(codeLabel(f.code))}</div><div class="prob-sub">${esc(stripHyp(f.cause))}</div></td>
+          <td><div class="prob-title">${esc(codeLabel(f.code))}</div><div class="prob-sub">${isRepeat(f, rows) ? "<b>təkrarlanıb</b> · " : ""}${esc(stripHyp(f.cause))}</div></td>
           <td style="white-space:nowrap;"><div class="prob-title">${fmtDay(f.start)} – ${fmtDay(f.end)}</div><div class="prob-sub">${f.code === "WEEKEND" ? "hər həftəsonu və bayram" : daysSpan(f.start, f.end) + " gün"} · ${esc(f.part)}</div></td>
           <td style="min-width:170px;"><div class="share-row"><b>${fmtNum(f.waste_kwh)}</b><span class="prob-sub">${fmtNum(share, 1)}%</span></div><div class="share-bar"><span style="width:${((100 * (f.waste_kwh || 0)) / maxW).toFixed(1)}%"></span></div></td>
           <td style="font-weight:700;white-space:nowrap;">${fmtNum(f.waste_azn)} AZN</td>
@@ -943,15 +969,10 @@
     }
     const total = rows.reduce((a, f) => a + (f.waste_kwh || 0), 0) || 1;
     const sorted = rows.sort((a, b) => b.waste_kwh - a.waste_kwh);
-    let cum = 0;
-    let topN = 0;
-    sorted.forEach((f) => {
-      if (cum / total < 0.8) topN += 1;
-      cum += f.waste_kwh;
-    });
+    const topN = Math.min(3, sorted.length); // mesaj həmişə ilk 3 problem haqqındadır
     const topShare = (100 * sorted.slice(0, topN).reduce((a, f) => a + f.waste_kwh, 0)) / total;
     const topAzn = sorted.slice(0, topN).reduce((a, f) => a + (f.waste_azn || 0), 0);
-    $("#paretoInsight").innerHTML = `Ən böyük <b>${topN}</b> problem israfın <b>${topShare.toFixed(0)}%</b>-ni verir (≈ ${fmtNum(topAzn)} AZN) — ilk növbədə onları həll edin.`;
+    $("#paretoInsight").innerHTML = `Ən böyük <b>${topN}</b> problem israfın <b>${topShare.toFixed(0)}%</b>-ni verir (≈ ${fmtNum(topAzn)} AZN)`;
 
     const rev = sorted.slice().reverse();
     window.Plotly.react(
@@ -1045,7 +1066,7 @@
           <td><strong>№${f.no}</strong></td>
           <td style="white-space:nowrap;font-size:12.5px;">${fmtDay(f.start)} – ${fmtDay(f.end)}<br/><span style="color:#6F8275;">${esc(f.part)}</span></td>
           <td style="font-weight:800;color:#B8502F;white-space:nowrap;">${fmtNum(f.waste_kwh)}</td>
-          <td><span class="pill pill-blue">${esc(codeShort(f.code))}</span></td>
+          <td><span class="pill pill-blue">${esc(codeShort(f.code))}</span>${isRepeat(f, list) ? `<div class="prob-sub">təkrarlanıb</div>` : ""}</td>
         </tr>`
         )
         .join("");
@@ -1707,6 +1728,13 @@
 
   // ---------------- 4. İNSİDENT & İŞ SİFARİŞLƏRİ ----------------
 
+  // Audit təfərrüatında status kodları və ISO tarixlər Azərbaycanca
+  function auditDetailAz(t) {
+    return String(t || "")
+      .replace(/→ (open|dispatched|fixed|escalated|muted)\b/g, (_m, s) => `→ ${INC_STATUS_AZ[s]}`)
+      .replace(/(\d{4})-(\d{2})-(\d{2})/g, "$3.$2.$1");
+  }
+
   function renderIncidentsView() {
     const incData = state.incidents;
     if (!incData) return;
@@ -1736,15 +1764,11 @@
             <td>${esc(it.owner)}</td>
             <td>
               <select class="inc-status-sel inp-sm" data-fno="${it.finding_no}" data-end="${esc(endDate)}" style="font-weight:700;min-width:138px;">
-                <option value="open" ${it.status === "open" ? "selected" : ""}>Açıq (open)</option>
-                <option value="dispatched" ${it.status === "dispatched" ? "selected" : ""}>Göndərildi (dispatched)</option>
-                <option value="fixed" ${it.status === "fixed" ? "selected" : ""}>Tədbir görüldü (fixed)</option>
-                <option value="escalated" ${it.status === "escalated" ? "selected" : ""}>Eskalasiya (escalated)</option>
-                <option value="muted" ${it.status === "muted" ? "selected" : ""}>Səssiz (muted)</option>
+                ${Object.entries(INC_STATUS_AZ).map(([v, t]) => `<option value="${v}" ${it.status === v ? "selected" : ""}>${t}</option>`).join("")}
               </select>
             </td>
             <td>
-              <input type="date" class="inc-date-inp inp-sm" data-fno="${it.finding_no}" value="${esc(it.intervention_date || "")}" />
+              <input type="text" inputmode="numeric" class="inc-date-inp inp-sm" data-fno="${it.finding_no}" value="${esc(isoToAz(it.intervention_date))}" placeholder="GG.AA.İİİİ" style="width:108px;" />
             </td>
             <td>
               <input type="text" class="inc-actor-inp inp-sm" id="inc-actor-${it.finding_no}" data-fno="${it.finding_no}" value="${esc(it.actor || "")}" placeholder="Kim gördü?" style="min-width:130px;" />
@@ -1766,7 +1790,7 @@
           const fno = sel.dataset.fno;
           const dateInp = tbody.querySelector(`.inc-date-inp[data-fno="${fno}"]`);
           if (sel.value === "fixed" && dateInp && !dateInp.value) {
-            dateInp.value = sel.dataset.end || "";
+            dateInp.value = isoToAz(sel.dataset.end);
           }
           syncActorHint(fno);
         });
@@ -1782,7 +1806,11 @@
         btn.addEventListener("click", async () => {
           const fno = Number(btn.dataset.fno);
           const status = tbody.querySelector(`.inc-status-sel[data-fno="${fno}"]`).value;
-          const ivDate = tbody.querySelector(`.inc-date-inp[data-fno="${fno}"]`).value || null;
+          const ivDate = azToIso(tbody.querySelector(`.inc-date-inp[data-fno="${fno}"]`).value);
+          if (ivDate === undefined) {
+            showToast("Tarixi GG.AA.İİİİ formatında yazın (məs. gün.ay.il).", true);
+            return;
+          }
           const notes = tbody.querySelector(`.inc-note-inp[data-fno="${fno}"]`).value;
           const actor = tbody.querySelector(`.inc-actor-inp[data-fno="${fno}"]`).value.trim();
           try {
@@ -1844,7 +1872,7 @@
     logBody.innerHTML = logs.length
       ? logs
           .map(
-            (l) => `<tr><td style="white-space:nowrap;">${esc(l.created_at)}</td><td><span class="pill pill-blue">${esc(l.event_type)}</span></td><td>${esc(l.detail)}</td></tr>`
+            (l) => `<tr><td style="white-space:nowrap;">${esc(fmtStamp(l.created_at))}</td><td><span class="pill pill-blue">${esc(AUDIT_EVENT_AZ[l.event_type] || l.event_type)}</span></td><td>${esc(auditDetailAz(l.detail))}</td></tr>`
           )
           .join("")
       : `<tr><td colspan="3" style="color:#6F8275;">Hələ əməliyyat qeydi yoxdur.</td></tr>`;
@@ -1965,12 +1993,14 @@
     const acts = (state.mv.acts || []).slice().reverse();
     const lbl = acts.map((a) => `№${a.no} · ${codeShort(a.code)}`);
     const post = acts.map((a) => (a.post_daily_kwh === null || a.post_daily_kwh === undefined ? null : a.post_daily_kwh));
-    const verdict = acts.map((a, i) => {
-      if (a.status === "davam edir") return "tədbir hələ görülməyib";
-      if (post[i] === null || !a.pre_daily_kwh) return "ölçmə gözlənilir";
-      const drop = Math.max(0, Math.min(100, 100 * (1 - Math.max(0, post[i]) / a.pre_daily_kwh)));
-      if (a.status === "təsdiqləndi") return `−${drop.toFixed(0)}% ✓ tədbirlə təsdiq`;
-      return `−${drop.toFixed(0)}% · ${a.status}`;
+    // Sətrin sonunda iri mətn: "əvvəl → sonra kVt·s/gün · −N%" (hamısı API-dən) və altında status
+    const endText = acts.map((a, i) => {
+      if (a.status === "davam edir") return "<b>tədbir hələ görülməyib</b>";
+      if (post[i] === null || !a.pre_daily_kwh) return "<b>ölçmə gözlənilir</b>";
+      const after = Math.max(0, post[i]);
+      const drop = Math.max(0, Math.min(100, 100 * (1 - after / a.pre_daily_kwh)));
+      const st = a.status === "təsdiqləndi" ? "✓ tədbirlə təsdiq" : a.status;
+      return `<b>${fmtNum(a.pre_daily_kwh, 0)} → ${fmtNum(after, 0)}</b> kVt·s/gün · <b>−${drop.toFixed(0)}%</b><br><span style="font-size:11px;color:#6F8275">${esc(st)}</span>`;
     });
     window.Plotly.react(
       el,
@@ -1992,10 +2022,6 @@
           x: post.map((v) => (v === null ? 0 : Math.max(0, v))),
           customdata: post.map((v) => (v === null ? "—" : v.toFixed(1))),
           marker: { color: "#2E7D4F" },
-          text: verdict,
-          textposition: "outside",
-          cliponaxis: false,
-          textfont: { size: 11.5, color: "#2E7D4F" },
           hovertemplate: "%{y}<br>Sonra: %{customdata} kVt·s/gün artıq<extra></extra>",
         },
       ],
@@ -2003,7 +2029,11 @@
         font: BASE_FONT,
         separators: ". ",
         barmode: "group",
-        margin: { l: 10, r: 150, t: 6, b: 40 },
+        margin: { l: 10, r: 230, t: 6, b: 40 },
+        annotations: lbl.map((y, i) => ({
+          xref: "paper", x: 1.01, xanchor: "left", y, yref: "y", text: endText[i], showarrow: false, align: "left",
+          font: { size: 14, color: acts[i].status === "davam edir" ? "#6F8275" : "#2E7D4F" },
+        })),
         legend: { orientation: "h", y: -0.2, x: 0, traceorder: "normal" },
         xaxis: { title: "Gündəlik artıq sərfiyyat, kVt·s/gün", gridcolor: "#EDF2EA", rangemode: "tozero" },
         yaxis: { automargin: true },
@@ -2256,7 +2286,11 @@
   document.addEventListener("DOMContentLoaded", () => {
     // Sol menyu naviqasiyası
     document.querySelectorAll("#mainNav .nav-btn").forEach((btn) => {
-      btn.addEventListener("click", () => switchView(btn.dataset.view));
+      btn.addEventListener("click", () => {
+        btn.classList.add("tip-hide"); // klikdən sonra rels ipucu məzmunu örtməsin
+        switchView(btn.dataset.view);
+      });
+      btn.addEventListener("mouseleave", () => btn.classList.remove("tip-hide"));
     });
 
     // Obyekt seçimi

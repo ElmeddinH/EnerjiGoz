@@ -40,7 +40,7 @@ b) `scripts/demo_hazirla.py` + `DEMO_HAZIRLA.bat`: `data/voltiz.db` → `data/_a
    №3 → fixed, 2025-05-06, actor "Baş energetik", qeyd "BMS-də isitmə/soyutma ölü zonası 2°C qoyuldu"; qalanları açıq.
    Audit jurnalında yalnız bu hadisələr. Testlər demo bazasına toxunmasın. CLAUDE.md-yə əmri əlavə et.
 
-## T3 — UI düzəlişləri (brauzer auditi, 1568×717)
+## T3 — UI düzəlişləri (brauzer auditi, 1568×717) ✅
 1) `switchView`: bölmə dəyişəndə `window.scrollTo(0,0)`; yalnız konkret sətrə keçiddə (İş Sifarişinə Keç və s.) həmin sətrə sürüşdür.
    Rels tooltipi klikdən sonra gizlənsin (indi açıq qalıb məzmunu örtür).
 2) İnsident: status seçimlərində ingilis mötərizələri yox ("Açıq", "Tədbir görüldü", ...); tarix GG.AA.İİİİ göstərilsin

@@ -60,6 +60,7 @@ html, body {
   transition: opacity .12s, transform .12s; box-shadow: var(--shadow-float);
 }
 .nav-btn:hover .nav-label { opacity: 1; transform: translateY(-50%) translateX(0); }
+.nav-btn.tip-hide .nav-label { opacity: 0; }
 .nav-badge {
   position: absolute; top: -3px; right: -3px; background: var(--lime); color: var(--forest-900);
   font-size: 10px; font-weight: 800; min-width: 17px; height: 17px; line-height: 17px; text-align: center;

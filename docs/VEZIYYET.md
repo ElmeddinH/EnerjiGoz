@@ -1,7 +1,7 @@
 # Voltİz — vəziyyət, tarixçə və bilinən problemlər
 
 > Claude Code: sessiyanın əvvəlində bu faylı oxu. Problem düzələndə "Bilinən problemlər"də statusu yenilə; yeni qərar olanda "Qərarlar"a bir sətir əlavə et.
-> Son yenilənmə: 08.12.2026, 07:45
+> Son yenilənmə: 08.12.2026, 07:18
 
 ## 1. Tarixçə (qısa)
 | Tarix | Harada | Nə edildi |
@@ -15,7 +15,7 @@
 | 08.12 03:40 | Claude Code (VS Code) | P3 hazırlıq: `scripts/qizil_nusxe.py` + `tests/golden/` (commit abdcac5); profil: vaxtın >90%-i `baseline.py` grid search-də `lstsq`; optimallaşdırma planı təsdiq gözləyir |
 | 08.12 05:00 | Claude Code (VS Code) | 3D əkiz Mərhələ A: `voltiz/bina_qur.py` (parametrik GLB + bina.json), `/model.glb`, `/bina.json`, `/floor_load`, three.js görünüşü (`static/twin3d.js`, `static/vendor/three/`), Forensika → 3D vurğulama, `docs/BINA_JSON.md`. Commit-lər 1f88cfd, 45a4d4f, a4ee953, 6268272. Saat sürgüsü (`twinHour`) sonraya qalır |
 | 08.12 05:20 | Claude Code (VS Code) | P3 həll edildi: dizayn matrisi bir dəfə (43980f2), təkrar fit/nöqtə yox (7cae0f7), proses hovuzu (5635d19), arxa fonda əvvəlcədən təhlil + kilid + `/api/health` mərhələsi (809a3b6), model disk keşi (bcd7979). İlk təhlil A 24.5 → 5.6 san, B 45.9 → 8.0 san; keşdən A 0.8, B 0.3 san. Hər addımda qızıl nüsxə FƏRQ YOX, nəticə bit-bit eyni. Testlər 14 → 23 |
-| 08.12 07:30 | Claude Code (VS Code) | T1 / P12: `ingest.norm_text` (NFKD → casefold), iş günü sütunu yoxdur/eyni dəyərdədir → təqvim + `data_warnings` + hero altında sarı zolaq. A-nın da sütun adı oxunmurdu (21 bayram iş günü sayılırdı): A 88 829 → 93 646 kVt·s (7.8%), B 2 679 → 8 076 kVt·s; qızıl nüsxə komanda təsdiqi ilə yeniləndi. №1 UI adı "Həftəsonu və bayram günləri rejimi". Testlər 23 → 30 |
+| 08.12 07:01 | Claude Code (VS Code) | T1 / P12: `ingest.norm_text` (NFKD → casefold), iş günü sütunu yoxdur/eyni dəyərdədir → təqvim + `data_warnings` + hero altında sarı zolaq. A-nın da sütun adı oxunmurdu (21 bayram iş günü sayılırdı): A 88 829 → 93 646 kVt·s (7.8%), B 2 679 → 8 076 kVt·s; qızıl nüsxə komanda təsdiqi ilə yeniləndi. №1 UI adı "Həftəsonu və bayram günləri rejimi". Testlər 23 → 30 |
 
 ## 2. Qərarlar
 - Voltİz EnerjiGöz-dən **ayrı** məhsuldur; `main` (Streamlit EnerjiGöz) ilə birləşdirilmir. Branch: `voltiz-enterprise`.

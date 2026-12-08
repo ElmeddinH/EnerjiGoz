@@ -31,6 +31,8 @@
     ipmvp: "IPMVP Seçim C — beynəlxalq qənaət ölçmə protokolu. Tədbirdən sonra əsas sayğacla real qənaəti ölçür, təxmin etmir.",
     cvrmse: "Modelin orta xətası (CV(RMSE)). ASHRAE Guideline 14 saatlıq model üçün ≤30% tələb edir — nə qədər aşağıdırsa, model o qədər dəqiqdir.",
     bes: "BES — binanın enerji sinfi (A ən yaxşı, G ən pis). 1 m²-yə düşən illik sərfiyyata görə təyin olunur.",
+    portorta: "Orta israf = portfeldə təhlil olunmuş bütün obyektlərin cəmi israfı / cəmi illik istehlakı (təmiz obyektlər də daxil). Sintetik obyektlərə yalnız bir neçə qısa nasazlıq yerləşdirildiyi üçün bu faiz real binadan aşağı ola bilər.",
+    pfconf: "Əminlik bütün obyektlərdə eyni formula ilə hesablanır: hər tapıntının etibarlılıq səviyyəsi (yüksək / orta / aşağı) onun israfına görə çəkilib orta götürülür. Sintetik data küysüzdür → yerləşdirilən nasazlıqlar aydın görünür, detektorlar onları \"yüksək\" qiymətləndirir → əminlik yüksəkdir.",
     normal: "Normallaşdı — epizod bitəndən sonra sayğac normala qayıdıb (ölçülüb), amma kimin hansı tədbiri gördüyü qeydə alınmayıb. Tədbirlə təsdiq — İnsident bölməsində tədbir tarixi və icraçı yazılıb, ölçmə həmin tarixdən aparılıb.",
     scen: "Ehtiyatlı: tədbir gec görülür və 70% effekt verir. Gözlənilən: standart reaksiya, problem tam aradan qalxır. Maksimum: bütün israf sıfırlanır.",
   };
@@ -1969,7 +1971,7 @@
     const mv = state.mv;
     if (!mv) return;
     const scens = mv.scenarios || [];
-    const port = mv.portfolio || {};
+    const port = mv.portfolio_real || mv.portfolio || {};
 
     const cardsHtml = scens
       .map((s) => {
@@ -1993,7 +1995,9 @@
     const portCard = `
       <div class="kpi-tile info">
         <div class="kpi-label">${fmtNum(port.buildings)} binaya tətbiq etsək</div>
-        <div class="kpi-hint">(hər binada ${fmtNum(port.assumed_waste_pct, 1)}% israf fərziyyəsi)</div>
+        <div class="kpi-hint">${port.source === "portfel"
+          ? `portfeldəki ${fmtNum(port.objects)} obyektin orta israfı ${fmtNum(port.assumed_waste_pct, 1)}% əsasında ${tip("portorta")}`
+          : `<span class="pill pill-amber">fərziyyə</span> hər binada ${fmtNum(port.assumed_waste_pct, 1)}% israf — portfel hələ hesablanmayıb`}</div>
         <div class="kpi-val">${fmtNum(port.saved_azn_yr)} <span style="font-size:14px;">AZN/il</span></div>
         <div class="kpi-sub">${fmtNum(port.saved_mwh_yr, 1)} MVt·s/il · Tutma əmsalı ${port.capture_ratio_pct}%</div>
         <div class="kpi-sub">Karbon azalması: ${fmtNum(port.saved_co2_t_yr, 0)} t CO₂/il</div>
@@ -2060,7 +2064,10 @@
       const after = Math.max(0, post[i]);
       const drop = Math.max(0, Math.min(100, 100 * (1 - after / a.pre_daily_kwh)));
       const st = a.status === "təsdiqləndi" ? "✓ tədbirlə təsdiq" : a.status;
-      return `<b>${fmtNum(a.pre_daily_kwh, 0)} → ${fmtNum(after, 0)}</b> kVt·s/gün · <b>−${drop.toFixed(0)}%</b><br><span style="font-size:11px;color:#6F8275">${esc(st)}</span>`;
+      // T7-7: sonrakı artıq statistik küy həddindədirsə (API: noise_band_kwh) dəqiq faiz yox, "normal həddə"
+      const inNoise = a.noise_band_kwh > 0 && post[i] <= a.noise_band_kwh;
+      const dropTxt = inNoise ? "≈ −100%" : `−${drop.toFixed(0)}%`;
+      return `<b>${fmtNum(a.pre_daily_kwh, 0)} → ${fmtNum(after, 0)}</b> kVt·s/gün · <b>${dropTxt}</b><br><span style="font-size:11px;color:#6F8275">${inNoise ? "(normal həddə) · " : ""}${esc(st)}</span>`;
     });
     window.Plotly.react(
       el,
@@ -2287,6 +2294,12 @@
         pf.data = d;
         pf.geo = g;
         const w = d.conf_weights || {};
+        const real = (d.objects || []).filter((o) => o.source === "real" && o.connected);
+        const synth = (d.objects || []).filter((o) => o.source === "sintetik" && o.findings_count);
+        const sMin = synth.length ? Math.min(...synth.map((o) => o.confidence)) : null;
+        GLOSSARY.pfconf = GLOSSARY.pfconf.split(" Sintetik")[0] +
+          ` Sintetik data küysüzdür → yerləşdirilən nasazlıqlar aydın görünür, detektorlar onları "yüksək" qiymətləndirir → əminlik yüksəkdir${sMin !== null ? ` (${fmtNum(sMin, 2)}–${fmtNum(Math.max(...synth.map((o) => o.confidence)), 2)})` : ""}.` +
+          real.map((o) => ` ${o.id}: ${fmtNum(o.confidence, 2)}${(o.findings || []).some((f) => f.confidence !== "yüksək") ? ` — ${(o.findings || []).filter((f) => f.confidence !== "yüksək").map((f) => `${codeShort(f.code)} "${f.confidence}"`).join(", ")}` : ""}.`).join("");
         GLOSSARY.prioritet = `Auditor prioriteti = israf (AZN) × əminlik. Əminlik — tapıntıların israfa görə çəkili orta etibarlılığı: ${Object.entries(w).map(([k, v]) => `${k} ${v}`).join(", ")}. Çox israf + yüksək əminlik = auditor ilk ora getməlidir.`;
       });
     }
@@ -2314,6 +2327,7 @@
       return;
     }
     $("#pfPrioTip").innerHTML = tip("prioritet");
+    $("#pfConfTip").innerHTML = tip("pfconf");
     renderPfFilters();
     const objs = pfFiltered();
     const conn = objs.filter((o) => o.connected);
@@ -2390,8 +2404,7 @@
       const arr = conn.filter((o) => o.source === src);
       if (!arr.length) return;
       traces.push({
-        type: "scatter", mode: src === "real" ? "markers+text" : "markers", x: arr.map((o) => o.lon), y: arr.map((o) => o.lat),
-        text: src === "real" ? arr.map((o) => `${o.id} (real)`) : undefined, textposition: "top center", textfont: { size: 11, color: "#12261A" },
+        type: "scatter", mode: "markers", x: arr.map((o) => o.lon), y: arr.map((o) => o.lat),
         customdata: arr.map((o) => o.id), hovertext: arr.map(hover), hoverinfo: "text", showlegend: false,
         marker: Object.assign({ size: arr.map((o) => (src === "real" ? size(o) + 6 : size(o))), symbol: sym, line: { color: "#12261A", width: arr.map((o) => (o.id === pf.sel ? 2.5 : 0.6)) }, opacity: 0.9 },
           colorOf(arr), src === "real" ? { showscale: false } : {}),
@@ -2409,7 +2422,11 @@
       xaxis: { visible: false, range: [44.6, 50.7], fixedrange: false },
       yaxis: { visible: false, range: [38.3, 42.0], scaleanchor: "x", scaleratio: 1 / Math.cos((latMid * Math.PI) / 180) },
       annotations: [{ xref: "paper", yref: "paper", x: 0.01, y: 0.02, xanchor: "left", yanchor: "bottom", showarrow: false,
-        text: esc(pf.data.badge || ""), font: { size: 10.5, color: "#6F8275" } }],
+        text: esc(pf.data.badge || ""), font: { size: 10.5, color: "#6F8275" } },
+        // T7-6: real obyektin etiketi markerlərin üstündə oxunsun — ağ fon, kənar xətt, oxla kənara çəkilib
+        ...conn.filter((o) => o.source === "real").map((o) => ({ x: o.lon, y: o.lat, xref: "x", yref: "y", text: `<b>${esc(o.id)}</b> (real)`,
+          showarrow: true, arrowhead: 0, arrowwidth: 1, arrowcolor: "#12261A", ax: -70, ay: -46, bgcolor: "rgba(255,255,255,0.95)",
+          bordercolor: "#12261A", borderwidth: 1, borderpad: 4, font: { size: 11.5, color: "#12261A" } }))],
     }, PLOT_CFG);
     if (!el.dataset.pfBound) {
       el.dataset.pfBound = "1";
@@ -2434,11 +2451,12 @@
     box.innerHTML = head + `
       <div class="mini-stats mini-stats-2">
         <div class="mini-stat"><span>İsraf</span><b>${fmtNum(o.waste_kwh)} kVt·s</b><small>${fmtNum(o.waste_pct, 2)}% · ≈ ${fmtNum(o.waste_azn)} AZN</small></div>
-        <div class="mini-stat"><span>Prioritet ${tip("prioritet")}</span><b>${fmtNum(o.priority)}</b><small>əminlik ${fmtNum(o.confidence, 2)}</small></div>
+        <div class="mini-stat"><span>Prioritet ${tip("prioritet")}</span><b>${fmtNum(o.priority)}</b><small>əminlik ${fmtNum(o.confidence, 2)} ${tip("pfconf")}</small></div>
         <div class="mini-stat"><span>BES sinfi</span><b><span class="pf-grade" style="background:${BES_COLORS[o.bes_grade] || "#999"}">${esc(o.bes_grade)}</span></b><small>${fmtNum(o.eui_kwh_m2, 1)} kVt·s/m²</small></div>
         <div class="mini-stat"><span>Qənaət potensialı</span><b>${fmtNum(o.savings_cons_azn)}–${fmtNum(o.savings_base_azn)}</b><small>AZN/il</small></div>
       </div>
-      ${finds.length ? finds.map((f) => `<div class="pf-find"><span>${esc(codeLabel(f.code))}<br><small style="color:#6F8275">${fmtDay(f.start)} – ${fmtDay(f.end)} · ${esc(f.part)}</small></span><b>${fmtNum(f.waste_kwh)} kVt·s</b></div>`).join("")
+      ${finds.length ? finds.slice(0, 4).map((f) => `<div class="pf-find"><span>${esc(codeLabel(f.code))}<br><small style="color:#6F8275">${fmtDay(f.start)} – ${fmtDay(f.end)} · ${esc(f.part)}</small></span><b>${fmtNum(f.waste_kwh)} kVt·s</b></div>`).join("") +
+          (finds.length > 4 ? `<div class="pf-more">+ ${finds.length - 4} tapıntı daha (${fmtNum(finds.slice(4).reduce((s, f) => s + f.waste_kwh, 0))} kVt·s) — İş Masasında</div>` : "")
         : `<div class="pf-find"><span>✓ Problem tapılmadı</span></div>`}
       ${o.source === "sintetik" && o.injected ? `<div class="pf-note">${o.injected.length ? `Sınaq üçün yerləşdirilmiş nasazlıq: ${o.injected.map((i) => esc(i.desc)).join("; ")}.` : "Təmiz obyekt — heç bir nasazlıq yerləşdirilməyib."} Mühərrik bunu bilmir, datadan özü tapır.</div>` : ""}
       ${o.location_note ? `<div class="pf-note">${esc(o.location_note)}</div>` : ""}
@@ -2568,6 +2586,17 @@
   // ---------------- HADİSƏ DİNLƏYİCİLƏRİ (EVENT BINDINGS) ----------------
 
   document.addEventListener("DOMContentLoaded", () => {
+    // T7-4: ⓘ balonu ekran kənarına yaxındırsa içəri çevrilir (balonun eni 260px, mərkəzə görə 130px)
+    const placeTip = (e) => {
+      const t = e.target.closest && e.target.closest(".tip");
+      if (!t) return;
+      const r = t.getBoundingClientRect();
+      const W = document.documentElement.clientWidth;
+      t.classList.toggle("tip-r", r.left + r.width / 2 + 138 > W);
+      t.classList.toggle("tip-l", r.left + r.width / 2 - 138 < 0);
+    };
+    document.addEventListener("mouseover", placeTip);
+    document.addEventListener("focusin", placeTip);
     // Sol menyu naviqasiyası
     document.querySelectorAll("#mainNav .nav-btn").forEach((btn) => {
       btn.addEventListener("click", () => {

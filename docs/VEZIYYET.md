@@ -1,7 +1,7 @@
 # Voltİz — vəziyyət, tarixçə və bilinən problemlər
 
 > Claude Code: sessiyanın əvvəlində bu faylı oxu. Problem düzələndə "Bilinən problemlər"də statusu yenilə; yeni qərar olanda "Qərarlar"a bir sətir əlavə et.
-> Son yenilənmə: 08.12.2026, 07:47
+> Son yenilənmə: 08.12.2026, 08:15
 
 ## 1. Tarixçə (qısa)
 | Tarix | Harada | Nə edildi |
@@ -20,6 +20,7 @@
 | 08.12 07:37 | Claude Code (VS Code) | T6 (7be036d): Nazirlik DEMO portfeli — 30 sintetik obyekt + A/B, oflayn xəritə (Natural Earth), prioritet = israf × əminlik; 51/51 yerləşdirilən nasazlıq tapıldı, 6 təmiz obyektdə 0 tapıntı. Bölmə 8 |
 | 08.12 07:43 | Claude Code (VS Code) | T4 (70ec9f8): 3D — Ctrl+təkər zoom, yük qabarcıqları, "İndi enerji haradadır?", tapıntı zolağında öz rəqəmləri, Fasad default; `yoxla --temizle`. Testlər 30 → 37 |
 | 08.12 07:45 | Claude Code (VS Code) | Nümayiş bazası `demo_hazirla.py` ilə quruldu (köhnə DB → `data/_arxiv/`): A №3 və №4 tədbirlə təsdiqli, "7 epizoddan 5-də normala qayıtdı · 2-i tədbirlə təsdiqli"; server yenidən açıldı |
+| 08.12 08:15 | Claude Code (VS Code) | T7 audit düzəlişləri: portfel əminlik ⓘ, "100 binaya" portfelin real orta israfı ilə (`portfolio_real`), ⓘ balonu overflow-u (34px), BES histoqramı, xəritə etiketi, "≈ −100% (normal həddə)"; headless Edge ilə 1366×768/1568×717 ekran yoxlaması. Testlər 37 → 38 |
 
 ## 2. Qərarlar
 - Voltİz EnerjiGöz-dən **ayrı** məhsuldur; `main` (Streamlit EnerjiGöz) ilə birləşdirilmir. Branch: `voltiz-enterprise`.
@@ -32,6 +33,8 @@
 - **İş günü datadan oxunur, təqvim yalnız ehtiyatdır.** Mətnlər `norm_text`-dən keçir ("İ".lower() problemi); sütun yoxdursa və ya bütün saatlar eyni dəyərdədirsə — B.e.–Cümə təqvimi, `server.log`-da WARNING, dashboard-da `data_warnings` (yalnız xəbərdarlıq olanda), UI-da sarı zolaq. Rəsmi bayram siyahısı hələ əlavə edilmir. A və B-nin yeni nəticələri etalondur (08.12 təsdiq).
 - **M&V statusu dürüstdür (T2):** "təsdiqləndi" yalnız İnsident-də tədbir tarixi + icraçı olanda; tədbir qeydi yoxdursa "normallaşdı (ölçülüb)". UI icraçını avtomatik yazmır (əvvəl "Baş analitik" yazırdı). Qənaət ikiyə bölünür: tədbirlə təsdiqlənmiş qənaət və özü normallaşan; köhnə açarlar (`confirmed_acts` və s.) qalır. Nümayiş bazası `scripts/demo_hazirla.py` ilə qurulur.
 - **Nazirlik portfeli DEMO-dur (T6):** 30 sintetik inzibati obyekt A-nın baza modelindən qurulur (sahə 0.4–2.5×, şəhər temperatur sürüşməsi, səmərəlilik 0.85–1.25×, canlı sınaq nasazlıqları; 6-sı təmiz), hər biri tam pipeline-dan keçir; 4 sənaye obyekti "qoşulmayıb". Adlar anonimdir, yalnız real şəhər koordinatları. Sərhəd: Natural Earth admin-0 (Naxçıvan və Qarabağ daxil, testlə). Prioritet = israf AZN × əminlik (yüksək 1.0, orta 0.7, aşağı 0.4).
+- **Portfel əminliyi (T7)** bütün obyektlərdə eyni formuladır: tapıntıların etibarlılıq səviyyəsinin israfa görə çəkili ortası. Model CV formulaya daxil deyil (daxil edilsə də sintetiklər ~1.00 qalardı: CV(RMSE) 2.1% vs A 10.8%). Dəyişmək — komanda qərarı.
+- **"100 binaya tətbiq etsək" (T7):** `/mv → portfolio_real` portfelin real orta israfı (cəmi israf / cəmi istehlak, 32 obyekt) ilə; portfel keşi yoxdursa köhnə 6% + "fərziyyə" nişanı. Köhnə `portfolio` açarı (6%) qızıl nüsxə üçün qalır; qızıl nüsxə həmişə portfelsiz hesablanır.
 - `/twin` cavabı dəyişdirilmir (qızıl nüsxədədir); 3D üçün yeni məlumat ayrıca `/floor_load`-dadır.
 - Forensika → 3D vurğulama tapıntının `system` sahəsinə görədir; istisnalar `app.js → FINDING_SYSTEMS`-dədir (T4: `SIMUL_HC` → çiller + qazanxana, "isitmə və soyutma eyni anda"). Gün tipi tapıntının dövründən avtomatik seçilir; default görünüş Fasad, fokusda Daxili.
 - **P3 sürəti nəticəni dəyişmir — bit-bit eynidir.** Proses hovuzunda işçilər BLAS-ı 1 iş axını ilə işlədir, azaldılma əsas prosesdə orijinal sıra ilə gedir; model keşi JSON-dur (`float.hex`), yazmazdan əvvəl geri oxunuş yoxlanır. Yeni paket yoxdur (numba/polars yox), Cholesky yox.
@@ -52,6 +55,7 @@
 | P10 | `requests` testlərdə istifadə olunur, amma `requirements.txt`-də yoxdur | Təmiz quraşdırmada testlər düşə bilər | HƏLL EDİLDİ (T5) — `requests==2.34.2` `requirements.txt`-də (.venv versiyası, icazə ilə) |
 | P11 | Windows-da internetsiz ilk quraşdırma (wheels) hələ sınanmayıb | Final günü risk | AÇIQ |
 | P12 | ~~B binasında~~ A və B binalarında (`demo_B_binasi.csv`) `work` sütunu hamısı False → bütün il bir NW rejimi kimi modelləşir. Səbəb (`ingest.py` ~186): CSV-də `İş günü` yazılıb, Python-da `"İ".lower()` → `"i̇"` (i + birləşən nöqtə U+0307), `"iş günü"` ilə uyğun gəlmir; 6192 iş saatı NW sayılır | B-nin tapıntıları və baza modeli yanlış rejimdədir | HƏLL EDİLDİ (T1) — `norm_text` dəyərləri və sütun adlarını normallaşdırır. A-da da səhv var idi: "İş / qeyri-iş günü" sütunu tapılmırdı, təqvim işlənirdi və 21 həftəiçi bayram iş günü sayılırdı (indi 5760 iş saatı). B-də 6192 iş saatı oxunur, model WH/WO/NW. Qızıl nüsxə yeniləndi (A 93 646, B 8 076 kVt·s); `tests/test_ingest_norm.py` |
+| P13 | **Dublikat tapıntı:** Obyekt-076 (sintetik) — yerləşdirilmiş bir gecə kondisioneri epizodu (11–26 iyun) həm NIGHT_AC (3 730 kVt·s), həm CYCLING (3 595 kVt·s) kimi tapılır; israf ikiqat sayılır. Portfeldə 61 tapıntı = 51 yerləşdirilmiş + A 7 + B 2 + bu 1 | Portfel cəmi ≈3 600 kVt·s (0.6%) çoxdur; real binada eyni ola bilər | AÇIQ — detektorlar arası üst-üstə düşmə yoxlaması forensikada yoxdur; düzəliş A/B rəqəmlərini dəyişə bilər → komanda qərarı |
 
 ## 4. Diaqnostika və jurnallar
 | Nə | Harada |

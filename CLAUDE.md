@@ -13,7 +13,7 @@ Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.p
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
 .venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
-python -m unittest discover -s tests    # 37 test, ≈1–2 dəq
+python -m unittest discover -s tests    # 38 test, ≈1–2 dəq
 python scripts/qizil_nusxe.py --muqayise  # nəticə dəyişməyibmi? → "FƏRQ YOX"
 python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
 python scripts/portfel_qur.py    # Nazirlik DEMO portfeli → data/portfel/ (bir dəfə, ~75 san)
@@ -50,7 +50,7 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `static/twin3d.js` | three.js 3D bina görünüşü (ES modul, `app.js` onu `import()` ilə yükləyir; WebGL yoxdursa Plotly qalır) |
 | `static/vendor/geo/azerbaijan.geojson` | Natural Earth 1:10m admin-0 (public domain), Naxçıvan və Qarabağ daxil — `tests/test_portfel.py` yoxlayır |
 | `static/vendor/three/` | three.js r186 (MIT) + OrbitControls, GLTFLoader; `index.html`-də importmap. CDN yoxdur |
-| `tests/test_voltiz.py` | 8 test (API, ixrac, oflayn/token invariantları) |
+| `tests/test_voltiz.py` | 9 test (API, ixrac, oflayn/token invariantları, portfel proyeksiyası) |
 | `tests/test_bina.py` | 6 test (GLB başlığı/node-lar/extras, ölçü < 3 MB, fərziyyələr, yük cəmi, endpoint < 5 san) |
 | `tests/test_baseline_parallel.py`, `tests/test_model_cache.py` | 9 test: paralel = ardıcıl (bit-bit), fallback; keş miss→hit eyni, açar data/kod ilə dəyişir |
 | `tests/test_portfel.py` | 6 test: sərhəd nöqtələri, sabit seed + anonim adlar, anomaliyalı/təmiz obyekt real pipeline, portfel API |

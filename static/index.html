@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Voltİz Enterprise — Analitik Enerji İş Masası &amp; IPMVP M&amp;V</title>
-  <link rel="stylesheet" href="/static/styles.css?v=15" />
+  <link rel="stylesheet" href="/static/styles.css?v=17" />
   <script src="/static/vendor/plotly.min.js"></script>
   <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js","three/addons/":"/static/vendor/three/addons/"}}</script>
 </head>
@@ -550,7 +550,7 @@
                   <button class="seg-btn" data-mode="bes">BES sinfi</button>
                 </div>
               </div>
-              <div id="pfMap" style="width:100%;height:470px;"></div>
+              <div id="pfMap" style="width:100%;height:520px;"></div>
             </div>
             <div class="panel pf-card" id="pfCard"></div>
           </div>
@@ -563,7 +563,7 @@
             </div>
             <div class="table-wrap">
               <table class="data-table" id="pfRankTable">
-                <thead><tr><th>#</th><th>Obyekt</th><th>Şəhər</th><th>Sahə, m²</th><th>İsraf, kVt·s</th><th>İsraf, AZN</th><th>Əminlik</th><th>Prioritet</th><th>BES</th><th></th></tr></thead>
+                <thead><tr><th>#</th><th>Obyekt</th><th>Şəhər</th><th>Sahə, m²</th><th>İsraf, kVt·s</th><th>İsraf, AZN</th><th>Əminlik <span id="pfConfTip"></span></th><th>Prioritet</th><th>BES</th><th></th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -626,6 +626,6 @@
     <div class="boot-status" id="bootStatus">Fiziki baza modeli qurulur…</div>
     <div class="boot-foot">ENERGY &amp; AI HACKATHON 2026 · ON-PREM</div>
   </div>
-  <script src="/static/app.js?v=17"></script>
+  <script src="/static/app.js?v=20"></script>
 </body>
 </html>

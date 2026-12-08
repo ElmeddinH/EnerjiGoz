@@ -65,6 +65,8 @@ def _run(incidents: list[dict[str, Any]], tmp_dir: Path) -> tuple[dict[str, dict
 
     store = storage.OperationalStore(tmp_dir / "golden.db")
     server.STORE = store
+    server.PORTFEL_DIR = tmp_dir / "portfel_yoxdur"  # T7-3: portfolio_real həmişə fərziyyə variantı — lokal portfel keşindən asılı deyil
+    server._PORTFEL_CACHE.update(mtime=None, data=None)
     server.WORKSPACE_CACHE.clear()
     server._bootstrap_default_workspaces()
     if incidents:

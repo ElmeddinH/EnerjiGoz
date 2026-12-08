@@ -92,5 +92,10 @@ GÖRÜNÜŞ (yeni bölmə "Portfel", relsdə yeni ikon; mövcud id-lərə toxunm
 MVP ölçüsü: 25–40 obyekt (precompute vaxtı ~5 san × N; noutbukda bir dəfə).
 PLANDA VER: fayllar, sintetik variant metodikası (nə dəyişir, necə), precompute vaxtı, risk, vaxt təxmini. Təsdiq gözlə.
 
+
+## T7 — Audit (Chrome, 08:00) düzəlişləri ✅ (1-ci bənd: qərar komandada)
+1) Portfel əminliyi: formul A ilə eynidir → ⓘ izahı; 2) 61 = 51 + 7 + 2 + 1 dublikat (HESABAT); 3) "100 binaya tətbiq etsək" portfelin real orta israfı ilə;
+4) portfel üfüqi overflow; 5) BES histoqramı; 6) xəritə etiketi + boş yer; 7) "≈ −100% (normal həddə)"; 8) 3D və portfel brauzerdə (headless Edge) yoxlandı.
+
 ---
 Hamısı bitəndə: `DEMO_HAZIRLA.bat` işlət, server restart, mənə "Ctrl+F5 et" de. VEZIYYET.md-ni yenilə, push.

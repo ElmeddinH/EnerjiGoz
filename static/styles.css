@@ -185,13 +185,14 @@ html, body {
   padding: 4px 11px; font-size: 12px; font-weight: 650; cursor: pointer; font-family: inherit; }
 .chip:hover { background: var(--surface-tint); }
 .chip.active { background: var(--forest-700); border-color: var(--forest-700); color: #fff; }
-.pf-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }
+.pf-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.pf-card .pf-more { font-size: 12px; color: var(--ink-3); padding: 6px 0; border-top: 1px solid var(--line); }
 .pf-card h3 { margin: 4px 0 6px; font-size: 16px; }
 .pf-card .pf-meta { font-size: 12.5px; color: var(--ink-3); margin-bottom: 10px; }
 .pf-card .pf-find { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; padding: 6px 0; border-top: 1px solid var(--line); }
 .pf-card .pf-note { font-size: 12px; color: var(--ink-3); margin-top: 10px; line-height: 1.4; }
 .pf-grade { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: #fff; font-weight: 800; font-size: 12.5px; }
-.pf-bes-dist { display: flex; gap: 4px; align-items: flex-end; height: 34px; margin-top: 4px; }
+.pf-bes-dist { display: flex; gap: 4px; align-items: flex-end; height: 54px; margin-top: 8px; } /* T7-5: rəqəm + 22px sütun + hərf başlığa dəymir */
 .pf-bes-dist div { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; font-size: 10px; font-weight: 700; color: var(--ink-3); }
 .pf-bes-dist i { display: block; width: 100%; border-radius: 3px 3px 0 0; min-height: 2px; }
 .pf-prob { display: grid; grid-template-columns: minmax(0, 1fr) 120px 110px; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
@@ -392,12 +393,16 @@ input[type=file]::file-selector-button {
 }
 .kpi-glass .tip { background: rgba(255,255,255,.16); color: #fff; }
 .tip::after {
-  content: attr(data-tip); position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%) translateY(4px);
+  content: none; position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%) translateY(4px);
   width: 260px; background: var(--forest-900); color: #F2F7EE; padding: 10px 12px; border-radius: 12px; box-shadow: var(--shadow-float);
   font: 500 12.5px/1.45 var(--font); font-style: normal; text-transform: none; letter-spacing: 0; text-align: left; white-space: normal;
   opacity: 0; pointer-events: none; transition: opacity .12s, transform .12s; z-index: 80;
 }
-.tip:hover::after, .tip:focus::after { opacity: 1; transform: translateX(-50%) translateY(0); }
+.tip:hover::after, .tip:focus::after { content: attr(data-tip); opacity: 1; transform: translateX(-50%) translateY(0); }
+/* T7-4: gizli balon layout-da yer tutmur (əvvəl opacity:0 ilə sağ kənardakı ⓘ səhifəni 34px enə itələyirdi);
+   kənara yaxın ⓘ-də balon içəri çevrilir (app.js → mouseenter) */
+.tip.tip-r::after, .tip.tip-r:hover::after, .tip.tip-r:focus::after { left: auto; right: -8px; transform: none; }
+.tip.tip-l::after, .tip.tip-l:hover::after, .tip.tip-l:focus::after { left: -8px; transform: none; }
 .kpi-glass .kpi-tile:first-child .tip::after { left: 0; transform: translateY(4px); }
 .kpi-glass .kpi-tile:first-child .tip:hover::after { transform: none; }
 .kpi-glass .kpi-tile:last-child .tip::after { left: auto; right: -8px; transform: translateY(4px); }

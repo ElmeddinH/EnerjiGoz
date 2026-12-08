@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Voltİz Enterprise — Analitik Enerji İş Masası &amp; IPMVP M&amp;V</title>
-  <link rel="stylesheet" href="/static/styles.css?v=8" />
+  <link rel="stylesheet" href="/static/styles.css?v=9" />
   <script src="/static/vendor/plotly.min.js"></script>
   <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js","three/addons/":"/static/vendor/three/addons/"}}</script>
 </head>
@@ -199,7 +199,10 @@
                   <h2 class="panel-title" id="fdTitle">Tapıntı seçin</h2>
                   <p class="panel-subtitle" id="fdMeta">—</p>
                 </div>
-                <button class="btn btn-primary" id="btnJumpIncident">⚡ İş Sifarişinə Keç</button>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button class="btn" id="btnJumpTwin3d" title="Bu tapıntının avadanlığını 3D binada göstər (simulyasiya)">3D-də göstər</button>
+                  <button class="btn btn-primary" id="btnJumpIncident">⚡ İş Sifarişinə Keç</button>
+                </div>
               </div>
               <div class="mini-stats" id="fdStats"></div>
               <div id="fdPhysBanner" class="phys-banner"></div>
@@ -287,6 +290,10 @@
                 </div>
                 <button class="btn btn-sm" id="twin3dHome">Ümumi görünüş</button>
                 <button class="btn btn-sm" id="twin3dSimple" aria-pressed="false" title="Kölgələri söndürür — zəif kompüterdə daha axıcı">Sadə rejim</button>
+              </div>
+              <div class="twin3d-focus" id="twin3dFocus" hidden>
+                <span id="twin3dFocusText"></span>
+                <button type="button" id="twin3dFocusClear" title="Vurğunu sil">×</button>
               </div>
               <div class="twin3d-legend" id="twin3dLegend"></div>
               <div class="twin3d-tip" id="twin3dTip" hidden></div>
@@ -569,6 +576,6 @@
     <div class="boot-status" id="bootStatus">Fiziki baza modeli qurulur…</div>
     <div class="boot-foot">ENERGY &amp; AI HACKATHON 2026 · ON-PREM</div>
   </div>
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
 </body>
 </html>

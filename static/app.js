@@ -86,6 +86,9 @@
     twin3dWs: null,
     twin3dFailed: false,
     twin3dXray: new URLSearchParams(location.search).get("gorunus") !== "fasad",
+    twinFocusSystem: null, // Forensika → 3D: vurğulanan sistem (tapıntının "system" sahəsi)
+    twinFocusFinding: null,
+    twinFocusPending: false,
   };
 
   function $(sel) {
@@ -1409,6 +1412,10 @@
     }
     const prof = fl.profiles[slug];
     const h = TWIN_HOUR;
+    if (state.twinFocusSystem && state.twinFocusSystem !== sys) {
+      state.twinFocusSystem = null; // istifadəçi filtri əl ilə dəyişdi
+      state.twinFocusFinding = null;
+    }
     let floors;
     let peak;
     let note = "";
@@ -1437,12 +1444,48 @@
         cls: state.twinFocusSystem === e.system ? "focus" : "",
       }))
     );
+    if (state.twinFocusSystem) {
+      if (state.twinFocusPending) {
+        state.twinFocusPending = false;
+        ctl.focusSystem(state.twinFocusSystem);
+      }
+    } else {
+      ctl.clearFocus();
+    }
+    renderTwinFocusBanner(prof);
     const what = sys === "all" ? "bütün sistemlər" : esc(sysLabel(sys));
     legend.innerHTML = `
       <b>${esc(prof.label)} · saat ${String(h).padStart(2, "0")}:00</b> — mərtəbə rəngi: ${what}, simulyasiya yükü
       ${peak > 0 ? `<div class="scale"></div><div class="scale-row"><span>0 kVt</span><span>${fmtNum(peak, 1)} kVt (gün ərzində mərtəbə maksimumu)</span></div>` : ""}
       ${note ? `<div class="note">${note}</div>` : ""}
       <div class="note">Bina sahə, mərtəbə və otaq sayından avtomatik qurulub — real kontur deyil. Yük bölgüsü fərziyyədir.</div>`;
+  }
+
+  function renderTwinFocusBanner(prof) {
+    const box = $("#twin3dFocus");
+    const sys = state.twinFocusSystem;
+    const f = sys && state.forensics && (state.forensics.findings || []).find((x) => x.no === state.twinFocusFinding);
+    if (!sys || !f) {
+      box.hidden = true;
+      return;
+    }
+    const nodes = prof.equipment.filter((e) => e.system === sys);
+    const where = nodes.length
+      ? nodes.map((e) => `${esc(EQUIP_NODE_LABEL[e.id] || e.id)} (${fmtNum(e.kw[TWIN_HOUR], 1)} kVt)`).join(", ")
+      : "mərtəbələr üzrə paylanmış — ayrıca qurğu yoxdur";
+    $("#twin3dFocusText").innerHTML = `Tapıntı №${f.no} · ${esc(codeLabel(f.code))} → <b>${esc(sysLabel(sys))}</b>: ${where}`;
+    box.hidden = false;
+  }
+
+  function focusFindingIn3d() {
+    const f = ((state.forensics && state.forensics.findings) || []).find((x) => x.no === state.selectedFindingNo);
+    if (!f || !f.system) return;
+    state.twinFocusSystem = f.system;
+    state.twinFocusFinding = f.no;
+    state.twinFocusPending = true;
+    const sel = $("#twinSysFilter");
+    if (Array.from(sel.options).some((o) => o.value === f.system)) sel.value = f.system;
+    switchView("twin");
   }
 
   function twin3dHover(info, x, y) {
@@ -2177,6 +2220,15 @@
       });
     });
 
+    // Forensikadan 3D binaya keçid: tapıntının sistemi vurğulanır
+    $("#btnJumpTwin3d").addEventListener("click", focusFindingIn3d);
+    $("#twin3dFocusClear").addEventListener("click", () => {
+      state.twinFocusSystem = null;
+      state.twinFocusFinding = null;
+      $("#twinSysFilter").value = "all";
+      renderTwin3d();
+    });
+
     // Forensikadan İnsidentə keçid
     $("#btnJumpIncident").addEventListener("click", () => {
       switchView("incidents");
@@ -2274,9 +2326,18 @@
     bindCommandPalette();
     setTimeout(hideBoot, 90000); // ehtiyat: server cavab verməsə belə overlay ilişməsin
     // ?bolme=twin — bölməni birbaşa açır (nümayiş linki və ekran görüntüsü üçün)
-    const startView = new URLSearchParams(location.search).get("bolme");
+    // ?tapinti=4 — həmin tapıntının avadanlığını 3D binada vurğulayır
+    const qs = new URLSearchParams(location.search);
+    const startView = qs.get("bolme");
+    const startFinding = Number(qs.get("tapinti"));
     initWorkspaces().then(() => {
-      if (startView && document.getElementById(`view-${startView}`)) switchView(startView);
+      if (startFinding && state.forensics && (state.forensics.findings || []).some((f) => f.no === startFinding)) {
+        state.selectedFindingNo = startFinding;
+        renderForensicsView();
+        focusFindingIn3d();
+      } else if (startView && document.getElementById(`view-${startView}`)) {
+        switchView(startView);
+      }
     });
   });
 })();

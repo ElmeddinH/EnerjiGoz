@@ -7,8 +7,66 @@ import numpy as np
 import pandas as pd
 
 from .baseline import BaselineModel
+from .bina_qur import MARKER_NODES, YUK_BOLGUSU
 from .forensics import ForensicsBundle
 from .ingest import BuildingDataset, CANONICAL_EQUIP, EQUIP_LABELS
+
+DISCLAIMER = "Simulyasiya: baş sayğac və illik alt-sayğac paylarına əsasən fiziki iş rejimi modeli (real otaq sayğacı deyil)."
+
+
+def compute_floor_load(twin_data: dict[str, Any], floors: int) -> dict[str, Any]:
+    """3D bina üçün: typical_profiles-in hər saatını mərtəbələrə və avadanlıq markerlərinə böl.
+
+    Yeni əmsal yoxdur (bina_qur.YUK_BOLGUSU): paylanan yüklər mərtəbələr arasında bərabər
+    (mərtəbə sahələri eynidir), ahu_vav N mərtəbə qurğusu + 1 mərkəzi AHU arasında bərabər,
+    server_ac 1-ci mərtəbəyə, chiller_vrf dama, boiler_pumps zirzəmiyə. Cəm saxlanılır:
+    mərtəbələr + markerlər = typical_profiles cəmi.
+    """
+    n = max(int(floors), 1)
+    marker_of = {sys: node for node, (sys, _) in MARKER_NODES.items()}
+    profiles_out: dict[str, Any] = {}
+    for slug, prof in (twin_data.get("typical_profiles") or {}).items():
+        series = {k: [float(x) for x in v["kw"]] for k, v in prof["series"].items()}
+        hours = list(prof["hours"])
+        per_floor = [{k: [0.0] * len(hours) for k in series} for _ in range(n)]
+        markers = {node: [0.0] * len(hours) for node in MARKER_NODES}
+        for sys_key, kw in series.items():
+            for h, v in enumerate(kw):
+                if sys_key in ("lighting_it", "heaters_plugs"):
+                    for f in range(n):
+                        per_floor[f][sys_key][h] = v / n
+                elif sys_key == "ahu_vav":
+                    share = v / (n + 1)
+                    for f in range(n):
+                        per_floor[f][sys_key][h] = share
+                    markers["ahu_vav__dam"][h] = share
+                elif sys_key == "server_ac":
+                    per_floor[0][sys_key][h] = v
+                elif sys_key in marker_of:
+                    markers[marker_of[sys_key]][h] = v
+        profiles_out[slug] = {
+            "label": prof.get("label", slug),
+            "floors": [
+                {
+                    "floor": f + 1,
+                    "total_kw": [round(sum(per_floor[f][k][h] for k in series), 3) for h in range(len(hours))],
+                    "systems": {k: [round(x, 3) for x in per_floor[f][k]] for k in series if any(per_floor[f][k])},
+                }
+                for f in range(n)
+            ],
+            "markers": [
+                {"id": node, "system": MARKER_NODES[node][0], "location": MARKER_NODES[node][1], "kw": [round(x, 3) for x in kw]}
+                for node, kw in markers.items()
+            ],
+            "total_kw": [round(sum(series[k][h] for k in series), 3) for h in range(len(hours))],
+        }
+    return {
+        "disclaimer": DISCLAIMER + " Mərtəbə və avadanlıq bölgüsü fərziyyədir (bina.json → ferziyyeler).",
+        "floors": n,
+        "hours": list(range(24)),
+        "rules": YUK_BOLGUSU,
+        "profiles": profiles_out,
+    }
 
 
 def simulate_equipment_and_twin(bds: BuildingDataset, model: BaselineModel, bundle: ForensicsBundle) -> dict[str, Any]:
@@ -150,7 +208,7 @@ def simulate_equipment_and_twin(bds: BuildingDataset, model: BaselineModel, bund
             })
 
     return {
-        "disclaimer": "Simulyasiya: baş sayğac və illik alt-sayğac paylarına əsasən fiziki iş rejimi modeli (real otaq sayğacı deyil).",
+        "disclaimer": DISCLAIMER,
         "building_meta": {
             "building_name": bds.building_name,
             "area_m2": round(bds.area_m2, 1),

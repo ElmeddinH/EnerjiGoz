@@ -16,7 +16,7 @@ import math
 import struct
 from typing import Any
 
-GENERATOR_VERSION = "2"   # dəyişəndə data/bina_cache avtomatik yenilənir
+GENERATOR_VERSION = "3"   # dəyişəndə data/bina_cache avtomatik yenilənir
 
 SYSTEMS = ("chiller_vrf", "ahu_vav", "boiler_pumps", "heaters_plugs", "lighting_it", "server_ac")
 
@@ -424,6 +424,9 @@ def build(area_m2: float, floors: int, rooms_per_floor: int, name: str = "Bina")
             "zirzemi_ve_dam": "texniki zirzəmi və dam mərtəbə sayına daxil deyil",
             "avadanliq_yerleri": AVADANLIQ_YERLERI,
             "yuk_bolgusu": YUK_BOLGUSU,
+            "ahu_vav_qurgu_sayi": floors + 1,
+            "ahu_vav_bolgu": (f"{floors} mərtəbə AHU/VAV qurğusu + 1 mərkəzi AHU (dam) = {floors + 1} qurğu; "
+                              f"ahu_vav yükünün hər qurğuya 1/{floors + 1} payı düşür (qurğu gücləri eyni fərz edilir)"),
         },
     }
     root_extras = {"status": meta["status"], "version": GENERATOR_VERSION, "ferziyyeler_bax": "bina.json → ferziyyeler"}

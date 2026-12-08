@@ -111,8 +111,8 @@
     twin3d: null, // three.js görünüşü (static/twin3d.js)
     twin3dWs: null,
     twin3dFailed: false,
-    twin3dXray: new URLSearchParams(location.search).get("gorunus") !== "fasad",
-    twinFocusSystem: null, // Forensika → 3D: vurğulanan sistem (tapıntının "system" sahəsi)
+    twin3dXray: new URLSearchParams(location.search).get("gorunus") === "daxili", // default: Fasad; tapıntı fokusunda Daxili
+    twinFocusSystems: null, // Forensika → 3D: vurğulanan sistemlər (FINDING_SYSTEMS və ya tapıntının "system" sahəsi)
     twinFocusFinding: null,
     twinFocusPending: false,
   };
@@ -1428,7 +1428,7 @@
     const enc = encodeURIComponent(wsId);
     const p = (async () => {
       try {
-        const mod = await import("/static/twin3d.js?v=8");
+        const mod = await import("/static/twin3d.js?v=9");
         if (state.twin3d) {
           state.twin3d.dispose();
           state.twin3d = null;
@@ -1480,8 +1480,8 @@
     }
     const prof = fl.profiles[slug];
     const h = TWIN_HOUR;
-    if (state.twinFocusSystem && state.twinFocusSystem !== sys) {
-      state.twinFocusSystem = null; // istifadəçi filtri əl ilə dəyişdi
+    if (state.twinFocusSystems && sys !== "all" && !state.twinFocusSystems.includes(sys)) {
+      state.twinFocusSystems = null; // istifadəçi filtri əl ilə dəyişdi
       state.twinFocusFinding = null;
     }
     let floors;
@@ -1509,51 +1509,109 @@
         id: e.id,
         system: e.system,
         text: `${EQUIP_NODE_LABEL[e.id] || e.id} · ${fmtNum(e.kw[h], 1)} kVt`,
-        cls: state.twinFocusSystem === e.system ? "focus" : "",
+        cls: state.twinFocusSystems && state.twinFocusSystems.includes(e.system) ? "focus" : "",
       }))
     );
-    if (state.twinFocusSystem) {
+    if (state.twinFocusSystems) {
       if (state.twinFocusPending) {
         state.twinFocusPending = false;
-        ctl.focusSystem(state.twinFocusSystem);
+        ctl.focusSystem(state.twinFocusSystems);
       }
     } else {
       ctl.clearFocus();
     }
     renderTwinFocusBanner(prof);
+    renderTwinWhere(prof);
     const what = sys === "all" ? "bütün sistemlər" : esc(sysLabel(sys));
     legend.innerHTML = `
       <b>${esc(prof.label)} · saat ${String(h).padStart(2, "0")}:00</b> — mərtəbə rəngi: ${what}, simulyasiya yükü
       ${peak > 0 ? `<div class="scale"></div><div class="scale-row"><span>0 kVt</span><span>${fmtNum(peak, 1)} kVt (gün ərzində mərtəbə maksimumu)</span></div>` : ""}
       ${note ? `<div class="note">${note}</div>` : ""}
+      <div class="note">Mərtəbə yükü sahəyə görə bərabər bölünüb (fərziyyə) — ona görə mərtəbələr eyni rəngdədir. Qabarcıq ölçüsü — qurğunun bu saatdakı yükü.</div>
       <div class="note">Bina sahə, mərtəbə və otaq sayından avtomatik qurulub — real kontur deyil. Yük bölgüsü fərziyyədir.</div>`;
+  }
+
+  // Tapıntı → 3D sistem(lər) xəritəsi: əksər tapıntı öz "system" sahəsinə; bəziləri bir neçə sistemə
+  const FINDING_SYSTEMS = {
+    SIMUL_HC: { systems: ["chiller_vrf", "boiler_pumps"], note: "isitmə və soyutma eyni anda" },
+  };
+  function findingSystems(f) {
+    return (FINDING_SYSTEMS[f.code] && FINDING_SYSTEMS[f.code].systems) || (f.system ? [f.system] : []);
+  }
+  // Gün tipi tapıntının dövründən: noy–mar qış, iyn–sen yay; keçid ayları ən yaxın mövsümə (apr → qış, may/okt → yay)
+  function profileForFinding(f) {
+    if (f.code === "WEEKEND" || f.part === "qeyri-iş günü") return "non_workday";
+    const a = new Date(f.start), b = new Date(f.end);
+    const mid = new Date((a.getTime() + b.getTime()) / 2);
+    const m = mid.getMonth() + 1;
+    return [11, 12, 1, 2, 3, 4].includes(m) ? "winter_workday" : "summer_workday";
   }
 
   function renderTwinFocusBanner(prof) {
     const box = $("#twin3dFocus");
-    const sys = state.twinFocusSystem;
-    const f = sys && state.forensics && (state.forensics.findings || []).find((x) => x.no === state.twinFocusFinding);
-    if (!sys || !f) {
+    const systems = state.twinFocusSystems;
+    const f = systems && state.forensics && (state.forensics.findings || []).find((x) => x.no === state.twinFocusFinding);
+    if (!systems || !f) {
       box.hidden = true;
       return;
     }
-    const nodes = prof.equipment.filter((e) => e.system === sys);
+    const nodes = prof.equipment.filter((e) => systems.includes(e.system));
     const where = nodes.length
-      ? nodes.map((e) => `${esc(EQUIP_NODE_LABEL[e.id] || e.id)} (${fmtNum(e.kw[TWIN_HOUR], 1)} kVt)`).join(", ")
-      : "mərtəbələr üzrə paylanmış — ayrıca qurğu yoxdur";
-    $("#twin3dFocusText").innerHTML = `Tapıntı №${f.no} · ${esc(codeLabel(f.code))} → <b>${esc(sysLabel(sys))}</b>: ${where}`;
+      ? nodes.map((e) => `${esc(EQUIP_NODE_LABEL[e.id] || e.id)}`).join(", ")
+      : "mərtəbələr üzrə paylanmış";
+    const extra = FINDING_SYSTEMS[f.code] ? ` · <b>${esc(FINDING_SYSTEMS[f.code].note)}</b>` : "";
+    const days = f.code === "WEEKEND" ? "hər həftəsonu və bayram" : `${daysSpan(f.start, f.end)} gün`;
+    const todo = (f.checklist || [])[0];
+    $("#twin3dFocusText").innerHTML = `<b>№${f.no} · ${esc(codeLabel(f.code))}</b>${extra} → ${where}<br>
+      <span class="tf-nums">+${fmtNum(f.mean_excess_kw, 1)} kVt orta · ${days} · ${fmtNum(f.waste_kwh)} kVt·s · ≈ ${fmtNum(f.waste_azn)} AZN</span>
+      ${todo ? `<br><span class="tf-todo">Nə etməli: ${esc(todo)}</span>` : ""}`;
     box.hidden = false;
+  }
+
+  // "İndi enerji haradadır": Dam / Mərtəbələr / Zirzəmi / Server — /floor_load-dan, seçilmiş saatda (cəm = bina yükü)
+  function renderTwinWhere(prof) {
+    const box = $("#twin3dWhere");
+    if (!box) return;
+    const h = TWIN_HOUR;
+    const eqKw = (pred) => prof.equipment.filter(pred).reduce((a, e) => a + (e.kw[h] || 0), 0);
+    const server = prof.floors.reduce((a, f) => a + ((f.systems.server_ac && f.systems.server_ac[h]) || 0), 0);
+    const floorsAll = prof.floors.reduce((a, f) => a + (f.total_kw[h] || 0), 0);
+    const groups = [
+      { k: "Dam", kw: eqKw((e) => e.id.endsWith("__dam")) },
+      { k: "Mərtəbələr", kw: floorsAll - server },
+      { k: "Zirzəmi", kw: eqKw((e) => e.id.endsWith("__zirzemi")) },
+      { k: "Server", kw: server },
+    ];
+    const tot = groups.reduce((a, g) => a + g.kw, 0) || 1;
+    box.innerHTML = `<b>İndi enerji haradadır?</b> <small>${String(h).padStart(2, "0")}:00 · ${fmtNum(tot, 0)} kVt</small>` +
+      groups.map((g) => `<div class="tw-row"><span>${g.k}</span><div class="tw-bar"><i style="width:${((100 * g.kw) / tot).toFixed(1)}%"></i></div><b>${fmtNum((100 * g.kw) / tot, 0)}%</b></div>`).join("") +
+      `<small>Simulyasiya · bölgü fərziyyədir</small>`;
   }
 
   function focusFindingIn3d() {
     const f = ((state.forensics && state.forensics.findings) || []).find((x) => x.no === state.selectedFindingNo);
-    if (!f || !f.system) return;
-    state.twinFocusSystem = f.system;
+    if (!f) return;
+    const systems = findingSystems(f);
+    if (!systems.length) return;
+    state.twinFocusSystems = systems;
     state.twinFocusFinding = f.no;
     state.twinFocusPending = true;
     const sel = $("#twinSysFilter");
-    if (Array.from(sel.options).some((o) => o.value === f.system)) sel.value = f.system;
+    sel.value = systems.length === 1 && Array.from(sel.options).some((o) => o.value === systems[0]) ? systems[0] : "all";
+    const ps = $("#twinProfileSelect");
+    const slug = profileForFinding(f);
+    if (Array.from(ps.options).some((o) => o.value === slug) && ps.value !== slug) {
+      ps.value = slug;
+      renderTwinProfile();
+    }
+    setTwinXray(true); // fokusda Daxili görünüş
     switchView("twin");
+  }
+
+  function setTwinXray(on) {
+    state.twin3dXray = !!on;
+    document.querySelectorAll("#twin3dViewGroup .seg-btn").forEach((b) => b.classList.toggle("active", (b.dataset.view3d === "xray") === state.twin3dXray));
+    if (state.twin3d) state.twin3d.setXray(state.twin3dXray);
   }
 
   function twin3dHover(info, x, y) {
@@ -2556,7 +2614,7 @@
     // Forensikadan 3D binaya keçid: tapıntının sistemi vurğulanır
     $("#btnJumpTwin3d").addEventListener("click", focusFindingIn3d);
     $("#twin3dFocusClear").addEventListener("click", () => {
-      state.twinFocusSystem = null;
+      state.twinFocusSystems = null;
       state.twinFocusFinding = null;
       $("#twinSysFilter").value = "all";
       renderTwin3d();

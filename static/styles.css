@@ -448,7 +448,7 @@ input[type=file]::file-selector-button {
 
 /* 3D Rəqəmsal Əkiz (three.js) — parametrik bina, simulyasiya yükü */
 .twin3d-controls { display: flex; gap: 8px; flex-wrap: wrap; }
-.twin3d-host { position: relative; height: 560px; border-radius: var(--r-md); overflow: hidden;
+.twin3d-host { position: relative; height: min(620px, 68vh); border-radius: var(--r-md); overflow: hidden;
   background: linear-gradient(180deg, #F7FAF5 0%, #E9F0E5 100%); border: 1px solid var(--line); }
 .twin3d-host[hidden] { display: none; }
 .twin3d-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
@@ -485,10 +485,25 @@ input[type=file]::file-selector-button {
 .twin3d-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 4;
   font-weight: 700; color: var(--ink-2); background: rgba(247,250,245,.85); }
 .twin3d-host[data-loaded="true"] .twin3d-loading { display: none; }
-@media (max-width: 900px) { .twin3d-host { height: 420px; } .twin3d-legend { max-width: 240px; } }
-.twin3d-focus { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 10px;
-  max-width: calc(100% - 40px); background: var(--lime); color: var(--forest-900); border: 1px solid var(--lime-strong);
-  font-size: 12.5px; padding: 6px 8px 6px 14px; border-radius: var(--pill); box-shadow: var(--shadow-float); }
+@media (max-width: 900px) { .twin3d-host { height: 420px; } .twin3d-legend { max-width: 240px; } .twin3d-where { display: none; } }
+.twin3d-focus { position: absolute; top: 52px; left: 12px; z-index: 3; display: flex; align-items: center; gap: 12px;
+  max-width: calc(100% - 250px); background: #fff; color: var(--ink); border: 2px solid #B8502F; border-left-width: 6px;
+  font-size: 12.5px; line-height: 1.45; padding: 8px 10px 8px 14px; border-radius: 14px; box-shadow: var(--shadow-float);
+  animation: tfPulse 2.4s ease-in-out infinite; }
+.twin3d-focus .tf-nums { color: #B8502F; font-weight: 800; }
+.twin3d-focus .tf-todo { color: var(--ink-2); }
+@keyframes tfPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(184,80,47,.28), var(--shadow-float); } 50% { box-shadow: 0 0 0 7px rgba(184,80,47,0), var(--shadow-float); } }
+@media (prefers-reduced-motion: reduce) { .twin3d-focus { animation: none; } }
+.twin3d-hint { position: absolute; right: 12px; bottom: 12px; z-index: 3; font-size: 11px; font-weight: 700; color: var(--ink-3);
+  background: rgba(255,255,255,.85); padding: 4px 10px; border-radius: var(--pill); pointer-events: none; }
+.twin3d-where { position: absolute; right: 12px; top: 52px; z-index: 3; width: 210px; background: rgba(255,255,255,.94);
+  border: 1px solid var(--line); border-radius: 12px; padding: 9px 11px; font-size: 11.5px; box-shadow: var(--shadow-card); }
+.twin3d-where:empty { display: none; }
+.twin3d-where small { color: var(--ink-3); font-size: 10.5px; }
+.twin3d-where .tw-row { display: grid; grid-template-columns: 74px 1fr 34px; gap: 6px; align-items: center; margin-top: 5px; }
+.twin3d-where .tw-bar { height: 7px; background: var(--surface-soft); border-radius: 99px; overflow: hidden; border: 1px solid var(--line); }
+.twin3d-where .tw-bar i { display: block; height: 100%; background: linear-gradient(90deg, #E3B341, #B8502F); }
+.twin3d-where .tw-row b { text-align: right; }
 .twin3d-focus[hidden] { display: none; }
 .twin3d-focus button { border: none; background: var(--forest-900); color: var(--lime); width: 22px; height: 22px; border-radius: 50%;
   cursor: pointer; font-size: 14px; line-height: 1; flex: none; }

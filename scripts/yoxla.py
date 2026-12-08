@@ -4,6 +4,7 @@
     python scripts/yoxla.py            # mühit + statik yoxlama + API + jurnallar (~30-60 san)
     python scripts/yoxla.py --tests    # üstəlik bütün unittest-lər
     python scripts/yoxla.py --tez      # API-ni keç, yalnız mühit/statik/jurnallar
+    python scripts/yoxla.py --temizle  # köhnə jurnalları logs/_arxiv/<tarix>/-ə köçür (nümayişdən əvvəl təmiz jurnal)
 
 Nəticə ekrana və logs/yoxlama_son.md faylına yazılır. Heç bir xarici şəbəkə istifadə olunmur.
 Token və .env məzmunu heç vaxt çap edilmir (yalnız "var/yoxdur").
@@ -200,12 +201,35 @@ def run_tests() -> None:
     add("testlər", r.returncode == 0, f"{' | '.join(tail)} · {time.time() - t0:.0f} san")
 
 
+def clean_logs() -> int:
+    """Jurnalları arxivləyir: surət logs/_arxiv/<tarix>/-ə, orijinal sıfırlanır (işləyən server append rejimində yazmağa davam edir)."""
+    import shutil  # noqa: PLC0415
+
+    dst = LOG_DIR / "_arxiv" / time.strftime("%Y%m%d_%H%M%S")
+    moved = []
+    for f in sorted(LOG_DIR.glob("*.log*")):
+        if not f.is_file():
+            continue
+        dst.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, dst / f.name)
+        try:
+            f.unlink()  # server bağlıdırsa
+        except OSError:
+            f.open("w", encoding="utf-8").close()  # server açıqdırsa: sıfırla
+        moved.append(f.name)
+    print(f"Jurnallar arxivləndi: {', '.join(moved) or 'yoxdur'}" + (f" → {dst.relative_to(ROOT)}" if moved else ""))
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--tests", action="store_true")
     ap.add_argument("--tez", action="store_true")
+    ap.add_argument("--temizle", action="store_true", help="köhnə jurnalları logs/_arxiv/-ə köçür və çıx")
     a = ap.parse_args()
     os.chdir(ROOT)
+    if a.temizle:
+        return clean_logs()
     print("Voltİz diaqnostika —", time.strftime("%Y-%m-%d %H:%M"))
     check_env()
     check_static()

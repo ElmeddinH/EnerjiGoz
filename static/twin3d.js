@@ -38,7 +38,7 @@ export function createTwin3D(host, opts = {}) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xf4f8f0, 0xaeb9a8, 1.35));
@@ -56,6 +56,14 @@ export function createTwin3D(host, opts = {}) {
   controls.dampingFactor = 0.08;
   controls.maxPolarAngle = Math.PI * 0.495;
   controls.screenSpacePanning = true;
+  // Təkər tələsi yoxdur: adi təkər səhifəni sürüşdürür, zoom yalnız Ctrl + təkər (toxunuşda iki barmaq)
+  controls.enableZoom = false;
+  host.addEventListener("wheel", (ev) => { controls.enableZoom = ev.ctrlKey; }, { capture: true, passive: true });
+  host.addEventListener("touchstart", () => { controls.enableZoom = true; }, { capture: true, passive: true });
+  const hint = document.createElement("div");
+  hint.className = "twin3d-hint";
+  hint.textContent = "Ctrl + təkər: yaxınlaşdır";
+  host.appendChild(hint);
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
@@ -65,7 +73,9 @@ export function createTwin3D(host, opts = {}) {
   let tween = null;
   let xray = true;
   let filterSys = "all";
-  let focusSys = null;
+  let focusSys = null; // Set — tapıntının sistemləri (SIMUL_HC: soyutma + isitmə)
+  let span = 50;
+  const bubbles = new Map(); // avadanlıq id → yük qabarcığı (ölçü və rəng saatın yükünə mütənasib)
   let labels = [];
   let disposed = false;
   let lastHoverKey = "";
@@ -126,7 +136,7 @@ export function createTwin3D(host, opts = {}) {
     const bb = binaMeta.olculer.bbox;
     const cx = (bb.x[0] + bb.x[1]) / 2;
     const cz = (bb.z[0] + bb.z[1]) / 2;
-    const span = Math.max(bb.x[1] - bb.x[0], bb.z[1] - bb.z[0], bb.y[1] * 1.4);
+    span = Math.max(bb.x[1] - bb.x[0], bb.z[1] - bb.z[0], bb.y[1] * 1.4);
     const dist = (span / (2 * Math.tan((camera.fov * Math.PI) / 360))) * 0.92;
     const dir = new THREE.Vector3(0.62, 0.5, 1.0).normalize();
     const target = new THREE.Vector3(cx, bb.y[1] * 0.38, cz);
@@ -198,16 +208,38 @@ export function createTwin3D(host, opts = {}) {
         m.material.emissive.copy(c).multiplyScalar(0.12);
       });
     }
-    for (const e of loads.equipment || []) {
-      const t = e.peak > 0 ? e.kw / e.peak : 0;
+    // Avadanlıq: parıltı və qabarcıq bu saatda ən böyük qurğuya nisbətdə (enerjinin harada olduğu görünsün)
+    const eqs = loads.equipment || [];
+    const maxKw = Math.max(1e-9, ...eqs.map((e) => e.kw || 0));
+    const anchors = new Map((bina.avadanliq || []).map((a) => [a.id, a.anchor]));
+    for (const e of eqs) {
+      const t = Math.max(0, e.kw || 0) / maxKw;
       eachMesh(e.id, (m) => {
-        m.material.emissive.copy(m.material.userData.baseColor).multiplyScalar(0.05 + 0.35 * t);
+        m.material.emissive.copy(loadColor(t)).multiplyScalar(0.04 + 0.5 * t);
       });
+      if (!anchors.has(e.id)) continue;
+      let b = bubbles.get(e.id);
+      if (!b) {
+        b = new THREE.Mesh(
+          new THREE.SphereGeometry(1, 24, 16),
+          new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })
+        );
+        b.position.set(...anchors.get(e.id));
+        b.renderOrder = 2;
+        scene.add(b);
+        bubbles.set(e.id, b);
+      }
+      b.userData.r = span * 0.075 * (0.18 + 0.82 * Math.sqrt(t));
+      b.userData.system = e.system;
+      b.material.color.copy(loadColor(t));
+      b.material.opacity = 0.16 + 0.34 * t;
+      b.visible = (e.kw || 0) > 0;
     }
   }
 
   function setFilter(sys) {
     filterSys = sys || "all";
+    for (const b of bubbles.values()) b.userData.dim = !(filterSys === "all" || b.userData.system === filterSys);
     for (const [name, n] of nodes) {
       const s = n.extras.system;
       if (!s) continue;
@@ -221,10 +253,11 @@ export function createTwin3D(host, opts = {}) {
   }
 
   function focusSystem(sys) {
-    focusSys = sys || null;
-    if (!sys || !bina) return;
+    const list = Array.isArray(sys) ? sys : sys ? [sys] : [];
+    focusSys = list.length ? new Set(list) : null;
+    if (!focusSys || !bina) return;
     const box = new THREE.Box3();
-    for (const n of nodes.values()) if (n.extras.system === sys) box.expandByObject(n.obj);
+    for (const n of nodes.values()) if (focusSys.has(n.extras.system)) box.expandByObject(n.obj);
     if (box.isEmpty()) return;
     const c = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3()).length();
@@ -269,7 +302,7 @@ export function createTwin3D(host, opts = {}) {
     const shown = [];
     for (const l of labels) {
       v.copy(l.pos).project(camera);
-      const hidden = v.z > 1 || (filterSys !== "all" && l.system !== filterSys);
+      const hidden = v.z > 1 || (filterSys !== "all" && l.system !== filterSys) || (focusSys && !focusSys.has(l.system));
       l.el.style.display = hidden ? "none" : "";
       if (!hidden) shown.push({ l, x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, lw: l.el.offsetWidth, lh: l.el.offsetHeight });
     }
@@ -335,9 +368,14 @@ export function createTwin3D(host, opts = {}) {
     if (focusSys) {
       const k = 0.35 + 0.35 * Math.sin(now / 260);
       for (const n of nodes.values()) {
-        if (n.extras.system !== focusSys) continue;
+        if (!focusSys.has(n.extras.system)) continue;
         n.meshes.forEach((m) => m.material.emissive.copy(HILITE).multiplyScalar(k));
       }
+    }
+    const pulse = 1 + 0.05 * Math.sin(now / 420);
+    for (const b of bubbles.values()) {
+      b.scale.setScalar((b.userData.r || 1) * pulse);
+      b.material.visible = !b.userData.dim && !(focusSys && !focusSys.has(b.userData.system));
     }
     controls.update();
     renderer.render(scene, camera);
@@ -362,6 +400,7 @@ export function createTwin3D(host, opts = {}) {
     resize,
     dispose() {
       disposed = true;
+      bubbles.forEach((b) => { b.geometry.dispose(); b.material.dispose(); });
       ro.disconnect();
       renderer.dispose();
     },

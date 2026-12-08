@@ -40,7 +40,7 @@ Açıq risk: brauzerdə vizual yoxlama bu sessiyada edilməyib (brauzer aləti y
 | Sənəd | VEZIYYET: P10 və P9 həll edildi |
 | Yoxlama | qızıl nüsxə FƏRQ YOX; 31/31; yoxla.py "paket requests: 2.34.2" |
 
-## T6 — Nazirlik portfel paneli · 08.12.2026 07:36 · bu bölmənin commit-i: "T6: ..."
+## T6 — Nazirlik portfel paneli · 08.12.2026 07:36 · `7be036d`
 | | |
 |---|---|
 | Nə | Yeni bölmə "Nazirlik Portfeli" (rels ikonu, `?bolme=portfolio`): KPI, oflayn xəritə (Plotly lon/lat, CDN/tile yox), "Auditor üçün prioritet" reytinqi, ən çox rast gələn problemlər, sağda obyekt kartı, chip filtrlər (şəhər/tip/sinif), rəng: israf % / BES sinfi |
@@ -96,3 +96,16 @@ təmiz quraşdırmada portfel üçün `python scripts/portfel_qur.py` bir dəfə
 | 30 | Obyekt-098 | Gəncə | 17 100 | təmiz | 0 | 0.0 (0.00%) | 0.0 | C | 0.0 |
 
 </details>
+
+## T4 — 3D əkiz Mərhələ A düzəlişləri · 08.12.2026 07:43 · bu bölmənin commit-i: "T4: ..."
+| | |
+|---|---|
+| A. Təkər | adi təkər səhifəni sürüşdürür, zoom yalnız Ctrl + təkər (toxunuşda iki barmaq); küncdə ipucu |
+| B. Enerji haradadır | avadanlıq üzərində yük qabarcıqları (ölçü və rəng saatın yükünə, ən böyük qurğuya nisbətdə); "İndi enerji haradadır?" zolağı: Dam / Mərtəbələr / Zirzəmi / Server, % — `/floor_load`-dan (A, yay 14:00: dam ≈81%); əfsanədə "mərtəbə yükü sahəyə görə bərabər bölünüb" |
+| C. Tapıntı zolağı | tapıntının öz rəqəmləri (+N kVt orta, gün, kVt·s, AZN) + "Nə etməli" (checklist[0]), vurğu #B8502F, yumşaq pulsasiya; gün tipi dövrdən avtomatik (noy–apr qış, may–okt yay, həftəsonu → qeyri-iş); SIMUL_HC → çiller + qazanxana birlikdə, "isitmə və soyutma eyni anda" |
+| D–H | fokusda yalnız aid etiketlər/qabarcıqlar; hündürlük min(620px, 68vh); default Fasad, fokusda Daxili (`?gorunus=daxili`); PCFShadowMap; daxili şkala artıq #2E7D4F → #E3B341 → #B8502F idi |
+| Əlavə | bina.json → `ferziyyeler.ahu_vav_qurgu_sayi` / `ahu_vav_bolgu` (N+1, generator v3, testlə); `yoxla.py --temizle` jurnalları `logs/_arxiv/<tarix>/`-ə köçürür (müvəqqəti qovluqda sınandı, açıq fayl da) |
+| Yoxlama | qızıl nüsxə FƏRQ YOX (`/twin` dəyişməyib); 37/37; `node --check` |
+
+Qeyd: keçid ayları üçün qərar — aprel qış profilinə (SIMUL_HC №3 aprel–may: qazanxana görünür), may/oktyabr yay profilinə. P8-dəki "qış tapıntısı yay gün tipində 0 kVt" problemi bununla həll olunur.
+Açıq risk: 3D vizual yoxlama brauzerdə edilməyib (qabarcıq ölçüsü/şəffaflığı göz ilə tənzimlənə bilər: `twin3d.js` → `span * 0.075`).

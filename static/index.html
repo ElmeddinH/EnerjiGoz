@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Voltİz Enterprise — Analitik Enerji İş Masası &amp; IPMVP M&amp;V</title>
-  <link rel="stylesheet" href="/static/styles.css?v=14" />
+  <link rel="stylesheet" href="/static/styles.css?v=15" />
   <script src="/static/vendor/plotly.min.js"></script>
   <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js","three/addons/":"/static/vendor/three/addons/"}}</script>
 </head>
@@ -290,8 +290,8 @@
               <div class="twin3d-badge" title="Bina binanın sahə, mərtəbə və otaq sayından avtomatik qurulub (real kontur deyil). Mərtəbə və avadanlıq yükləri simulyasiyadır.">SİMULYASİYA · parametrik bina, real ölçmə deyil</div>
               <div class="twin3d-toolbar">
                 <div class="seg-group" id="twin3dViewGroup">
-                  <button class="seg-btn active" data-view3d="xray">Daxili</button>
-                  <button class="seg-btn" data-view3d="facade">Fasad</button>
+                  <button class="seg-btn" data-view3d="xray">Daxili</button>
+                  <button class="seg-btn active" data-view3d="facade">Fasad</button>
                 </div>
                 <button class="btn btn-sm" id="twin3dHome">Ümumi görünüş</button>
                 <button class="btn btn-sm" id="twin3dSimple" aria-pressed="false" title="Kölgələri söndürür — zəif kompüterdə daha axıcı">Sadə rejim</button>
@@ -301,6 +301,7 @@
                 <button type="button" id="twin3dFocusClear" title="Vurğunu sil">×</button>
               </div>
               <div class="twin3d-legend" id="twin3dLegend"></div>
+              <div class="twin3d-where" id="twin3dWhere"></div>
               <div class="twin3d-tip" id="twin3dTip" hidden></div>
               <div class="twin3d-loading" id="twin3dLoading">3D bina qurulur…</div>
             </div>
@@ -625,6 +626,6 @@
     <div class="boot-status" id="bootStatus">Fiziki baza modeli qurulur…</div>
     <div class="boot-foot">ENERGY &amp; AI HACKATHON 2026 · ON-PREM</div>
   </div>
-  <script src="/static/app.js?v=16"></script>
+  <script src="/static/app.js?v=17"></script>
 </body>
 </html>

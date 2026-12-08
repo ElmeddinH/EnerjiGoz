@@ -50,7 +50,7 @@ b) `scripts/demo_hazirla.py` + `DEMO_HAZIRLA.bat`: `data/voltiz.db` → `data/_a
 5) "Tədbir işlədimi?" qrafikində hər sətrin sonunda iri mətn: "əvvəl → sonra kVt·s/gün · −N%" (bütün rəqəmlər API-dən).
 6) Eyni kodlu təkrar tapıntılar (№5, №6): alt mətndə "təkrarlanıb".
 
-## T4 — 3D əkiz Mərhələ A düzəlişləri (brauzer auditi)
+## T4 — 3D əkiz Mərhələ A düzəlişləri (brauzer auditi) ✅
 A) Təkər tələsi: canvas üstündə təkər səhifəni sürüşdürsün; zoom yalnız Ctrl+təkər; küncdə ipucu "Ctrl + təkər: yaxınlaşdır".
 B) Vizual mesaj: 14:00-da yükün ≈82%-i damdakı çillerdədir, amma bütün mərtəbələr eyni rəngdə parlayır.
    (1) avadanlıq markerlərinin ölçüsü/parıltısı saatın yükünə mütənasib; (2) canvas yanında "İndi enerji haradadır" zolağı:

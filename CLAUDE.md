@@ -25,7 +25,7 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 ## Diaqnostika və jurnallar
 | Nə | Harada |
 |---|---|
-| Bir əmrlik yoxlama (mühit, statik, bütün API-lər, ixrac, jurnallar) | `.venv\Scripts\python scripts/yoxla.py` · `--tests` testlərlə · `--tez` API-siz |
+| Bir əmrlik yoxlama (mühit, statik, bütün API-lər, ixrac, portfel, jurnallar) | `.venv\Scripts\python scripts/yoxla.py` · `--tests` testlərlə · `--tez` API-siz · `--temizle` jurnalları `logs/_arxiv/`-ə |
 | Son nəticə | `logs/yoxlama_son.md` |
 | Server xətaları (traceback) | `logs/server.log` |
 | Brauzer JS xətaları və uğursuz API çağırışları | `logs/client_errors.log` — UI xətasını görmək üçün buranı oxu |

@@ -64,6 +64,7 @@ Koordinatlar glTF-dədir: x şərqə, y yuxarı, +z cənuba; metr.
 | Əsas fasad | Cənub, giriş ortada |
 | Avadanlıq yerləri | Çiller/VRF və mərkəzi AHU damda; qazanxana və nasoslar zirzəmidə; mərtəbə AHU/VAV otağı və elektrik qalxanı hər mərtəbədə nüvənin yanında; server otağı 1-ci mərtəbənin qərb ucunda |
 | Yük bölgüsü | Yeni əmsal yoxdur: paylanan yüklər mərtəbələrə bərabər, `ahu_vav` N+1 qurğuya bərabər, qalanları öz yerinə. Cəm saxlanılır: mərtəbələr + markerlər = `typical_profiles` (test: `tests/test_bina.py`) |
+| `ahu_vav` bölgüsü (`ahu_vav_qurgu_sayi`, `ahu_vav_bolgu`) | N mərtəbə AHU/VAV qurğusu + 1 mərkəzi AHU = N+1 qurğu, hər birinə yükün 1/(N+1) payı (qurğu gücləri eyni fərz edilir). Generator versiyası 3 |
 
 ## Nümunə (A binası, qısaldılıb)
 

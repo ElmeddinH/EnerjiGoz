@@ -79,6 +79,7 @@ class TestBinaQur(unittest.TestCase):
         self.assertEqual(f["derinlik_m"], 18.0)
         self.assertEqual(set(f["avadanliq_yerleri"]), set(bina_qur.SYSTEMS))
         self.assertEqual(set(f["yuk_bolgusu"]), set(bina_qur.SYSTEMS))
+        self.assertEqual(f["ahu_vav_qurgu_sayi"], self.built["A"][1]["giris"]["floors"] + 1)  # T4: N+1 qurğu
         json.dumps(self.built["A"][1], ensure_ascii=False)  # bina.json seriallaşır
 
     def test_05_floor_load_preserves_totals(self) -> None:

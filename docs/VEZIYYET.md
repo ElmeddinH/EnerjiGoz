@@ -29,7 +29,7 @@
 - **M&V statusu dürüstdür (T2):** "təsdiqləndi" yalnız İnsident-də tədbir tarixi + icraçı olanda; tədbir qeydi yoxdursa "normallaşdı (ölçülüb)". UI icraçını avtomatik yazmır (əvvəl "Baş analitik" yazırdı). Qənaət ikiyə bölünür: tədbirlə təsdiqlənmiş qənaət və özü normallaşan; köhnə açarlar (`confirmed_acts` və s.) qalır. Nümayiş bazası `scripts/demo_hazirla.py` ilə qurulur.
 - **Nazirlik portfeli DEMO-dur (T6):** 30 sintetik inzibati obyekt A-nın baza modelindən qurulur (sahə 0.4–2.5×, şəhər temperatur sürüşməsi, səmərəlilik 0.85–1.25×, canlı sınaq nasazlıqları; 6-sı təmiz), hər biri tam pipeline-dan keçir; 4 sənaye obyekti "qoşulmayıb". Adlar anonimdir, yalnız real şəhər koordinatları. Sərhəd: Natural Earth admin-0 (Naxçıvan və Qarabağ daxil, testlə). Prioritet = israf AZN × əminlik (yüksək 1.0, orta 0.7, aşağı 0.4).
 - `/twin` cavabı dəyişdirilmir (qızıl nüsxədədir); 3D üçün yeni məlumat ayrıca `/floor_load`-dadır.
-- Forensika → 3D vurğulama tapıntının `system` sahəsinə görədir (məs. `SIMUL_HC` → `ahu_vav`).
+- Forensika → 3D vurğulama tapıntının `system` sahəsinə görədir; istisnalar `app.js → FINDING_SYSTEMS`-dədir (T4: `SIMUL_HC` → çiller + qazanxana, "isitmə və soyutma eyni anda"). Gün tipi tapıntının dövründən avtomatik seçilir; default görünüş Fasad, fokusda Daxili.
 - **P3 sürəti nəticəni dəyişmir — bit-bit eynidir.** Proses hovuzunda işçilər BLAS-ı 1 iş axını ilə işlədir, azaldılma əsas prosesdə orijinal sıra ilə gedir; model keşi JSON-dur (`float.hex`), yazmazdan əvvəl geri oxunuş yoxlanır. Yeni paket yoxdur (numba/polars yox), Cholesky yox.
 - Rejim datası işçilərə `initializer` ilə deyil, **paylaşılan yaddaşla** gedir: hovuz bir dəfə açılır, data isə hər rejimdə/hər datasetdə fərqlidir. Hər rejim axtarışı üçün data bir dəfə yazılır, tapşırıqda yalnız rejim açarı və (Th, Tc) gedir; işçi datanı bir dəfə köçürür və keşləyir.
 
@@ -43,7 +43,7 @@
 | P5 | №5: qrafikdə "−95%", status isə "gözlənilir" (ölçmə günləri azdır) | Kiçik çaşqınlıq | AÇIQ |
 | P6 | BES sinfi optimallaşdırmadan sonra da C (64.5 → 61.1 kVt·s/m², B üçün ≤58) | "Sinif dəyişmir" sualı | AÇIQ — izah sual-cavaba |
 | P7 | "Gecələr gizli yük varmı?" (ACF/CUSUM) qrafiki sadələşdirilsə də statistik qalır | Münsif anlamaya bilər | AÇIQ — nümayişdə göstərmə |
-| P8 | 3D əkiz simulyasiyadır. Əvvəl Plotly kubikləri idi, oxunmurdu | "Real ölçülüb?" sualı | QİSMƏN — Mərhələ A: real görünüşlü parametrik bina (fasad, mərtəbələr, dam/zirzəmi avadanlığı), mərtəbələr 14:00 simulyasiya yükü ilə rənglənir, üstdə həmişə "SİMULYASİYA · parametrik bina" nişanı. Qalır: saat sürgüsü, istifadəçi rəyi. Bilinən: qış tapıntısı (№7) yay gün tipində 0 kVt göstərir |
+| P8 | 3D əkiz simulyasiyadır. Əvvəl Plotly kubikləri idi, oxunmurdu | "Real ölçülüb?" sualı | QİSMƏN — Mərhələ A + T4: parametrik bina, "SİMULYASİYA" nişanı, yük qabarcıqları və "İndi enerji haradadır?" zolağı (dam ≈81% yayda 14:00), tapıntı zolağında öz rəqəmləri, gün tipi tapıntıdan avtomatik (qış tapıntısı artıq 0 kVt göstərmir). Qalır: saat sürgüsü, brauzerdə vizual yoxlama |
 | P9 | İnsident cədvəlində tarix sahəsi brauzer dilinə görə `mm/dd/yyyy` göstərir | Kosmetik | HƏLL EDİLDİ (T3) — GG.AA.İİİİ mətn sahəsi, API ISO qalır |
 | P10 | `requests` testlərdə istifadə olunur, amma `requirements.txt`-də yoxdur | Təmiz quraşdırmada testlər düşə bilər | HƏLL EDİLDİ (T5) — `requests==2.34.2` `requirements.txt`-də (.venv versiyası, icazə ilə) |
 | P11 | Windows-da internetsiz ilk quraşdırma (wheels) hələ sınanmayıb | Final günü risk | AÇIQ |

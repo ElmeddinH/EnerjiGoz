@@ -43,8 +43,8 @@
 | P6 | BES sinfi optimallaşdırmadan sonra da C (64.5 → 61.1 kVt·s/m², B üçün ≤58) | "Sinif dəyişmir" sualı | AÇIQ — izah sual-cavaba |
 | P7 | "Gecələr gizli yük varmı?" (ACF/CUSUM) qrafiki sadələşdirilsə də statistik qalır | Münsif anlamaya bilər | AÇIQ — nümayişdə göstərmə |
 | P8 | 3D əkiz simulyasiyadır. Əvvəl Plotly kubikləri idi, oxunmurdu | "Real ölçülüb?" sualı | QİSMƏN — Mərhələ A: real görünüşlü parametrik bina (fasad, mərtəbələr, dam/zirzəmi avadanlığı), mərtəbələr 14:00 simulyasiya yükü ilə rənglənir, üstdə həmişə "SİMULYASİYA · parametrik bina" nişanı. Qalır: saat sürgüsü, istifadəçi rəyi. Bilinən: qış tapıntısı (№7) yay gün tipində 0 kVt göstərir |
-| P9 | İnsident cədvəlində tarix sahəsi brauzer dilinə görə `mm/dd/yyyy` göstərir | Kosmetik | AÇIQ |
-| P10 | `requests` testlərdə istifadə olunur, amma `requirements.txt`-də yoxdur | Təmiz quraşdırmada testlər düşə bilər | AÇIQ — `/yoxla` göstərir; paket əlavə etmək qaydaya görə əvvəl soruşulmalıdır |
+| P9 | İnsident cədvəlində tarix sahəsi brauzer dilinə görə `mm/dd/yyyy` göstərir | Kosmetik | HƏLL EDİLDİ (T3) — GG.AA.İİİİ mətn sahəsi, API ISO qalır |
+| P10 | `requests` testlərdə istifadə olunur, amma `requirements.txt`-də yoxdur | Təmiz quraşdırmada testlər düşə bilər | HƏLL EDİLDİ (T5) — `requests==2.34.2` `requirements.txt`-də (.venv versiyası, icazə ilə) |
 | P11 | Windows-da internetsiz ilk quraşdırma (wheels) hələ sınanmayıb | Final günü risk | AÇIQ |
 | P12 | ~~B binasında~~ A və B binalarında (`demo_B_binasi.csv`) `work` sütunu hamısı False → bütün il bir NW rejimi kimi modelləşir. Səbəb (`ingest.py` ~186): CSV-də `İş günü` yazılıb, Python-da `"İ".lower()` → `"i̇"` (i + birləşən nöqtə U+0307), `"iş günü"` ilə uyğun gəlmir; 6192 iş saatı NW sayılır | B-nin tapıntıları və baza modeli yanlış rejimdədir | HƏLL EDİLDİ (T1) — `norm_text` dəyərləri və sütun adlarını normallaşdırır. A-da da səhv var idi: "İş / qeyri-iş günü" sütunu tapılmırdı, təqvim işlənirdi və 21 həftəiçi bayram iş günü sayılırdı (indi 5760 iş saatı). B-də 6192 iş saatı oxunur, model WH/WO/NW. Qızıl nüsxə yeniləndi (A 93 646, B 8 076 kVt·s); `tests/test_ingest_norm.py` |
 

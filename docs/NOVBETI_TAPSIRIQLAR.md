@@ -63,7 +63,7 @@ E) Canvas hündürlüyü min(620px, 68vh).  F) Default rejim "Fasad"; fokusda "D
 G) PCFSoftShadowMap → PCFShadowMap.  H) Daxili şkala #2E7D4F → #E3B341 → #B8502F.
 + `bina.json` ferziyyeler: ahu_vav qurğu sayına görə bölgü qaydası.  + `yoxla.py --temizle` (logs/ arxivləmə).
 
-## T5 — P10
+## T5 — P10 ✅
 `requests`-i `requirements.txt`-ə əlavə et (artıq .venv-dədir, testlər üçün — icazə verilib), versiyanı .venv-dəki ilə sabitlə. P10-u bağla.
 
 ## T6 — NAZİRLİK PORTFEL PANELİ (xəritə + reytinq)  · əvvəl PLAN, təsdiq gözlə

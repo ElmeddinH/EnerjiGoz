@@ -22,7 +22,7 @@
 
 Açıq risklər: demo bazası server bağlı olanda qurulmalıdır (skript yoxlayır); `.env` tokeni boşdur.
 
-## T3 — UI düzəlişləri · 08.12.2026 07:40 · commit: T3
+## T3 — UI düzəlişləri · 08.12.2026 07:21 · `4b92a46`
 | | |
 |---|---|
 | Naviqasiya | bölmə dəyişəndə səhifə yuxarıdan açılır; "İş sifarişinə keç" sətrə sürüşdürür; rels ipucu klikdən sonra gizlənir |
@@ -32,3 +32,10 @@ Açıq risklər: demo bazası server bağlı olanda qurulmalıdır (skript yoxla
 | Yoxlama | qızıl nüsxə FƏRQ YOX (backend dəyişməyib); 31/31; `node --check` + tarix funksiyaları node-da sınandı |
 
 Açıq risk: brauzerdə vizual yoxlama bu sessiyada edilməyib (brauzer aləti yoxdur) — Ctrl+F5 ilə bax: M&V sətir sonu mətnləri sağ kənara sığırmı.
+
+## T5 — P10: requests · 08.12.2026 07:23 · bu bölmənin commit-i: "T5: ..."
+| | |
+|---|---|
+| Dəyişiklik | `requirements.txt`: `requests==2.34.2` (.venv versiyası; asılılıqları artıq quraşdırılıb) |
+| Sənəd | VEZIYYET: P10 və P9 həll edildi |
+| Yoxlama | qızıl nüsxə FƏRQ YOX; 31/31; yoxla.py "paket requests: 2.34.2" |

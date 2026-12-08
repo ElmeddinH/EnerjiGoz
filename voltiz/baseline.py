@@ -4,11 +4,14 @@ from __future__ import annotations
 from collections import OrderedDict
 from concurrent.futures import FIRST_EXCEPTION, ProcessPoolExecutor, wait
 from dataclasses import dataclass, field
+import hashlib
 import itertools
+import json
 import logging
 import multiprocessing as mp
 from multiprocessing import shared_memory
 import os
+from pathlib import Path
 import sys
 import threading
 import time
@@ -530,3 +533,143 @@ def fit_baseline(df: pd.DataFrame, max_iter: int = 6, z_cut: float = 3.0, pad_da
         "excluded_days": len(all_excl),
     }
     return model
+
+
+# ---------------------------------------------------------------------------------------------
+# Disk keşi (P3 addım 6): baza modeli parametrləri data/model_cache/<açar>.json.
+# Açar = saatlıq datanın sha256-sı + baseline.py-ın sha256-sı (+ numpy versiyası, fit parametrləri):
+# data və ya model kodu dəyişəndə köhnə keş avtomatik istifadə olunmur. VOLTIZ_MODEL_CACHE=0 söndürür.
+# Format JSON-dur (pickle yox): float-lar float.hex, beta xam bayt, günlərin set sırası saxlanılır.
+# Yazmazdan əvvəl geri oxunuş orijinalla bit-bit müqayisə olunur; uyğun gəlmirsə keş yazılmır.
+# ---------------------------------------------------------------------------------------------
+MODEL_CACHE_FORMAT = 1
+
+
+def model_cache_enabled() -> bool:
+    return os.environ.get("VOLTIZ_MODEL_CACHE", "1").strip().lower() not in ("0", "false", "no")
+
+
+def _data_sha256(df: pd.DataFrame) -> str:
+    h = hashlib.sha256()
+    h.update(repr([(str(c), str(df[c].dtype)) for c in df.columns]).encode())
+    h.update(repr((type(df.index).__name__, len(df))).encode())
+    h.update(np.ascontiguousarray(df.index.to_numpy()).tobytes() if df.index.dtype != object else repr(list(df.index)).encode())
+    for c in df.columns:
+        col = df[c]
+        if col.dtype == object:
+            h.update(json.dumps([str(v) for v in col.tolist()]).encode())
+        else:
+            h.update(np.ascontiguousarray(col.to_numpy()).tobytes())
+    return h.hexdigest()
+
+
+def _code_sha256() -> str:
+    return hashlib.sha256(Path(__file__).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def model_cache_key(df: pd.DataFrame, max_iter: int = 6, z_cut: float = 3.0, pad_days: int = 1) -> str:
+    parts = (f"format={MODEL_CACHE_FORMAT}", f"data={_data_sha256(df)}", f"code={_code_sha256()}",
+             f"numpy={np.__version__}", f"max_iter={max_iter}", f"z_cut={float(z_cut).hex()}", f"pad_days={pad_days}")
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()
+
+
+def _ts_out(ts: pd.Timestamp) -> list[str]:
+    return [ts.isoformat(), ts.unit]
+
+
+def _ts_in(item: list[str]) -> pd.Timestamp:
+    return pd.Timestamp(item[0]).as_unit(item[1])
+
+
+def _model_to_json(model: BaselineModel) -> dict[str, Any]:
+    return {
+        "format": MODEL_CACHE_FORMAT,
+        "regimes": [
+            {
+                "key": k, "regime": r.regime, "hours": [int(x) for x in r.hours],
+                "th": float(r.th).hex(), "tc": float(r.tc).hex(), "sigma_kwh": float(r.sigma_kwh).hex(),
+                "beta": np.ascontiguousarray(r.beta, dtype="<f8").tobytes().hex(), "beta_len": int(r.beta.shape[0]),
+            }
+            for k, r in model.regimes.items()
+        ],
+        "excluded_days": [[k, [_ts_out(d) for d in sorted(v)]] for k, v in model.excluded_days.items()],
+        "clean_days": [_ts_out(d) for d in sorted(model.clean_days)],
+        "validation": model.validation,
+    }
+
+
+def _model_from_json(data: dict[str, Any]) -> BaselineModel:
+    if data.get("format") != MODEL_CACHE_FORMAT:
+        raise ValueError(f"keş formatı uyğun deyil: {data.get('format')}")
+    model = BaselineModel()
+    for r in data["regimes"]:
+        beta = np.frombuffer(bytes.fromhex(r["beta"]), dtype="<f8").astype(np.float64)
+        if beta.shape[0] != r["beta_len"]:
+            raise ValueError("beta uzunluğu uyğun deyil")
+        model.regimes[r["key"]] = RegimeFit(
+            regime=r["regime"], hours=list(r["hours"]), th=float.fromhex(r["th"]), tc=float.fromhex(r["tc"]),
+            beta=beta, sigma_kwh=float.fromhex(r["sigma_kwh"]),
+        )
+    model.excluded_days = {k: {_ts_in(d) for d in v} for k, v in data["excluded_days"]}
+    model.clean_days = {_ts_in(d) for d in data["clean_days"]}
+    model.validation = data["validation"]
+    return model
+
+
+def _models_identical(a: BaselineModel, b: BaselineModel) -> bool:
+    """Bit-bit və tip səviyyəsində eynilik. Gün set-ləri element üzrə müqayisə olunur: onlar yalnız
+    isin()/len()/set müqayisəsində işlənir, dolaşma sırası heç bir nəticəyə təsir etmir."""
+    if list(a.regimes) != list(b.regimes):
+        return False
+    for k in a.regimes:
+        ra, rb = a.regimes[k], b.regimes[k]
+        if (ra.regime, ra.hours, type(ra.th), type(ra.tc), type(ra.sigma_kwh)) != (rb.regime, rb.hours, type(rb.th), type(rb.tc), type(rb.sigma_kwh)):
+            return False
+        if any(type(x) is not type(y) for x, y in zip(ra.hours, rb.hours)):
+            return False
+        if (float(ra.th).hex(), float(ra.tc).hex(), float(ra.sigma_kwh).hex()) != (float(rb.th).hex(), float(rb.tc).hex(), float(rb.sigma_kwh).hex()):
+            return False
+        if ra.beta.dtype != rb.beta.dtype or ra.beta.shape != rb.beta.shape or ra.beta.tobytes() != rb.beta.tobytes():
+            return False
+
+    def days(seq) -> list:
+        return sorted((d.value, d.unit, type(d).__name__) for d in seq)
+
+    if list(a.excluded_days) != list(b.excluded_days):
+        return False
+    if any(days(a.excluded_days[k]) != days(b.excluded_days[k]) for k in a.excluded_days):
+        return False
+    if days(a.clean_days) != days(b.clean_days):
+        return False
+    return a.validation == b.validation and repr(a.validation) == repr(b.validation)
+
+
+def fit_baseline_cached(df: pd.DataFrame, cache_dir: str | Path | None, max_iter: int = 6, z_cut: float = 3.0,
+                        pad_days: int = 1) -> tuple[BaselineModel, dict[str, Any]]:
+    """fit_baseline + disk keşi. Qaytarır: (model, {"cache": "hit" | "miss" | "off", ...})."""
+    if cache_dir is None or not model_cache_enabled():
+        return fit_baseline(df, max_iter=max_iter, z_cut=z_cut, pad_days=pad_days), {"cache": "off"}
+    key = model_cache_key(df, max_iter=max_iter, z_cut=z_cut, pad_days=pad_days)
+    path = Path(cache_dir) / f"{key}.json"
+    if path.exists():
+        try:
+            model = _model_from_json(json.loads(path.read_text(encoding="utf-8")))
+            return model, {"cache": "hit", "key": key[:12]}
+        except Exception as exc:  # zədəli keş → yenidən hesablanır və üstünə yazılır
+            _LOG.warning("baseline: model keşi oxunmadı (%s): %s: %s", path.name, type(exc).__name__, exc)
+    model = fit_baseline(df, max_iter=max_iter, z_cut=z_cut, pad_days=pad_days)
+    info: dict[str, Any] = {"cache": "miss", "key": key[:12]}
+    try:
+        text = json.dumps(_model_to_json(model), ensure_ascii=False)
+        if not _models_identical(model, _model_from_json(json.loads(text))):
+            _LOG.warning("baseline: model keşi geri oxunuşda eyni deyil, yazılmadı (%s)", key[:12])
+            info["cache"] = "skip"
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, path)
+    except Exception as exc:  # noqa: BLE001  keş yazılmasa da nəticə düzgündür
+        _LOG.warning("baseline: model keşi yazılmadı: %s: %s", type(exc).__name__, exc)
+        info["cache"] = "skip"
+    return model, info

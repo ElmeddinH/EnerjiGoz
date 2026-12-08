@@ -29,6 +29,7 @@ from voltiz import baseline, bina_qur, exporter, forensics, ingest, mv_esco, sto
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 BINA_CACHE_DIR = DATA_DIR / "bina_cache"   # parametrik 3D bina keşi (gitignore)
+MODEL_CACHE_DIR = DATA_DIR / "model_cache"  # baza modeli parametrləri keşi (gitignore; VOLTIZ_MODEL_CACHE=0 söndürür)
 _BINA_LOCK = threading.Lock()
 UPLOAD_DIR = DATA_DIR / "uploads"
 STATIC_DIR = ROOT / "static"
@@ -142,7 +143,7 @@ def _get_analyzed_workspace(ws_id: str) -> dict[str, Any]:
                 rooms_per_floor=int(ws_meta["rooms_per_floor"]),
             )
             _set_stage(ws_id, "running", "Baza modeli qurulur")
-            model = baseline.fit_baseline(bds.df)
+            model, cache_info = baseline.fit_baseline_cached(bds.df, MODEL_CACHE_DIR)
             _set_stage(ws_id, "running", "İsraf axtarılır")
             bundle = forensics.run_forensics(bds, model)
             _set_stage(ws_id, "running", "Avadanlıq simulyasiyası")
@@ -154,8 +155,8 @@ def _get_analyzed_workspace(ws_id: str) -> dict[str, Any]:
         ctx = {"meta": ws_meta, "bds": bds, "model": model, "bundle": bundle, "twin": twin_data}
         WORKSPACE_CACHE[ws_id] = ctx
         secs = time.perf_counter() - t0
-        _set_stage(ws_id, "ready", seconds=round(secs, 2))
-        LOG.info("təhlil hazırdır: %s (%.2f san)", ws_id, secs)
+        _set_stage(ws_id, "ready", seconds=round(secs, 2), model_cache=cache_info["cache"])
+        LOG.info("təhlil hazırdır: %s (%.2f san, model keşi: %s)", ws_id, secs, cache_info["cache"])
         return ctx
 
 

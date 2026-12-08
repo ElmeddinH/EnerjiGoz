@@ -148,6 +148,9 @@ FAULT_CATALOG: dict[str, dict[str, Any]] = {
 }
 
 
+OFFICIAL_MAX_ROWS = 25  # təşkilatçının rəsmi cədvəl limiti
+
+
 @dataclass
 class FindingRecord:
     no: int
@@ -192,8 +195,9 @@ class ForensicsBundle:
     weekend_stats: dict[str, Any]
 
     def official_dataframe(self) -> pd.DataFrame:
+        """Təşkilatçının 7 sütunlu formatı; ≤ OFFICIAL_MAX_ROWS sətir (run_forensics də məhdudlaşdırır — burada qoruyucu)."""
         rows = []
-        for f in self.findings:
+        for f in self.findings[:OFFICIAL_MAX_ROWS]:
             rows.append({
                 "№": f.no,
                 "Başlanğıc tarixi": f.start.strftime("%Y-%m-%d"),
@@ -763,7 +767,7 @@ def run_forensics(bds: BuildingDataset, model: BaselineModel) -> ForensicsBundle
     filtered = _dedup_candidates(candidates)
 
     # Xronoloji sırala və <= 25 sətirlə məhdudlaşdır
-    filtered = sorted(filtered[:25], key=lambda x: (x["start"], 0 if x["part"] == "qeyri-iş günü" else 1))
+    filtered = sorted(filtered[:OFFICIAL_MAX_ROWS], key=lambda x: (x["start"], 0 if x["part"] == "qeyri-iş günü" else 1))
 
     if not filtered:
         return ForensicsBundle(

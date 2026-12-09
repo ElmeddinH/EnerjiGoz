@@ -28,3 +28,7 @@ voltiz_menbe_kodu.fayllar.txt
 
 # T23: VERSION yalnız paketdə (scripts/paket.py yazır); işçi qovluqda .git əsasdır
 /VERSION
+
+# T27: gələn datasetlər və göndəriləcək fayllar (lokal)
+gelen/
+gonder/

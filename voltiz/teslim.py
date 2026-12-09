@@ -20,14 +20,20 @@ import sys
 import time
 from typing import Any
 
+import numpy as np
 import openpyxl
 from openpyxl.styles import Alignment, Font, PatternFill
 import pandas as pd
 
-from . import baseline, engine as voltiz_engine, forensics, ingest, komanda, precheck
+from dataclasses import asdict
+
+from . import baseline, engine as voltiz_engine, forensics, ingest, komanda, mv_esco, precheck, twin
 from .config import CO2_KG_PER_KWH, CO2_SOURCE
 from .engine_eg import detect as eg_detect
 from .engine_eg import findings as eg_findings
+from .izah import izah_cumlesi
+from .qenaet_vereqi import qenaet_hesabla, qenaet_vereqi_yaz
+from .xulase_vereqi import xulase_vereqi_yaz
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
@@ -49,9 +55,67 @@ CODE_LABEL = {
     "LOW_OCC": "Adam az, sərfiyyat azalmır", "UNEXPLAINED": "İzahsız artım (insan sayı və hava ilə izah olunmur)",
     "SPIKE": "Qısa müddətli sıçrayış",
 }
-COLS = ["№", "Bina", "Başlanğıc", "Son", "Gün hissəsi", "Növ", "Artıq kVt·s", "AZN", "CO₂ kq", "Etibarlılıq",
-        "Sübut", "Kimə", "İlk addım", "Analitik qeyd"]
+# Münsif brifinqi formatı (T20): ilk 8 sütun dəqiq bu sırada; rəsmi 7 sütunun hamısı burada (Rəsmi cədvəl ayrıca vərəq deyil)
+COLS = ["№", "Başlanğıc", "Son", "Günün hissəsi", "Artıq kVt·s", "Orta / maks artıq kVt", "Forma", "Ehtimal olunan səbəb",
+        "Tip", "İzah", "Əminlik", "AZN", "CO2 t", "Bina", "Sübut", "Kimə", "İlk addım", "Analitik qeyd"]
+COL_BINA_NO = "Bina daxili №"  # yalnız bir neçə bina / kəsmə olanda (№ = ümumi sıra)
 OFFICIAL_COLS = ["№", "Başlanğıc tarixi", "Son tarix", "Günün hissəsi", "Artıq istehlak, kVt·saat", "Ehtimal olunan səbəb", "Sübut (qısa)"]
+XLSX_NAME, CSV_NAME = "tapintilar_KhanVision.xlsx", "tapintilar_KhanVision.csv"
+SHEETS = ["Tapıntılar", "Qənaət", "Xülasə", "Metod", "Dataset keyfiyyəti"]
+DASH = "—"
+
+# Forma — tipdən deterministik xəritə (yükün zamanda necə göründüyü; fərziyyə deyil, tipin tərifidir). Naməlum → "qeyri-müntəzəm"
+FORMA = {
+    "WEEKEND": "sabit plato (qeyri-iş günləri)", "NIGHT_AC": "gecə platosu", "NIGHT_SCHED": "gecə platosu",
+    "NIGHT_HEAT": "gecə platosu", "EARLY_START": "səhər erkən pillə", "CONSTANT": "sutkaboyu sabit əlavə",
+    "CYCLING": "dövri impulslar", "SPIKE": "qısa sıçrayış", "CHILLER_DEGRADE": "tədrici artım (trend)",
+    "HEATER": "soyuqda artan (temperatura bağlı)", "OVERHEAT": "isitmə mövsümündə artım (temperatura bağlı)",
+    "COOL_SETPOINT": "istidə artan (temperatura bağlı)", "SIMUL_HC": "keçid mövsümündə qabarma",
+    "LOW_OCC": "insan sayından asılı olmayan plato", "UNEXPLAINED": "qeyri-müntəzəm",
+}
+FORMA_DEFAULT = "qeyri-müntəzəm"
+
+
+def forma(code: str) -> str:
+    return FORMA.get(str(code or "").strip(), FORMA_DEFAULT)
+
+
+def gunun_hissesi(f: Any) -> str:
+    """Epizod saatlarından (hours_list, wd_in/nw_in) — mühərrikin öz qaydası (engine_eg/findings.py `_label`):
+    yalnız qeyri-iş günləri → "qeyri-iş günü", əks halda saatların hissələrə payı. Nəticə rəsmi cədvəlin «Günün hissəsi» ilə eynidir."""
+    hours = sorted({int(h) for h in (f.hours_list or range(24))})
+    if bool(f.nw_in) and not bool(f.wd_in):
+        return eg_findings.NWP
+    return eg_findings._label(hours, False)
+
+
+def saat_araligi(hours: Any) -> str:
+    """[23,0,1,2,3,4] → "23:00–05:00"; bütün sutka → "00:00–24:00"; bir neçə blok vergüllə (dairəvi)."""
+    hs = sorted({int(h) % 24 for h in (hours or range(24))})
+    if len(hs) == 24:
+        return "00:00–24:00"
+    s = set(hs)
+    starts = [h for h in hs if (h - 1) % 24 not in s]
+    out = []
+    for a in starts:
+        b = a
+        while (b + 1) % 24 in s:
+            b = (b + 1) % 24
+        out.append(f"{a:02d}:00–{(b + 1) if b == 23 else (b + 1) % 24:02d}:00")
+    return ", ".join(out)
+
+
+def orta_maks_kw(hourly: pd.DataFrame, f: Any) -> tuple[float, float]:
+    """Orta = mühərrikin orta artığı (mean_excess_kw); maks = tapıntının kVt·s-i saatlara ölçülmüş artığa mütənasib paylananda
+    ən böyük saat (twin.finding_waste_series — 3D saat-saat təkrar ilə eyni paylanma, cəm = waste_kwh). maks ≥ orta."""
+    orta = float(f.mean_excess_kw or 0.0)
+    try:
+        maks = float(np.max(twin.finding_waste_series(hourly, f)))
+    except Exception:  # qoruyucu: paylanma alınmasa — orta
+        maks = orta
+    if not np.isfinite(maks):
+        maks = orta
+    return orta, max(orta, maks)
 
 
 class TeslimError(RuntimeError):
@@ -80,40 +144,59 @@ def analyze_building(inp: Path, sp: dict[str, Any], equipment: str | None = None
     t2 = time.perf_counter()
     bundle = forensics.run_forensics(bds, model)
     t3 = time.perf_counter()
-    return {"spec": sp, "input": inp, "bds": bds, "model": model, "bundle": bundle, "cache": cinfo.get("cache"),
-            "seconds": {"oxuma": t1 - t0, "baza_modeli": t2 - t1, "askarlama": t3 - t2}}
+    # M&V ssenariləri (Qənaət vərəqi) — UI hero ilə eyni funksiya; ep_rows tədbirdən asılı deyil (interventions boş)
+    mv_data = mv_esco.compute_mv_and_passport(bds, model, bundle, interventions={})
+    t4 = time.perf_counter()
+    return {"spec": sp, "input": inp, "bds": bds, "model": model, "bundle": bundle, "mv_data": mv_data, "cache": cinfo.get("cache"),
+            "seconds": {"oxuma": t1 - t0, "baza_modeli": t2 - t1, "askarlama": t3 - t2, "mv": t4 - t3}}
 
 
 def finding_rows(res: dict[str, Any], kat: dict[str, Any]) -> list[dict[str, Any]]:
+    """Tapıntılar vərəqinin sətirləri. «Artıq kVt·s» = rəsmi cədvəlin dəyəri (cli.py ilə eyni yuvarlaqlaşdırma);
+    AZN və CO2 həmin sətrin kVt·s-indən (sətir daxilində AZN = kVt·s × tarif)."""
     b = res["bundle"]
     name = res["spec"]["ad"]
+    off = b.official_dataframe() if b.findings else pd.DataFrame(columns=OFFICIAL_COLS)
+    off_kwh = dict(zip(off["№"], off["Artıq istehlak, kVt·saat"]))
+    off_part = dict(zip(off["№"], off["Günün hissəsi"]))
     rows = []
     for f in b.findings[:MAX_ROWS]:
         os_ = komanda.owner_and_steps(f.code, f.owner, f.checklist, DATA_DIR, kat=kat)
-        kwh = float(f.waste_kwh)
+        kwh_off = int(off_kwh[f.no])
+        part = gunun_hissesi(f)
+        if part != off_part[f.no]:  # olmamalıdır — mühərrikin qaydası; olsa rəsmi dəyər qalır, jurnala düşür
+            res.setdefault("xeberdarliq", []).append(f"{name} №{f.no}: Günün hissəsi saatlardan «{part}», rəsmi «{off_part[f.no]}» — rəsmi saxlanıldı")
+            part = off_part[f.no]
+        orta, maks = orta_maks_kw(b.hourly, f)
+        azn = round(kwh_off * TARIFF, 2)
+        izah = izah_cumlesi({"no": f.no, "code": f.code, "start": f.start, "end": f.end,
+                             "part": f"{part}, saat {saat_araligi(f.hours_list)}", "waste_kwh": kwh_off, "waste_azn": azn})
         rows.append({
-            "№": f.no, "Bina": name, "Başlanğıc": f.start.strftime("%Y-%m-%d"), "Son": f.end.strftime("%Y-%m-%d"),
-            "Gün hissəsi": f.part, "Növ": CODE_LABEL.get(f.code, f.code), "Artıq kVt·s": int(round(kwh)),
-            "AZN": round(kwh * TARIFF, 1), "CO₂ kq": int(round(kwh * CO2_KG_PER_KWH)), "Etibarlılıq": f.confidence,
-            "Sübut": f.evidence_text, "Kimə": os_["kime"], "İlk addım": (os_["ne_etmeli"] or ["—"])[0], "Analitik qeyd": "",
-            "_code": f.code, "_cause": f.cause_text, "_kwh": kwh,
+            "№": f.no, "Başlanğıc": f.start.strftime("%Y-%m-%d"), "Son": f.end.strftime("%Y-%m-%d"), "Günün hissəsi": part,
+            "Artıq kVt·s": kwh_off, "Orta / maks artıq kVt": f"{orta:.1f} / {maks:.1f}", "Forma": forma(f.code),
+            "Ehtimal olunan səbəb": f.cause_text or CODE_LABEL.get(f.code, f.code), "Tip": CODE_LABEL.get(f.code, f.code),
+            "İzah": izah, "Əminlik": f.confidence or DASH, "AZN": azn, "CO2 t": round(kwh_off * CO2_KG_PER_KWH / 1000.0, 3),
+            "Bina": name, "Sübut": f.evidence_text or DASH, "Kimə": os_["kime"] or DASH,
+            "İlk addım": (os_["ne_etmeli"] or [DASH])[0], "Analitik qeyd": DASH,
+            "_code": f.code, "_kwh": float(f.waste_kwh), "_f": f, "_res": res,
         })
     if not rows:
-        rows.append({"№": "—", "Bina": name, "Başlanğıc": "", "Son": "", "Gün hissəsi": "", "Növ": NO_ANOMALY,
-                     "Artıq kVt·s": 0, "AZN": 0.0, "CO₂ kq": 0, "Etibarlılıq": "", "Sübut": b.verdict, "Kimə": "",
-                     "İlk addım": "", "Analitik qeyd": "", "_code": "", "_cause": "", "_kwh": 0.0})
+        rows.append({"№": DASH, "Başlanğıc": DASH, "Son": DASH, "Günün hissəsi": DASH, "Artıq kVt·s": 0, "Orta / maks artıq kVt": DASH,
+                     "Forma": DASH, "Ehtimal olunan səbəb": NO_ANOMALY, "Tip": NO_ANOMALY, "İzah": b.verdict, "Əminlik": DASH,
+                     "AZN": 0.0, "CO2 t": 0.0, "Bina": name, "Sübut": b.verdict, "Kimə": DASH, "İlk addım": DASH, "Analitik qeyd": DASH,
+                     "_code": "", "_kwh": 0.0, "_f": None, "_res": res})
     return rows
 
 
 def combine(rows: list[dict[str, Any]], n_buildings: int) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """>25 sətir → etibarlılığa (sonra kVt·s-ə) görə sırala və kəs; ≤25 — mühərrikin xronoloji sırası qalır."""
-    real = [r for r in rows if r["Növ"] != NO_ANOMALY]
-    none = [r for r in rows if r["Növ"] == NO_ANOMALY]
+    """>25 sətir → əminliyə (sonra kVt·s-ə) görə sırala və kəs; ≤25 — mühərrikin xronoloji sırası qalır."""
+    real = [r for r in rows if r["Tip"] != NO_ANOMALY]
+    none = [r for r in rows if r["Tip"] == NO_ANOMALY]
     cut = {"cemi": len(real), "kesildi": 0, "qayda": ""}
     if len(real) + len(none) > MAX_ROWS:
-        real = sorted(real, key=lambda r: (CONF_RANK.get(r["Etibarlılıq"], 9), -r["_kwh"]))
+        real = sorted(real, key=lambda r: (CONF_RANK.get(r["Əminlik"], 9), -r["_kwh"]))
         keep = MAX_ROWS - len(none)
-        cut.update(kesildi=len(real) - keep, qayda=f"Etibarlılıq (yüksək → orta → aşağı), sonra artıq kVt·s azalan; ilk {keep} sətir saxlanıldı",
+        cut.update(kesildi=len(real) - keep, qayda=f"Əminlik (yüksək → orta → aşağı), sonra artıq kVt·s azalan; ilk {keep} sətir saxlanıldı",
                    hedd_kwh=round(real[keep - 1]["_kwh"], 1) if keep > 0 else None)
         real = real[:keep]
     out = real + none
@@ -121,6 +204,23 @@ def combine(rows: list[dict[str, Any]], n_buildings: int) -> tuple[list[dict[str
         for i, r in enumerate(out, start=1):
             r["Sıra"] = i
     return out, cut
+
+
+def table_cols(rows: list[dict[str, Any]]) -> list[str]:
+    return COLS + ([COL_BINA_NO] if rows and "Sıra" in rows[0] else [])
+
+
+def table_values(rows: list[dict[str, Any]]) -> list[list[Any]]:
+    """№ = ümumi sıra (bir neçə bina / kəsmə), əks halda mühərrikin №-si (rəsmi cədvəllə eyni)."""
+    multi = bool(rows) and "Sıra" in rows[0]
+    out = []
+    for r in rows:
+        vals = [r.get(c, DASH) for c in COLS]
+        if multi:
+            vals[0] = r["Sıra"]
+            vals.append(r["№"])
+        out.append(vals)
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ yazanlar
@@ -167,12 +267,21 @@ def method_rows(results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[st
         ["Tarif", f"{TARIFF} AZN/kVt·s — Voltİz-in bütün hesablarında eyni (forensics.TARIFF_COMMERCIAL, EnerjiGöz main ilə eyni); "
                   "rəsmi tarif qərarı ilə uzlaşdırılması komandanın üzərindədir"],
         ["CO₂ əmsalı", f"{CO2_KG_PER_KWH} kq/kVt·s — {CO2_SOURCE}"],
-        ["Artıq kVt·s", "Faktiki − baza modeli, yalnız tapıntının günləri və saatlarında (AZN = kVt·s × tarif, CO₂ = kVt·s × əmsal)"],
+        ["Artıq kVt·s", "Faktiki − baza modeli, yalnız tapıntının günləri və saatlarında. Cədvəldə rəsmi cədvəlin (cli.py) yuvarlaqlaşdırması: "
+                        "≥ 200 kVt·s → 10-a, əks halda 1-ə. AZN = həmin kVt·s × tarif, CO2 t = kVt·s × əmsal ÷ 1000. "
+                        "Xülasə və Qənaət vərəqləri yuvarlaqlaşdırılmamış dəyərlə (UI ilə eyni cəm)"],
+        ["Günün hissəsi", "Epizodun saatlarından, mühərrikin qaydası ilə: yalnız qeyri-iş günləri → «qeyri-iş günü»; ≥ 20 saat → «bütün gün»; "
+                          "əks halda saatların ən böyük payı: gecə 23–04, səhər tezdən 05–07, iş saatları 08–17, axşam 18–22. Dəqiq saatlar «İzah» sütunundadır"],
+        ["Orta / maks artıq kVt", "Orta — mühərrikin epizod üzrə orta artığı; maks — tapıntının kVt·s-i ölçülmüş artığa (faktiki − baza modeli) "
+                                  "mütənasib saatlara paylananda ən böyük saat (3D «saat-saat təkrar» ilə eyni paylanma, cəm = artıq kVt·s)"],
+        ["Forma", "Tipdən sabit xəritə: " + "; ".join(f"{CODE_LABEL.get(k, k)} → {v}" for k, v in FORMA.items()) + f"; naməlum tip → {FORMA_DEFAULT}"],
+        ["Qənaət vərəqi", "IPMVP geriyə test (voltiz/mv_esco.py, UI «Real nə qədər qənaət olar?» ilə eyni funksiya): aşağı = konservativ "
+                          "(2× gec reaksiya, 70% effekt), yuxarı = baza (kataloq reaksiyası), mərkəz = orta. Ssenarisi olmayan tapıntı «—», CƏM-ə düşmür"],
         ["Kimə / ilk addım", "data/tovsiye/katalog.json (komanda kataloqu, mənbəli) — İnsident konsolu və Telegram ilə eyni qayda; yoxdursa Voltİz kataloqu"],
         ["Sətir limiti", f"≤ {MAX_ROWS} sətir (təşkilatçı formatı). " + (f"{cut['cemi']} tapıntıdan {cut['kesildi']}-i kəsildi: {cut['qayda']}"
                                                                          + (f"; kəsmə həddi ≈ {_n(cut['hedd_kwh'])} kVt·s" if cut.get("hedd_kwh") else "")
                                                                          if cut["kesildi"] else f"kəsilmə yoxdur ({cut['cemi']} tapıntı)")],
-        ["Etibarlılıq", f"Mühərrikin öz qiyməti: «yüksək» — epizodun yığılmış sübutu S ≥ {2 * eg_findings.S_MIN:g} və ya günlük z ≥ {2 * eg_findings.Z_DAY:g}, "
+        ["Əminlik", f"Mühərrikin öz qiyməti: «yüksək» — epizodun yığılmış sübutu S ≥ {2 * eg_findings.S_MIN:g} və ya günlük z ≥ {2 * eg_findings.Z_DAY:g}, "
                         "əks halda «orta» (engine_eg/findings.py). >25 sətirdə sıralama: yüksək → orta → aşağı, sonra kVt·s"],
         ["Ön yoxlama", f"Status {rep.get('status')}; sütun xəritəsi: {rep.get('xerite', {}).get('menbe', '—')}; giriş: "
                        + ("orijinal fayl (cli.py ilə eyni yol)" if rep.get("birbasa") else "kanonik CSV (_giris/) — sütun adları/vahid/bina filtri normallaşdırıldı")],
@@ -181,44 +290,72 @@ def method_rows(results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[st
     return rows
 
 
-def write_xlsx(path: Path, rows: list[dict[str, Any]], results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[str, Any]) -> None:
+def savings_inputs(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Qənaət/Xülasə girişi: asdict(FindingRecord) (№ = Tapıntılar-dakı №) + mv_data (episode_breakdown eyni №-lə).
+    Bir bina: mv_data mv_esco-nun öz nəticəsidir; bir neçə bina: bina üzrə episode_breakdown birləşdirilir (№ ümumi sıra)."""
+    ts, eps = [], []
+    real = [r for r in rows if r["_f"] is not None]
+    multi = bool(rows) and "Sıra" in rows[0]
+    if not multi and real:
+        mv = real[0]["_res"]["mv_data"]
+        return [asdict(r["_f"]) for r in real], mv
+    for r in real:
+        f, no = r["_f"], r.get("Sıra", r["№"])
+        d = asdict(f)
+        d["no"] = no
+        ts.append(d)
+        for ep in r["_res"]["mv_data"].get("episode_breakdown", []):
+            if ep.get("no") == f.no:
+                eps.append({**ep, "no": no})
+    return ts, {"episode_breakdown": eps}
+
+
+def write_xlsx(path: Path, rows: list[dict[str, Any]], results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[str, Any]) -> dict[str, Any]:
+    """5 vərəq, bu sırada: Tapıntılar, Qənaət, Xülasə, Metod, Dataset keyfiyyəti. Qaytarır: qənaət cəmi + xəbərdarlıqlar."""
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Tapıntılar"
-    cols = (["Sıra"] if rows and "Sıra" in rows[0] else []) + COLS
-    _sheet(ws, cols, [[r.get(c, "") for c in cols] for r in rows], wrap_from=cols.index("Sübut") + 1,
-           widths={cols.index("Sübut") + 1: 60, cols.index("Kimə") + 1: 34, cols.index("İlk addım") + 1: 60, cols.index("Analitik qeyd") + 1: 30})
+    cols = table_cols(rows)
+    vals = table_values(rows)
+    ix = {c: cols.index(c) + 1 for c in cols}
+    _sheet(ws, cols, vals, wrap_from=99,
+           widths={ix["Başlanğıc"]: 12, ix["Son"]: 12, ix["Günün hissəsi"]: 15, ix["Artıq kVt·s"]: 12, ix["Orta / maks artıq kVt"]: 14,
+                   ix["Forma"]: 24, ix["Ehtimal olunan səbəb"]: 50, ix["Tip"]: 30, ix["İzah"]: 70, ix["Əminlik"]: 10, ix["AZN"]: 11,
+                   ix["CO2 t"]: 9, ix["Bina"]: 18, ix["Sübut"]: 60, ix["Kimə"]: 34, ix["İlk addım"]: 60, ix["Analitik qeyd"]: 20})
     for r in range(2, len(rows) + 2):
-        ws.cell(r, cols.index("Artıq kVt·s") + 1).number_format = "#,##0"
-        ws.cell(r, cols.index("AZN") + 1).number_format = "#,##0.0"
-        ws.cell(r, cols.index("CO₂ kq") + 1).number_format = "#,##0"
+        for c in ("Forma", "Ehtimal olunan səbəb", "Tip", "İzah", "Sübut", "Kimə", "İlk addım"):
+            ws.cell(r, ix[c]).alignment = Alignment(vertical="top", wrap_text=True)
+        ws.cell(r, ix["Artıq kVt·s"]).number_format = "#,##0"
+        ws.cell(r, ix["AZN"]).number_format = "#,##0.00"
+        ws.cell(r, ix["CO2 t"]).number_format = "0.000"
 
-    ws2 = wb.create_sheet("Rəsmi cədvəl")
-    multi = len(results) > 1
-    hdr = (["Bina"] if multi else []) + OFFICIAL_COLS
-    off_rows = []
-    for res in results:
-        df = res["bundle"].official_dataframe()
-        for vals in df.itertuples(index=False):
-            off_rows.append(([res["spec"]["ad"]] if multi else []) + list(vals))
-    _sheet(ws2, hdr, off_rows, wrap_from=len(hdr) - 1, widths={len(hdr) - 1: 50, len(hdr): 60})
+    ts, mv_data = savings_inputs(rows)
+    qenaet_vereqi_yaz(wb, ts, "interval", mv_data=mv_data, tarif=TARIFF, data_dir=DATA_DIR)
+    q = qenaet_hesabla(ts, "interval", mv_data=mv_data, tarif=TARIFF, data_dir=DATA_DIR)
+    warns: list[str] = []
+    if ts and (q["cem"]["ssenarili"] == 0 or not q["cem"]["kwh"][1] or q["cem"]["kwh"][1] <= 0):
+        warns.append(f"Qənaət CƏM boşdur/0: {len(ts)} tapıntı var, ssenarisi olan {q['cem']['ssenarili']} — Qənaət vərəqini əl ilə yoxla")
+    ann = sum(float(r["bundle"].hourly["kwh"].sum()) for r in results)
+    xulase_vereqi_yaz(wb, ts, {"obyekt": ", ".join(r["spec"]["ad"] for r in results), "illik_kwh": ann, "tarif": TARIFF})
 
     ws3 = wb.create_sheet("Metod")
     _sheet(ws3, ["Bənd", "Dəyər"], method_rows(results, cut, rep), widths={1: 34, 2: 120}, wrap_from=2)
 
     ws4 = wb.create_sheet("Dataset keyfiyyəti")
-    q = precheck.as_rows(rep)
+    qrows = precheck.as_rows(rep)
     _sheet(ws4, ["Bina", "Mövzu", "Səviyyə", "Nə tapıldı", "Nə etməli"],
-           [[r.get("bina"), r.get("movzu"), r.get("seviyye"), r.get("metn"), r.get("ne_etmeli")] for r in q],
+           [[r.get("bina") or DASH, r.get("movzu") or DASH, r.get("seviyye") or DASH, r.get("metn") or DASH, r.get("ne_etmeli") or DASH] for r in qrows],
            widths={4: 90, 5: 70}, wrap_from=4)
+    wb._sheets = [wb[n] for n in SHEETS]
+    wb.active = 0
     buf = io.BytesIO()
     wb.save(buf)
     path.write_bytes(buf.getvalue())
+    return {"qenaet_cem_kwh": q["cem"]["kwh"], "qenaet_cem_azn": q["cem"]["azn"], "ssenarili": q["cem"]["ssenarili"], "xeberdarliq": warns}
 
 
 def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
-    cols = (["Sıra"] if rows and "Sıra" in rows[0] else []) + COLS
-    pd.DataFrame([[r.get(c, "") for c in cols] for r in rows], columns=cols).to_csv(path, index=False, sep=",", decimal=".", encoding="utf-8-sig")
+    pd.DataFrame(table_values(rows), columns=table_cols(rows)).to_csv(path, index=False, sep=",", decimal=".", encoding="utf-8-sig")
 
 
 def write_html(path: Path, rows: list[dict[str, Any]], results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[str, Any], stamp: str) -> None:
@@ -232,12 +369,12 @@ def write_html(path: Path, rows: list[dict[str, Any]], results: list[dict[str, A
             f"<tr><td><b>{e(res['spec']['ad'])}</b></td><td>{pd.Timestamp(h['date'].min()):%d.%m.%Y} – {pd.Timestamp(h['date'].max()):%d.%m.%Y}</td>"
             f"<td class=n>{_n(ann)}</td><td class=n>{len(b.findings)}</td><td class=n>{_n(tot)}</td><td class=n>{tot / max(ann, 1) * 100:.1f}%</td>"
             f"<td class=n>{_n(tot * TARIFF)}</td><td class=n>{tot * CO2_KG_PER_KWH / 1000:.1f}</td></tr>")
-    top = sorted([r for r in rows if r["Növ"] != NO_ANOMALY], key=lambda r: -r["_kwh"])[:8]
-    trs = "".join(f"<tr><td>{e(str(r['№']))}</td><td>{e(r['Bina'])}</td><td>{e(r['Başlanğıc'])} – {e(r['Son'])}</td><td>{e(r['Gün hissəsi'])}</td>"
-                  f"<td>{e(r['Növ'])}</td><td class=n>{_n(r['Artıq kVt·s'])}</td><td class=n>{_n(r['AZN'])}</td><td>{e(r['Etibarlılıq'])}</td></tr>" for r in top)
+    top = sorted([r for r in rows if r["Tip"] != NO_ANOMALY], key=lambda r: -r["_kwh"])[:8]
+    trs = "".join(f"<tr><td>{e(str(r.get('Sıra', r['№'])))}</td><td>{e(r['Bina'])}</td><td>{e(r['Başlanğıc'])} – {e(r['Son'])}</td><td>{e(r['Günün hissəsi'])}</td>"
+                  f"<td>{e(r['Tip'])}</td><td class=n>{_n(r['Artıq kVt·s'])}</td><td class=n>{_n(r['AZN'])}</td><td>{e(r['Əminlik'])}</td></tr>" for r in top)
     if not top:
         trs = f"<tr><td colspan=8><b>{NO_ANOMALY}</b> — {e(results[0]['bundle'].verdict) if results else ''}</td></tr>"
-    q_items = [r for r in precheck.as_rows(rep) if r.get("seviyye") != precheck.OK]
+    q_items = [r for r in precheck.as_rows(rep) if r.get("seviyye") in (precheck.WARN, precheck.ERR)]
     qual = "".join(f"<li><b>{e(r['seviyye'])}</b> · {e(r.get('bina') or '')} {e(r['movzu'])}: {e(r['metn'])}</li>" for r in q_items[:8]) or "<li>Problem tapılmadı.</li>"
     cut_txt = f"<p class=s>Cədvəl {MAX_ROWS} sətirlə məhdudlaşdırıldı: {cut['kesildi']} sətir kəsildi ({e(cut['qayda'])}).</p>" if cut["kesildi"] else ""
     doc = f"""<!DOCTYPE html><html lang="az"><head><meta charset="utf-8"><title>Voltİz — qısa hesabat ({e(rep['fayl'])})</title>
@@ -249,10 +386,10 @@ td.n{{text-align:right;white-space:nowrap}}h2{{font-size:14px;margin:12px 0 4px}
 <p class=s>Dataset: <b>{e(rep['fayl'])}</b> · ön yoxlama: <b>{e(str(rep.get('status')))}</b> · hazırlanıb: {e(stamp)} · mühərrik: EnerjiGöz ({voltiz_engine.SOURCE_COMMIT[:7]})</p>
 <table><tr><th>Bina</th><th>Dövr</th><th>Sərfiyyat, kVt·s</th><th>Tapıntı</th><th>İsraf, kVt·s</th><th>Pay</th><th>AZN</th><th>t CO₂</th></tr>{''.join(blocks)}</table>
 <h2>Ən böyük tapıntılar</h2>
-<table><tr><th>№</th><th>Bina</th><th>Dövr</th><th>Gün hissəsi</th><th>Növ</th><th>kVt·s</th><th>AZN</th><th>Etibarlılıq</th></tr>{trs}</table>{cut_txt}
+<table><tr><th>№</th><th>Bina</th><th>Dövr</th><th>Günün hissəsi</th><th>Tip</th><th>kVt·s</th><th>AZN</th><th>Əminlik</th></tr>{trs}</table>{cut_txt}
 <div class=box><h2 style="margin-top:0">Data keyfiyyəti</h2><ul>{qual}</ul>
 <p class=s style="margin:0">Metod: artıq = faktiki − baza modeli (tapıntının günləri və saatları); tarif {TARIFF} AZN/kVt·s; CO₂ {CO2_KG_PER_KWH} kq/kVt·s (UNFCCC IFI v3.2).
-Səbəb fərziyyədir — sahədə yoxlanmalıdır. Tam cədvəl: tapintilar.xlsx.</p></div></body></html>"""
+Səbəb fərziyyədir — sahədə yoxlanmalıdır. Tam cədvəl: {XLSX_NAME}.</p></div></body></html>"""
     path.write_text(doc, encoding="utf-8")
 
 
@@ -303,8 +440,9 @@ def run(dataset: str | Path, out_root: Path = OUT_ROOT, stamp: str | None = None
     kat = komanda.read_katalog(DATA_DIR)
     all_rows = [r for res in results for r in finding_rows(res, kat)]
     rows, cut = combine(all_rows, len(results))
-    write_xlsx(out / "tapintilar.xlsx", rows, results, cut, rep)
-    write_csv(out / "tapintilar.csv", rows)
+    xinfo = write_xlsx(out / XLSX_NAME, rows, results, cut, rep)
+    write_csv(out / CSV_NAME, rows)
+    warns = [w for res in results for w in res.get("xeberdarliq", [])] + xinfo["xeberdarliq"]
     write_html(out / "qisa_hesabat.html", rows, results, cut, rep, started)
     manifest = {"dataset": str(p.resolve()), "birbasa": rep["birbasa"], "stamp": stamp,
                 "binalar": [{"no": r["spec"]["no"], "ad": r["spec"]["ad"], "giris": str(Path(r["input"]).resolve()),
@@ -325,6 +463,9 @@ def run(dataset: str | Path, out_root: Path = OUT_ROOT, stamp: str | None = None
         "giris_yolu": "orijinal fayl" if rep["birbasa"] else "kanonik CSV (_giris/)",
         "binalar": "; ".join(f"{r['spec']['ad']}: {len(r['bundle'].findings)} tapıntı, {_n(sum(float(f.waste_kwh) for f in r['bundle'].findings))} kVt·s" for r in results),
         "cedvel_setir": len(rows), "kesildi": cut["kesildi"],
+        "fayllar": f"{XLSX_NAME} ({', '.join(SHEETS)}), {CSV_NAME}",
+        "qenaet_cem_kvts": " / ".join(_n(x) for x in xinfo["qenaet_cem_kwh"]) + " (aşağı / mərkəz / yuxarı)",
+        "qenaet_cem_azn": " / ".join(_n(x) for x in xinfo["qenaet_cem_azn"]),
         "git_commit": (_git("rev-parse", "HEAD") or "?") + (" (+ commit olunmamış dəyişikliklər)" if dirty else ""),
         "versiya": _git("describe", "--tags", "--always") or "?", "branch": _git("rev-parse", "--abbrev-ref", "HEAD") or "?",
         "muherrik": f"{voltiz_engine.engine_name()} (engine_eg {voltiz_engine.SOURCE_COMMIT[:7]})",
@@ -332,5 +473,8 @@ def run(dataset: str | Path, out_root: Path = OUT_ROOT, stamp: str | None = None
         "paketler": f"numpy {numpy.__version__}, pandas {pd.__version__}, openpyxl {_ox.__version__}, starlette {starlette.__version__}",
         "env": ", ".join(f"{k}={os.environ[k]}" for k in ("VOLTIZ_ENGINE", "VOLTIZ_MODEL_CACHE", "VOLTIZ_SERIAL") if k in os.environ) or "defolt",
     }
+    for i, w in enumerate(warns, 1):
+        info[f"XEBERDARLIQ_{i}"] = w
     write_log(out / "run_log.txt", info)
-    return {"out_dir": out, "rows": rows, "cut": cut, "results": results, "report": rep, "seconds": secs, "manifest": manifest}
+    return {"out_dir": out, "rows": rows, "cut": cut, "results": results, "report": rep, "seconds": secs, "manifest": manifest,
+            "qenaet": xinfo, "xeberdarliq": warns}

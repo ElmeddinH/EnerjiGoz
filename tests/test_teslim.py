@@ -17,7 +17,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from voltiz import baseline, forensics, ingest, komanda, precheck, telegram_gateway, teqvim, teslim  # noqa: E402
+from voltiz import baseline, forensics, ingest, komanda, mv_esco, precheck, telegram_gateway, teqvim, teslim  # noqa: E402
 
 A = ROOT / "data" / "Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx"
 A_COLS = ["Tarix", "Saat", "Elektrik enerjisi sərfiyyatı (kVt·saat)", "İş / qeyri-iş günü", "İş / qeyri-iş saatı",
@@ -266,27 +266,37 @@ class TestTeslimA(unittest.TestCase):
         cls.td.cleanup()
 
     def test_fayllar(self) -> None:
-        for f in ("tapintilar.xlsx", "tapintilar.csv", "qisa_hesabat.html", "run_log.txt", "dataset_yoxlama.md", "teslim_manifest.json"):
+        for f in (teslim.XLSX_NAME, teslim.CSV_NAME, "qisa_hesabat.html", "run_log.txt", "dataset_yoxlama.md", "teslim_manifest.json"):
             self.assertTrue((self.out / f).exists(), f)
+        self.assertFalse((self.out / "tapintilar.xlsx").exists())
         self.assertFalse((self.out / "_giris").exists())  # A — birbaşa yol (cli.py ilə eyni)
 
     def test_resmi_reqemler_deyismir(self) -> None:
-        tab = pd.read_csv(self.out / "tapintilar.csv", encoding="utf-8-sig")
+        tab = pd.read_csv(self.out / teslim.CSV_NAME, encoding="utf-8-sig")
         self.assertEqual(len(tab), 7)
         self.assertAlmostEqual(float(sum(r["_kwh"] for r in self.res["rows"])), 93964.4, delta=1.0)
         self.assertEqual(list(tab.columns), teslim.COLS)
-        self.assertAlmostEqual(float(tab["AZN"].sum()), 11745.5, delta=2.0)
+        self.assertEqual(list(tab.columns[:8]), ["№", "Başlanğıc", "Son", "Günün hissəsi", "Artıq kVt·s", "Orta / maks artıq kVt", "Forma",
+                                                 "Ehtimal olunan səbəb"])
+        self.assertEqual(list(tab.columns[8:13]), ["Tip", "İzah", "Əminlik", "AZN", "CO2 t"])
+        for kwh, azn in zip(tab["Artıq kVt·s"], tab["AZN"]):  # sətir daxilində AZN = kVt·s × tarif
+            self.assertAlmostEqual(float(azn), float(kwh) * forensics.TARIFF_COMMERCIAL, delta=0.01)
+        self.assertAlmostEqual(float(tab["AZN"].sum()), 11746.2, delta=2.0)
 
-    def test_resmi_cedvel_cli_ile_eyni(self) -> None:
+    def test_tapintilar_cli_resmi_cedveli_ile_eyni(self) -> None:
+        """Rəsmi cədvəl ayrıca vərəq deyil — 7 sütunun hamısı Tapıntılar-dadır və cli.py ilə eynidir."""
         bds = ingest.load_building_dataset(A)
         bundle = forensics.run_forensics(bds, baseline.fit_baseline_cached(bds.df, teslim.MODEL_CACHE_DIR)[0])
         ref = bundle.official_dataframe()
-        got = pd.read_excel(self.out / "tapintilar.xlsx", sheet_name="Rəsmi cədvəl")
-        self.assertEqual(list(got.columns), list(ref.columns))
+        got = pd.read_excel(self.out / teslim.XLSX_NAME, sheet_name="Tapıntılar")
+        m = {"№": "№", "Başlanğıc": "Başlanğıc tarixi", "Son": "Son tarix", "Günün hissəsi": "Günün hissəsi",
+             "Artıq kVt·s": "Artıq istehlak, kVt·saat", "Ehtimal olunan səbəb": "Ehtimal olunan səbəb", "Sübut": "Sübut (qısa)"}
+        got = got[list(m)].rename(columns=m)[list(ref.columns)]
         pd.testing.assert_frame_equal(got.astype(str), ref.astype(str), check_dtype=False)
+        self.assertEqual([r for res in self.res["results"] for r in res.get("xeberdarliq", [])], [])  # hissə saatlardan = rəsmi
 
     def test_csv_formati(self) -> None:
-        raw = (self.out / "tapintilar.csv").read_bytes()
+        raw = (self.out / teslim.CSV_NAME).read_bytes()
         self.assertTrue(raw.startswith(b"\xef\xbb\xbf"))
         head = raw.decode("utf-8-sig").splitlines()[0]
         self.assertEqual(head.split(",")[0], "№")
@@ -294,20 +304,65 @@ class TestTeslimA(unittest.TestCase):
 
     def test_vereqler_ve_metod(self) -> None:
         import openpyxl
-        wb = openpyxl.load_workbook(self.out / "tapintilar.xlsx", read_only=True)
-        self.assertEqual(wb.sheetnames, ["Tapıntılar", "Rəsmi cədvəl", "Metod", "Dataset keyfiyyəti"])
+        wb = openpyxl.load_workbook(self.out / teslim.XLSX_NAME, read_only=True)
+        self.assertEqual(wb.sheetnames, ["Tapıntılar", "Qənaət", "Xülasə", "Metod", "Dataset keyfiyyəti"])
         metod = " ".join(str(c.value) for row in wb["Metod"].iter_rows() for c in row if c.value)
-        for s in ("CV(RMSE)", "NMBE", "0.384", "UNFCCC", "0.125", "≤ 25"):
+        for s in ("CV(RMSE)", "NMBE", "0.384", "UNFCCC", "0.125", "≤ 25", "Forma", "Günün hissəsi", "konservativ"):
             self.assertIn(s, metod)
+
+    def test_bos_ve_nan_yoxdur(self) -> None:
+        import math
+        import openpyxl
+        wb = openpyxl.load_workbook(self.out / teslim.XLSX_NAME, data_only=True)
+        for ws in wb:
+            for row in ws.iter_rows():
+                for c in row:
+                    v = c.value
+                    self.assertFalse(isinstance(v, float) and not math.isfinite(v), f"{ws.title}!{c.coordinate}")
+                    if v is not None:  # boş xana (məs. CƏM sətrinin «Tədbir»-i) mətn deyil
+                        self.assertNotIn(str(v).strip(), ("None", "nan", "NaN", "#DIV/0!", "inf"), f"{ws.title}!{c.coordinate}")
+        t = wb["Tapıntılar"]
+        for row in t.iter_rows(min_row=1, max_row=t.max_row):
+            for c in row:
+                self.assertTrue(c.value is not None and str(c.value).strip() != "", f"boş xana {c.coordinate}")
+
+    def test_qenaet_cem_ve_ui(self) -> None:
+        """Qənaət CƏM = 36 504 / 49 079 / 61 654 kVt·s; AZN aşağı/yuxarı = UI hero (mv_esco konservativ/baza ssenarisi)."""
+        q = self.res["qenaet"]
+        self.assertEqual([round(x) for x in q["qenaet_cem_kwh"]], [36504, 49079, 61654])
+        self.assertEqual(self.res["xeberdarliq"], [])
+        r = self.res["results"][0]
+        sc = {s["key"]: s for s in mv_esco.compute_mv_and_passport(r["bds"], r["model"], r["bundle"], interventions={})["scenarios"]}
+        self.assertEqual(round(q["qenaet_cem_azn"][0]), round(sc["konservativ"]["total_azn"]))
+        self.assertEqual(round(q["qenaet_cem_azn"][2]), round(sc["baza"]["total_azn"]))
+
+    def test_qoruyucu_qenaet_bos(self) -> None:
+        """Tapıntı > 0, ssenari yoxdur → çökmə yox, xəbərdarlıq qaytarılır."""
+        res = dict(self.res["results"][0])
+        res["mv_data"] = {"episode_breakdown": []}
+        rows, cut = teslim.combine(teslim.finding_rows(res, {"items": {}}), 1)
+        info = teslim.write_xlsx(self.tmp / "qoruyucu.xlsx", rows, [res], cut, self.res["report"])
+        self.assertTrue(info["xeberdarliq"] and "Qənaət CƏM" in info["xeberdarliq"][0])
+
+    def test_dataset_keyfiyyeti_teqvim_melumat(self) -> None:
+        import openpyxl
+        ws = openpyxl.load_workbook(self.out / teslim.XLSX_NAME, read_only=True)["Dataset keyfiyyəti"]
+        rows = [r for r in ws.iter_rows(min_row=2, values_only=True) if r[1] == "İş günü ↔ rəsmi təqvim"]
+        self.assertEqual(len(rows), 7)  # xülasə + 6 gün
+        self.assertTrue(all(r[2] == precheck.INFO for r in rows))
+        txt = " ".join(r[3] for r in rows)
+        for d in ("10.03.2025", "27.03.2025", "28.03.2025", "01.04.2025", "21.06.2025", "27.06.2025"):
+            self.assertIn(d, txt)
+        self.assertEqual(self.res["report"]["status"], precheck.OK)
 
     def test_kime_ilk_addim_kataloqdan(self) -> None:
         kat = komanda.read_katalog(ROOT / "data")
-        tab = pd.read_csv(self.out / "tapintilar.csv", encoding="utf-8-sig")
+        tab = pd.read_csv(self.out / teslim.CSV_NAME, encoding="utf-8-sig")
         r = tab.iloc[0]
         e = kat["items"]["WEEKEND"]
         self.assertEqual(r["Kimə"], e["kime"])
         self.assertEqual(r["İlk addım"], e["ne_etmeli"][0])
-        self.assertTrue(tab["Analitik qeyd"].isna().all())
+        self.assertTrue((tab["Analitik qeyd"] == teslim.DASH).all())
 
     def test_run_log(self) -> None:
         log = (self.out / "run_log.txt").read_text(encoding="utf-8")
@@ -318,15 +373,15 @@ class TestTeslimA(unittest.TestCase):
 class TestCombine(unittest.TestCase):
     @staticmethod
     def _row(i: int, conf: str, kwh: float, bina: str = "X") -> dict:
-        return {"№": i, "Bina": bina, "Növ": "Dövri yük", "Etibarlılıq": conf, "_kwh": kwh}
+        return {"№": i, "Bina": bina, "Tip": "Dövri yük", "Əminlik": conf, "_kwh": kwh}
 
     def test_25den_cox_etibarliliga_gore(self) -> None:
         rows = [self._row(i, ["aşağı", "orta", "yüksək"][i % 3], 1000 - i) for i in range(30)]
         out, cut = teslim.combine(rows, 2)
         self.assertEqual(len(out), 25)
         self.assertEqual(cut["kesildi"], 5)
-        self.assertEqual([r["Etibarlılıq"] for r in out[:10]], ["yüksək"] * 10)
-        self.assertEqual(sum(r["Etibarlılıq"] == "aşağı" for r in out), 5)
+        self.assertEqual([r["Əminlik"] for r in out[:10]], ["yüksək"] * 10)
+        self.assertEqual(sum(r["Əminlik"] == "aşağı" for r in out), 5)
         self.assertTrue(cut["qayda"] and cut["hedd_kwh"])
         self.assertEqual(out[0]["Sıra"], 1)
 
@@ -343,7 +398,8 @@ class TestCombine(unittest.TestCase):
             verdict = "Əhəmiyyətli enerji israfı aşkarlanmadı"
         rows = teslim.finding_rows({"bundle": B(), "spec": {"ad": "Təmiz bina"}}, {"items": {}})
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["Növ"], teslim.NO_ANOMALY)
+        self.assertEqual(rows[0]["Tip"], teslim.NO_ANOMALY)
+        self.assertTrue(all(v not in (None, "") for k, v in rows[0].items() if not k.startswith("_")))
         out, cut = teslim.combine(rows, 1)
         self.assertEqual(len(out), 1)
 
@@ -386,3 +442,26 @@ class TestPaketSkan(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFormat(unittest.TestCase):
+    def test_forma_xeritesi(self) -> None:
+        self.assertEqual(teslim.forma("WEEKEND"), "sabit plato (qeyri-iş günləri)")
+        self.assertEqual(teslim.forma("YENI_KOD"), "qeyri-müntəzəm")
+        self.assertEqual(teslim.forma(None), "qeyri-müntəzəm")
+        self.assertTrue(set(forensics.FAULT_CATALOG) <= set(teslim.FORMA))
+
+    def test_saat_araligi(self) -> None:
+        self.assertEqual(teslim.saat_araligi([23, 0, 1, 2, 3, 4]), "23:00–05:00")
+        self.assertEqual(teslim.saat_araligi(range(24)), "00:00–24:00")
+        self.assertEqual(teslim.saat_araligi([8, 9, 10, 18, 19]), "08:00–11:00, 18:00–20:00")
+        self.assertEqual(teslim.saat_araligi([22, 23]), "22:00–24:00")
+
+    def test_gunun_hissesi_saatlardan(self) -> None:
+        class F:
+            def __init__(self, h, wd, nw):
+                self.hours_list, self.wd_in, self.nw_in = h, wd, nw
+        self.assertEqual(teslim.gunun_hissesi(F(list(range(24)), False, True)), "qeyri-iş günü")
+        self.assertEqual(teslim.gunun_hissesi(F([23, 0, 1, 2, 3, 4], True, False)), "gecə")
+        self.assertEqual(teslim.gunun_hissesi(F(list(range(8, 18)), True, False)), "iş saatları")
+        self.assertEqual(teslim.gunun_hissesi(F(list(range(24)), True, True)), "bütün gün")

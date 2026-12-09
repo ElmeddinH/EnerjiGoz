@@ -261,7 +261,7 @@ def run(dataset: Path, port: int, keep: bool, teslim_dir: Path | None, work: Pat
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Voltİz — UI tüstü testi (ayrı baza, test portu)")
-    ap.add_argument("dataset")
+    ap.add_argument("dataset", help="dataset (.xlsx/.csv) və ya TESLIM qovluğu (teslim/<tarix_saat>)")
     ap.add_argument("--port", type=int, default=8097)
     ap.add_argument("--keep", action="store_true", help="server açıq qalsın (nümayiş/vizual yoxlama)")
     ap.add_argument("--yalniz-oxu", action="store_true", help="dəyişdirən POST-lar (insident, canlı axın, canlı sınaq) göndərilmir — nümayiş üçün")
@@ -269,7 +269,13 @@ def main() -> int:
     ap.add_argument("--dir", default=None, help="iş qovluğu (defolt exports/tustu/<tarix_saat>)")
     a = ap.parse_args()
     work = Path(a.dir) if a.dir else ROOT / "exports" / "tustu" / time.strftime("%Y%m%d_%H%M%S")
-    return run(Path(a.dataset).resolve(), a.port, a.keep, Path(a.teslim) if a.teslim else None, work.resolve(), a.yalniz_oxu)
+    ds, tdir = Path(a.dataset).resolve(), Path(a.teslim).resolve() if a.teslim else None
+    if ds.is_dir():  # T20: TESLIM qovluğu birbaşa (NUMAYIS_BASLAT.bat) — dataset manifestdən
+        man = ds / "teslim_manifest.json"
+        if not man.exists():
+            raise SystemExit(f"XƏTA: {ds} qovluğunda teslim_manifest.json yoxdur — TESLIM qovluğu və ya .xlsx ver")
+        tdir, ds = ds, Path(json.loads(man.read_text(encoding="utf-8"))["dataset"])
+    return run(ds, a.port, a.keep, tdir, work.resolve(), a.yalniz_oxu)
 
 
 if __name__ == "__main__":

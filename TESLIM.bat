@@ -1,5 +1,5 @@
 @echo off
-rem T19-b: teslim - yeni dataset -> teslim\<tarix_saat>\ (tapintilar.xlsx/.csv, qisa_hesabat.html, run_log.txt)
+rem T19-b: teslim - yeni dataset -> teslim\<tarix_saat>\ (tapintilar_KhanVision.xlsx/.csv, qisa_hesabat.html, run_log.txt)
 rem Istifade: TESLIM.bat yeni.xlsx      (VOLTIZ_NOPAUSE=1 - pauza yoxdur, skriptler ucun)
 chcp 65001 >nul
 if "%~1"=="" (

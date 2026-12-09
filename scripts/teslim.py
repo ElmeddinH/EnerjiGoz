@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T19-b: təhvil — yeni dataset → teslim/<tarix_saat>/ (tapintilar.xlsx/.csv, qisa_hesabat.html, run_log.txt, ön yoxlama).
+"""T19-b: təhvil — yeni dataset → teslim/<tarix_saat>/ (tapintilar_KhanVision.xlsx/.csv — 5 vərəq, qisa_hesabat.html, run_log.txt, ön yoxlama).
 
     .venv\\Scripts\\python scripts/teslim.py yeni.xlsx [--equipment avadanliq.xlsx] [--out teslim]
     TESLIM.bat yeni.xlsx
@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import sys
 
@@ -38,11 +39,19 @@ def main() -> int:
         print(f"  {m['ad']}: {m['tapinti']} tapıntı, " + f"{m['israf_kvts']:,.0f}".replace(",", " ") + " kVt·s")
     if res["cut"]["kesildi"]:
         print(f"  Cədvəl {teslim.MAX_ROWS} sətrə kəsildi ({res['cut']['kesildi']} sətir) — qayda Metod vərəqində")
+    q = res["qenaet"]
+    print("  Qənaət CƏM (aşağı / mərkəz / yuxarı): " + " / ".join(f"{x:,.0f}".replace(",", " ") for x in q["qenaet_cem_kwh"]) + " kVt·s · "
+          + " / ".join(f"{x:,.0f}".replace(",", " ") for x in q["qenaet_cem_azn"]) + " AZN")
     print(f"Qovluq: {res['out_dir']}")
     for f in sorted(res["out_dir"].iterdir()):
         if f.is_file():
-            print(f"  {f.name:28s} {f.stat().st_size / 1024:8.1f} KB")
+            print(f"  {f.name:30s} {f.stat().st_size / 1024:8.1f} KB")
     print("=" * 88)
+    if res["xeberdarliq"]:
+        os.system("")  # Windows konsolunda ANSI rəngləri aktiv et
+        for w in res["xeberdarliq"]:
+            print(f"\033[1;31mXƏBƏRDARLIQ: {w}\033[0m")
+        print("\033[1;31m(run_log.txt-də də yazılıb)\033[0m")
     return 0
 
 

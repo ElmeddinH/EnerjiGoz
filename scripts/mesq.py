@@ -134,13 +134,13 @@ def _run(cmd: list[str], log: Path, env: dict[str, str] | None = None) -> tuple[
 
 
 def score(teslim_dir: Path, truths: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, list[dict]]:
-    tab = pd.read_csv(teslim_dir / "tapintilar.csv", encoding="utf-8-sig")
+    tab = pd.read_csv(teslim_dir / teslim.CSV_NAME, encoding="utf-8-sig")
     kor_test.ENGINE = "enerjigoz"
     per, allsc = [], []
     for name, truth in truths.items():
-        t = tab[(tab["Bina"] == name) & (tab["Növ"] != teslim.NO_ANOMALY)]
-        rows = pd.DataFrame({"start": pd.to_datetime(t["Başlanğıc"]), "end": pd.to_datetime(t["Son"]), "part": t["Gün hissəsi"].astype(str),
-                             "kwh": t["Artıq kVt·s"].astype(float), "code": t["Növ"].map(LABEL_TO_CODE).fillna("")}).reset_index(drop=True)
+        t = tab[(tab["Bina"] == name) & (tab["Tip"] != teslim.NO_ANOMALY)]
+        rows = pd.DataFrame({"start": pd.to_datetime(t["Başlanğıc"]), "end": pd.to_datetime(t["Son"]), "part": t["Günün hissəsi"].astype(str),
+                             "kwh": t["Artıq kVt·s"].astype(float), "code": t["Tip"].map(LABEL_TO_CODE).fillna("")}).reset_index(drop=True)
         sc, fp = kor_test.score(rows, truth)
         sc.insert(0, "bina", name)
         allsc.append(sc)
@@ -159,7 +159,7 @@ def run_one(n: int, port: int, skip_tustu: bool) -> dict:
     rc, t_teslim, out = _run(["cmd", "/c", str(ROOT / "TESLIM.bat"), str(path), "--stamp", stamp], d / "teslim_cixis.txt", env)
     tdir = ROOT / "teslim" / stamp
     res = {"n": n, "dataset": path.name, "tesvir": desc, "teslim_rc": rc, "teslim_san": round(t_teslim, 1), "teslim_dir": str(tdir)}
-    if rc != 0 or not (tdir / "tapintilar.csv").exists():
+    if rc != 0 or not (tdir / teslim.CSV_NAME).exists():
         res.update(ok=False, xeta=out[-600:])
         return res
     sc, per = score(tdir, truths)

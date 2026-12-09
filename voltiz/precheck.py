@@ -40,6 +40,8 @@ BUILDING_COL_PATTERNS = [r"^bina", r"^obyekt", r"^building", r"^site$", r"^korpu
 VT_MEDIAN_SUSPECT = 20_000.0  # saatlıq median > 20 MVt·s — inzibati bina üçün real deyil → çox güman Vt·s
 
 OK, WARN, ERR = "OK", "XƏBƏRDARLIQ", "XƏTA"
+INFO = "MƏLUMAT"  # status-a təsir etmir (yalnız ERR/WARN sayılır)
+_HG = ["B.e.", "Ç.a.", "Ç.", "C.a.", "C.", "Ş.", "B."]
 
 
 def _n(x: float) -> str:
@@ -342,8 +344,15 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
                 st["teqvim_ferqi_gun"] = int(len(diff))
                 if len(diff):
                     shown = ", ".join(f"{x:%d.%m.%Y}" for x in diff[:6]) + (" …" if len(diff) > 6 else "")
-                    add(OK, "İş günü ↔ rəsmi təqvim", f"Datanın iş günü sütunu rəsmi təqvimdən (data/teqvim/bayramlar.csv) {len(diff)} gündə fərqlənir: {shown}. "
+                    add(INFO, "İş günü ↔ rəsmi təqvim", f"Datanın iş günü sütunu rəsmi təqvimdən (data/teqvim/bayramlar.csv) {len(diff)} gündə fərqlənir: {shown}. "
                         "Data əsas götürülür (binanın öz iş rejimi).")
+                    st["teqvim_ferqi"] = []
+                    for x in diff:
+                        dw, h = bool(in_cal[x]), hol["dates"].get(x.date(), {})
+                        st["teqvim_ferqi"].append({"tarix": f"{x:%Y-%m-%d}", "data": "iş günü" if dw else "qeyri-iş günü",
+                                                   "teqvim": "qeyri-iş günü" if dw else "iş günü", "ad": h.get("ad", "")})
+                        add(INFO, "İş günü ↔ rəsmi təqvim", f"{x:%d.%m.%Y} ({_HG[x.day_of_week]}): datada {'iş günü' if dw else 'qeyri-iş günü'}, "
+                            f"rəsmi təqvimdə {'qeyri-iş günü' if dw else 'iş günü'}" + (f" ({h['ad']})" if h.get("ad") else "") + " — data əsas götürülür")
         if counts.size < 2:
             add(WARN, "İş günü", f"«{m['work']}» sütununda bütün dəyərlər eynidir — təqvim işlədiləcək.", "Mənbədən iş təqvimini istə.")
         if unk:

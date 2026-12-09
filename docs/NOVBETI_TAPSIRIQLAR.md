@@ -156,3 +156,14 @@ Rəqəm icazəsi: dashboard/forensics/incidents/mv qızıl nüsxəsi FƏRQ YOX; 
 - T13-4 Komanda faylları: `data/norma/cihaz_normalari.csv`, `data/norma/sensorlar.csv`, `data/kalibrasiya/ferziyye.json` — oxuyucu + validasiya; `docs/KOMANDA_FAYLLARI.md`.
 - ✅ T13-5 (yalnız 1–4 bitibsə): what-if (setpoint +1 °C → model proqnozu ΔkVt·s, "ölçülməyib") + ASHRAE G14 kartı.
 - Testlər: `tests/test_twin_seffaf.py`. HESABAT 7 bənd.
+
+## T14 / T15 — 9.12 (claude.ai qərarları) · YENİ FUNKSİYA YOXDUR · 20:30 checkpoint, 22:00 code freeze
+Qərarlar: forensika qızıl nüsxə dəyişikliyi (T13-0 WEEKEND) QƏBUL; düymə "▶ Saat-saat təkrar" QALIR; HESABAT-da T13-5 hash-i → ae370fe.
+- T14-1 P15 (variant 3): "Σ ≤ sayğac × 1.05" yoxlaması silinir (baza modelinin meylini ölçür), "hər saat |Σsim − baza| ≤ 0.5%" qalır. Ölçü: tip gün × saat model meyli = baza ortası / sayğac ortası − 1 → HESABAT (ən böyük 5 saat + iş saatları ortası); "Bu rəqəm necə alındı?" panelində seçilmiş saat üçün "Model bu saatda sayğac ortasından X% yüksək/aşağıdır" (API, prov=model), |X| > 5% → kəhrəba nişan. VEZIYYET P15 → "qərar: göstərilir, düzəliş final sonrası".
+- T14-2 P1 WEEKEND sübut mətni: engine_eg/detect.py:122 wd_night_kw filtrsizdir → adapterdə iki orta night_compare-in eyni seçimli ortaları ilə əvəz; "həftə-həftə cütlənmiş fərq" qalır. test_engine: yalnız WEEKEND sübutunda bu iki rəqəmə icazə; test: iki ortanın fərqi = qrafikdəki sadə fərq (±0.1).
+- T14-3 P1 Təkrarda israfın saatlıq paylanması: hər tapıntının hər günündəki israf o günün tapıntı saatlarına max(faktiki − model, 0)-a mütənasib; çəkilər 0-dırsa bərabər. İnvariant 93 964.4. Əvvəl/sonra say HESABAT-a (hədd yox). UI: israf > ölçülən fərq → "epizod üzrə paylanma" qeydi.
+- T14-4 P2 Hadisə lenti: "başladı"/"son gün" yalnız tapıntının start/end tarixi pəncərənin içindədirsə; əks halda "pəncərədə ilk görünmə"/"pəncərədə son görünmə".
+- T14-5 P2 (vaxt qalsa): illik pay sapması — IPF/raking (saatlar → baza, sistemlər → illik pay), hər saat ≤ 0.5%, hər pay ≤ 0.5 p.b., ≤ 50 iterasiya; yığılmırsa DAYAN. twin qızıl nüsxəsi yenilənə bilər.
+- T15-1 `scripts/final_mesq.py` + `FINAL_MESQ.bat`: kor_test generatoru ilə görünməmiş bina (yeni seed, 3–6 nasazlıq, 4 tip), keş sıfır, cli.py tam, mərhələ vaxtları, rəsmi cədvəl ↔ həqiqət (tapıldı / ±30% / yanlış sətir) → `exports/final_mesq/`; 3 seed → HESABAT.
+- T15-2 P11 oflayn quraşdırma: `scripts/oflayn_paket.bat` (pip download, win_amd64, py3.12, yalnız binary → wheels/), `QURASDIRMA_OFLAYN.bat` (--no-index); wheels/ gitignore; sınaq təmiz .venv → server → /api/health.
+- T15-3 yoxla --tests 0 xəta → DEMO_HAZIRLA → push → tag `final-0912` → HESABAT yekunu.

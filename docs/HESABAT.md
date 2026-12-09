@@ -347,7 +347,7 @@ Klik zəncirində "baza modeli × alt-sayğac payı 32.6%" mətni P0-dan sonra y
 |---|---|
 | T13-1..4 (şəffaflıq, təkrar, tövsiyə, komanda faylları) | `364d8ff` |
 | T13-0 (audit: saatlıq uzlaşma, WEEKEND, "indi/canlı", M&V faiz) | `eca151f` |
-| T13-5 (what-if, G14) + sənədlər | bu commit |
+| T13-5 (what-if, G14) + sənədlər | ae370fe |
 
 **2) anomaly_index əvvəl / sonra (A, mərtəbə × qanad)**
 | Mərtəbə | Şimal | Cənub | Şərq | Qərb/Server | → T13-1 (hamısı) | → T13-0 (hamısı) |

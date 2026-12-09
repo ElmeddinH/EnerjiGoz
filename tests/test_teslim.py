@@ -185,6 +185,20 @@ class TestPrecheck(unittest.TestCase):
         self.assertTrue(self.map.exists())
         self.assertFalse(json.loads(self.map.read_text(encoding="utf-8"))["el_ile"])
 
+    def test_sahe_yoxdur_tek_bina_xeberdarliq(self) -> None:
+        """T29: tək binada da sahə yoxdursa XƏBƏRDARLIQ — nəyə təsir etdiyi və nə etməli dürüst yazılır."""
+        p = self.tmp / "sahesiz.xlsx"
+        a_table(20).to_excel(p, index=False)
+        rep = precheck.run(p, map_file=self.map)
+        self.assertEqual(len(rep["binalar"]), 1)
+        sahe = [i for i in rep["umumi"] if i["movzu"] == "Sahə"]
+        self.assertEqual(len(sahe), 1)
+        self.assertEqual(sahe[0]["seviyye"], precheck.WARN)
+        self.assertEqual(sahe[0]["metn"], precheck.SAHE_YOX_METN)
+        self.assertIn("18 600 m² (A binası)", sahe[0]["metn"])
+        self.assertIn(r"data\teslim\sutun_xeritesi.json", sahe[0]["ne_etmeli"])
+        self.assertEqual(rep["status"], precheck.WARN)
+
     def test_iki_vereq_bosluq_dublikat_vt(self) -> None:
         base = a_table(40)
         gap = base.drop(index=range(100, 148)).reset_index(drop=True)

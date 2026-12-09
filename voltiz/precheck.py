@@ -119,6 +119,10 @@ def unit_from_name(name: str) -> str | None:
 
 
 UNIT_FACTOR = ingest.KWH_UNIT_FACTOR
+# T29: sahə yoxdursa ingest A binasının sahəsini (18 600 m²) götürür — nəyə təsir etdiyi dürüst deyilir
+SAHE_YOX_METN = ("Sahə tapılmadı — 18 600 m² (A binası) götürüldü: tapıntılara və kVt·s-ə təsir etmir, "
+                 "kVt·s/m², BES sinfi və 3D səhv ola bilər.")
+SAHE_YOX_NE_ETMELI = "Brifinqdə sahə varsa data\\teslim\\sutun_xeritesi.json-da sahe_m2 yaz."
 
 
 # ------------------------------------------------------------------------------------------------ binalar
@@ -475,10 +479,11 @@ def run(path: str | Path, map_file: Path = MAP_FILE, write_map: bool = True) -> 
         how = "vərəq" if len({s["vereq"] for s in specs}) > 1 else ("«" + specs[0]["filtr"]["sutun"] + "» sütunu" if specs[0].get("filtr") else "sərfiyyat sütunları")
         umumi.append({"seviyye": WARN, "movzu": "Bina sayı", "metn": f"{len(specs)} bina tapıldı ({how} üzrə): " + ", ".join(s["ad"] for s in specs) + ".",
                       "ne_etmeli": "Hər bina ayrıca təhlil olunur; cədvəldə «bina» sütunu. Səhvdirsə sutun_xeritesi.json-u düzəlt."})
-        for sp in specs:
-            if not sp.get("sahe_m2"):
-                umumi.append({"seviyye": WARN, "movzu": "Sahə", "metn": f"«{sp['ad']}» üçün sahə məlum deyil — 18 600 m² fərz edildi.",
-                              "ne_etmeli": "sutun_xeritesi.json-da sahe_m2 yaz (W/m² və kVt·s/m² buna görədir; kVt·s-ə təsir etmir)."})
+    for sp in specs:  # T29: tək binada da (əvvəl yalnız bir neçə binada idi — tək binada susurdu)
+        if not sp.get("sahe_m2"):
+            umumi.append({"seviyye": WARN, "movzu": "Sahə",
+                          "metn": (f"«{sp['ad']}»: " if len(specs) > 1 else "") + SAHE_YOX_METN,
+                          "ne_etmeli": SAHE_YOX_NE_ETMELI})
     if years:
         umumi.append(calendar_check(sorted(years)))
     rep["binalar"] = out_b

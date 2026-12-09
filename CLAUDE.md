@@ -19,6 +19,8 @@ python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl 
 python scripts/portfel_qur.py    # Nazirlik DEMO portfeli → data/portfel/ (bir dəfə, ~75 san)
 python scripts/kor_test.py --engine enerjigoz   # kor test (EnerjiGöz bench metodikası): 70 + 12 anomaliyasız + zəif 3×20, ~15 dəq → exports/kor_test/enerjigoz/ + data/kor_test.json (UI kartı)
 python tests/fixtures/qur.py     # T9: A-dan 8 yeni-dataset variantı (testlər özü də qurur)
+python scripts/final_mesq.py     # (FINAL_MESQ.bat) T15-1: görünməmiş bina (3–6 nasazlıq) → keşsiz cli.py → rəsmi cədvəl ↔ həqiqət, 3 seed ≈1.5 dəq → exports/final_mesq/
+scripts\oflayn_paket.bat         # T15-2: internetli kompüterdə wheels/ (lock .venv-dən); internetsiz: QURASDIRMA_OFLAYN.bat (Python 3.12 ayrıca lazımdır)
 python scripts/demo_hazirla.py   # (DEMO_HAZIRLA.bat) nümayiş bazası: köhnə data/voltiz.db → data/_arxiv/, A №3 və №4 tədbirlə; server bağlı olmalıdır
 ```
 Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım deyil, brauzerdə **Ctrl+F5** kifayətdir

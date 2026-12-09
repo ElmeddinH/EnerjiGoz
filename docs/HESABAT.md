@@ -433,3 +433,24 @@ Gün-gün bölgü №4-ün günlər arasındakı mütənasibliyini pozur (artı�
 
 ### T14-4 — P2: hadisə lentində "başladı/son gün" yalnız pəncərənin içində
 `replay.events[].kind`: `start`/`end` yalnız tapıntının start/end tarixi pəncərənin [start, start+days) içindədirsə; əks halda `first_seen`/`last_seen` → UI "pəncərədə ilk görünmə"/"pəncərədə son görünmə" (qırıq xətli kənar). A, 23.06–06.07: əvvəl "№4 … son gün" (04.07), sonra "№4 … pəncərədə son görünmə" (№4 16.07-də bitir); №4 "başladı" 23.06 08:00 (pəncərədədir); №1 (01.01–31.12) "pəncərədə ilk/son görünmə". Test: `test_05` (№4 ilk = start, son = last_seen, `end` yoxdur; hər start/end tarixi pəncərədə).
+
+## T15 — Final hazırlığı (alətlər)
+
+### T15-1 — Final məşqi: `scripts/final_mesq.py` + `FINAL_MESQ.bat`
+Görünməmiş bina (kor test generatoru, EnerjiGöz metodikası; seed-lər kor testdə istifadə olunmayıb: 9101–9103), münsiflərin 4 tipindən 3–6 nasazlıq → rəsmi dataset formatında CSV → keşsiz (`VOLTIZ_MODEL_CACHE=0`) `cli.py` → `Tapintilar_cedveli.csv` ↔ həqiqət (kor_test.score: dövr kəsişir, ≤2× uzun, günün hissəsi düz; ±30%; həqiqi nasazlıqla kəsişməyən sətir — yanlış). `cli.py` indi mərhələ vaxtlarını da çap edir.
+
+| Seed | Yerləşdirilib | Rəsmi cədvəl sətri | Tapıldı | ±30% | Yanlış sətir | cli.py (keşsiz) | Baza modeli | Aşkarlama |
+|---|---|---|---|---|---|---|---|---|
+| 9101 | 5 | 5 | 4 | 4 | 1 | 19.9 san | 5.4 san | 10.4 san |
+| 9102 | 6 | 8 | 6 | 5 | 0 | 18.8 san | 6.2 san | 8.4 san |
+| 9103 | 3 | 4 | 3 | 3 | 1 | 18.5 san | 7.6 san | 8.8 san |
+| **Cəmi** | **14** | 17 | **13 (93%)** | **12 (86%)** | **2 (0.67/bina)** | maks 19.9 san | | |
+
+Tapılmayan: 9101 freon sızması 16.08–10.09 (2 373 kVt·s, kiçik). ±30%-dən kənar: 9102 gecə kondisioneri 25–31.05 (həqiqi 1 791, tapılan 1 190 = −34%). Kor testlə müqayisə (70 ssenari): tapma 94.3%, ±30% 90.2%, yanlış sətir 0.10/ssenari — burada hər binada 3–6 nasazlıq var (kor testdə orta 2.5), yanlış sətir şansı çoxdur; 3 bina statistika deyil, axının sınağıdır. Nəticə faylları: `exports/final_mesq/seed_*/` (bina CSV, `heqiqet.csv`, `cli/`, `muqayise.csv`, `cli_cixis.txt`), `exports/final_mesq/xulase.csv`.
+
+### T15-2 — P11: internetsiz quraşdırma
+- `scripts/oflayn_paket.bat` (internetli kompüterdə): sınanmış `.venv`-in versiyaları `pip freeze` → `wheels/requirements-lock.txt`, `pip download --only-binary=:all: --platform win_amd64 --python-version 3.12 --implementation cp --abi cp312` → 18 wheel, ≈25 MB. `requirements.txt` `>=` olduğundan birbaşa ondan yükləmək sınanmamış yeni versiyalar gətirə bilərdi — ona görə lock faylı.
+- `QURASDIRMA_OFLAYN.bat [venv yolu]`: Python 3.12-ni tapır (`py -3.12` və ya `python`), yeni venv, `pip install --no-index --find-links wheels -r wheels\requirements-lock.txt`, import yoxlaması.
+- `wheels/` `.gitignore`-dadır.
+- Sınaq (09.12): müvəqqəti qovluqda təmiz venv → 18 paket `--no-index` ilə quruldu, "Paketler yoxlandi: OK"; həmin venv-lə server (port 8092, `server.py` 8090-a bağlıdır və orada işləyən server var idi — `uvicorn.run(server.app)` eyni tətbiq): `/api/health` 200, A dashboard 200 (405 KB), `GET /` 200 və "Voltİz" var.
+- **Python quraşdırıcısı paketə daxil DEYİL**: nümayiş noutbukunda Python 3.12 (64-bit) əvvəlcədən olmalıdır, yoxdursa python.org quraşdırıcısını (`python-3.12.x-amd64.exe`) ayrıca fleşkaya köçürün. Sınaq internetli kompüterdə aparıldı (şəbəkəni kəsmədən); `--no-index` pip-in indeksə müraciətini qadağan edir.

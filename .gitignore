@@ -16,3 +16,6 @@ logs/
 # T9: yeni dataset fixture-ları (tests/fixtures/qur.py yaradır)
 tests/fixtures/*.csv
 tests/fixtures/*.xlsx
+
+# T15-2: oflayn quraşdırma paketi (scripts/oflayn_paket.bat)
+wheels/

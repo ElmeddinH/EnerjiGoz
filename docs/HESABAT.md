@@ -504,3 +504,19 @@ Açıq risklər:
 
 ### T16-1 — IPF geri alındı (revert dc39a51)
 Səbəb (audit): A, yay iş günü 14:00-da server_ac 4.69 kVt, qeyri-iş günü 03:00-da 9.73 kVt — ən isti saatda gecədən az; işıq/İT 10.2, AHU 23.6 kVt — fiziki cəhətdən mümkün deyil. Kod və twin qızıl nüsxəsi T14-4 vəziyyətinə qayıtdı (`--muqayise` FƏRQ YOX); pay sapması (A maks 6.87 p.b., B 4.83 p.b.) "illik pay uyğunluğu"nda (share_fit) açıq göstərilir. T14-5 bölməsi tarixçə kimi yuxarıda qalır. Yay 14:00 A: çiller 395.5, AHU 52.3, işıq/İT 23.4, server 9.9 kVt (Σ 494.7).
+
+### T16-2 — Model meyli yalnız tapıntısız saatlarda
+`model_bias` indi hər tapıntının aktiv saatlarını (`finding_mask`: dövr ∩ saatlar ∩ gün tipi) çıxır; `n_hours` API-də, n < 10 → `null` (UI göstərmir). Mətn: "baza modeli ÷ sayğac − 1, tapıntısız saatlarda (n=…)". Twin qızıl nüsxəsi: yalnız `model_bias` (dəyərlər + `n_hours`, `min_n`); dashboard/forensics/incidents/mv FƏRQ YOX.
+
+A, əvvəl ən böyük 5 saat → sonra:
+
+| Gün tipi | Saat | Meyl əvvəl (bütün saatlar) | Meyl sonra (tapıntısız) | n |
+|---|---|---|---|---|
+| Yay iş günü | 17:00 | −11.3% | +0.2% | 32 |
+| Yay iş günü | 12:00 | −11.2% | −0.9% | 32 |
+| Yay iş günü | 16:00 | −11.0% | −0.9% | 32 |
+| Yay iş günü | 13:00 | −11.0% | −1.0% | 32 |
+| Yay iş günü | 15:00 | −11.0% | +0.1% | 32 |
+
+A, sonra ən böyük 5: qış iş günü 23:00 +8.8%, yay 20:00 +7.7%, qış 22:00 +7.4%, qış 21:00 +7.0% (n=61 hər biri), yay 23:00 −3.9%. |meyl| > 5%: 14 → 4 saat (yalnız axşam — P15 real meyli). A qeyri-iş günü: 24 saatın hamısı göstərilmir (n=0 — №1 Həftəsonu bütün il qeyri-iş saatlarını əhatə edir). B: əvvəl maks −4.9% (qış 17:00) → sonra maks +2.4% (yay 08:00); > 5% heç biri.
+Nəticə: yay günündəki "−10.9%" israfın izi idi, model meyli deyil — indi panel yay 14:00 üçün tapıntısız saatlarda meyli göstərir.

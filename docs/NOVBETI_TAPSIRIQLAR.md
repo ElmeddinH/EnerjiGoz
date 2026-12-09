@@ -170,6 +170,6 @@ Qərarlar: forensika qızıl nüsxə dəyişikliyi (T13-0 WEEKEND) QƏBUL; düym
 
 ## T16 + F1 — claude.ai auditi (9.12 14:15) · aşkarlama mühərrikinə toxunma · ehtiyat: tag final-0912 · F3-ə keçmə
 - ✅ T16-1 IPF geri alındı (revert dc39a51): yay 14:00-da server 4.69 kVt < gecə 03:00 9.73 kVt, işıq/İT 10.2, AHU 23.6 — fiziki cəhətdən mümkün deyil. Pay sapması (≈6.9 p.b.) "illik pay uyğunluğu"nda göstərilir.
-- T16-2 Model meyli yalnız tapıntısız saatlarda (n < 10 → göstərmə); HESABAT əvvəl/sonra (ən böyük 5 saat).
+- ✅ T16-2 Model meyli yalnız tapıntısız saatlarda (n < 10 → göstərmə); HESABAT əvvəl/sonra (ən böyük 5 saat).
 - T16-3 What-if mətni: "setpoint" → "balans nöqtəsi (xarici temperatur)" + izah sətri; rəqəmlər dəyişmir.
 - F1 Canlı sayğac axını: POST/GET /api/workspaces/{id}/live (SQLite live cədvəli), onlayn CUSUM (σ təmiz qalıq std, k 0.5σ, h 5σ), xəbərdarlıq → İnsident → Telegram; simulyator scripts/canli_sayqac.py + CANLI_SAYQAC.bat; UI (İş Masası, "CANLI" nişanı, 72 saat qrafik, lent); tests/test_live.py; HESABAT: gecikmə 3 növ, yanlış xəbərdarlıq.

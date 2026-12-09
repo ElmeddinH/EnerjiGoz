@@ -1956,7 +1956,7 @@
       if (b !== null && b !== undefined) {
         const warn = Math.abs(b) > (mb.warn_abs_pct || 5);
         const dir = b >= 0 ? "yüksəkdir" : "aşağıdır";
-        biasHtml = `<div class="ex-bias${warn ? " warn" : ""}">${warn ? `<span class="pill pill-amber">model meyli</span> ` : ""}Model bu saatda (${esc(String(prof.label || "").replace(/ \(.*\)$/, "").toLocaleLowerCase("az"))}, ${String(TWIN_HOUR).padStart(2, "0")}:00) sayğac ortasından <b>${fmtNum(Math.abs(b), 1)}% ${dir}</b> ${provChips(mb.prov)} <small>baza ${fmtNum(mb.base_kw[TWIN_HOUR], 1)} kVt ÷ sayğac ${fmtNum(mb.meter_kw[TWIN_HOUR], 1)} kVt − 1; sayğac ortasına tapıntıların israfı da daxildir</small></div>`;
+        biasHtml = `<div class="ex-bias${warn ? " warn" : ""}">${warn ? `<span class="pill pill-amber">model meyli</span> ` : ""}Model bu saatda (${esc(String(prof.label || "").replace(/ \(.*\)$/, "").toLocaleLowerCase("az"))}, ${String(TWIN_HOUR).padStart(2, "0")}:00) sayğac ortasından <b>${fmtNum(Math.abs(b), 1)}% ${dir}</b> ${provChips(mb.prov)} <small>baza modeli ÷ sayğac − 1, tapıntısız saatlarda (n=${fmtNum(mb.n_hours[TWIN_HOUR])}): ${fmtNum(mb.base_kw[TWIN_HOUR], 1)} ÷ ${fmtNum(mb.meter_kw[TWIN_HOUR], 1)} kVt</small></div>`;
       }
     }
     const sys = nd.system;

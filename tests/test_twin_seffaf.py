@@ -105,9 +105,22 @@ class TestWasteMap(unittest.TestCase):
                 if mb["bias_pct"][h] is None:
                     continue
                 self.assertAlmostEqual(mb["bias_pct"][h], (mb["base_kw"][h] / mb["meter_kw"][h] - 1) * 100, delta=0.05, msg=f"{slug} {h}")
-                # 3D profilinin saatlıq cəmi = baza ortası (saatlıq uzlaşma)
-                tot = sum(s["kw"][h] for s in prof["series"].values())
-                self.assertAlmostEqual(tot, mb["base_kw"][h], delta=max(0.02, 0.005 * mb["base_kw"][h]), msg=f"{slug} {h}")
+                self.assertGreaterEqual(mb["n_hours"][h], mb["min_n"])  # T16-2: n < 10 → göstərilmir
+        # T16-2: meyl yalnız tapıntısız saatlarda — müstəqil hesabla yoxla (yay iş günü, 14:00)
+        df = self.bundle.hourly
+        busy = np.zeros(len(df), dtype=bool)
+        for f in self.bundle.findings:
+            busy |= twin.finding_mask(df, f)
+        m = (~busy) & df["work"].to_numpy() & df["date"].dt.month.isin([6, 7, 8]).to_numpy() & (df["h"] == 14).to_numpy()
+        mb = self.twin["typical_profiles"]["summer_workday"]["model_bias"]
+        self.assertEqual(mb["n_hours"][14], int(m.sum()))
+        if m.sum() >= 10:
+            exp = (df["base"][m].mean() / df["kwh"][m].mean() - 1) * 100
+            self.assertAlmostEqual(mb["bias_pct"][14], exp, delta=0.02)
+        # 3D profilinin saatlıq cəmi = baza ortası (bütün saatlar; saatlıq uzlaşma)
+        sim_m = df["work"].to_numpy() & df["date"].dt.month.isin([6, 7, 8]).to_numpy() & (df["h"] == 14).to_numpy()
+        tot = sum(s["kw"][14] for s in self.twin["typical_profiles"]["summer_workday"]["series"].values())
+        self.assertAlmostEqual(tot, float(np.maximum(df["base"][sim_m], 0).mean()), delta=0.05)
 
     def test_09_whatif_is_prediction_only(self) -> None:
         """T13-5: what-if yalnız proqnozdur — model dəyişmir (yeni fit yox), işarələr fiziki məntiqə uyğundur."""

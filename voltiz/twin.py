@@ -316,6 +316,7 @@ def build_waste_map(series: dict[str, Any], floors: int, norms: dict[str, Any] |
     }
 
 
+MODEL_BIAS_MIN_N = 10  # T16-2: tapıntısız saat sayı bundan azdırsa meyl göstərilmir
 MODEL_BIAS_WARN_PCT = 5.0  # T14-1: |meyl| > 5% → UI-da kəhrəba nişan (yalnız göstərilir, model dəyişmir)
 
 
@@ -340,14 +341,21 @@ def simulate_equipment_and_twin(bds: BuildingDataset, model: BaselineModel, bund
         ("winter_workday", "Qış iş günü (dekabr–fevral)", (sim_df["work"]) & (sim_df["month"].isin([1, 2, 12]))),
         ("non_workday", "Qeyri-iş günü (həftəsonu və bayram)", ~sim_df["work"]),
     ]
+    # T16-2: model meyli yalnız tapıntısız saatlarda — hər tapıntının aktiv saatları (dövr ∩ saatlar ∩ gün tipi) çıxılır
+    finding_hours = np.zeros(len(df), dtype=bool)
+    for f in bundle.findings:
+        finding_hours |= finding_mask(df, f)
+    clean_hours = pd.Series(~finding_hours, index=df.index)
     for slug, label, mask in slices:
         sub = sim_df[mask] if mask.any() else sim_df
         grp = sub.groupby("h")[[k for k, _, _ in CANONICAL_EQUIP]].mean().reindex(range(24)).fillna(0.0)
         # T14-1 (P15): model meyli — baza modeli ortası ÷ sayğac ortası − 1, eyni gün tipi və saat üzrə
-        dsub = df[mask.values] if mask.any() else df
+        dsub = df[mask.values & clean_hours.values]
         meter_h = dsub.groupby("h")["kwh"].mean().reindex(range(24))
         base_h = dsub.groupby("h")["base"].mean().reindex(range(24))
+        n_h = dsub.groupby("h")["kwh"].size().reindex(range(24)).fillna(0).astype(int)
         bias = (base_h / meter_h - 1.0) * 100.0
+        bias[n_h < MODEL_BIAS_MIN_N] = np.nan  # az saat — göstərilmir
         profiles[slug] = {
             "label": label,
             "hours": list(range(24)),
@@ -360,8 +368,10 @@ def simulate_equipment_and_twin(bds: BuildingDataset, model: BaselineModel, bund
                 "meter_kw": [None if pd.isna(x) else round(float(x), 2) for x in meter_h],
                 "base_kw": [None if pd.isna(x) else round(float(x), 2) for x in base_h],
                 "bias_pct": [None if (pd.isna(x) or not np.isfinite(x)) else round(float(x), 2) for x in bias],
+                "n_hours": [int(x) for x in n_h],
+                "min_n": MODEL_BIAS_MIN_N,
                 "warn_abs_pct": MODEL_BIAS_WARN_PCT,
-                "text": "baza modeli ortası ÷ sayğac ortası − 1 (eyni gün tipi və saat)",
+                "text": "baza modeli ÷ sayğac − 1, tapıntısız saatlarda (eyni gün tipi və saat)",
                 "prov": ["model", "olculub"],
             },
         }

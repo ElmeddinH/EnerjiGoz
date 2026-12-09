@@ -696,3 +696,8 @@ input[type=file]::file-selector-button {
 .fs-chart { flex: 1 1 auto; min-height: 0; width: 100%; }
 html.fs-lock, body.fs-lock { overflow: hidden !important; }
 
+
+/* T28c: İnsident Telegram nişanı / Pasport sahə qeydi */
+#incTgStatusPill[hidden] { display: none !important; }
+.area-note { margin-top: 6px; font-size: 12px; color: var(--ink-3); }
+.area-note-warn { display: inline-block; padding: 3px 10px; border-radius: var(--pill); background: var(--amber-soft); color: #7A5A0B; border: 1px solid #E3B341; }

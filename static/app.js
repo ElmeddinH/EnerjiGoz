@@ -108,7 +108,7 @@
     return (list || []).some((o) => o.code === f.code && o.no < f.no);
   }
   const LIVE_NO_BASE = 1000; // F1: canlı insidentlər № ≥ 1001 (storage.LIVE_NO_BASE)
-  const INC_STATUS_AZ = { open: "Açıq", dispatched: "Göndərildi", fixed: "Tədbir görüldü", escalated: "Eskalasiya", muted: "Səssiz" };
+  const INC_STATUS_AZ = { open: "Açıq", dispatched: "Məsula bildirildi", fixed: "Tədbir görüldü", escalated: "Eskalasiya", muted: "Səssiz" };
   const AUDIT_EVENT_AZ = { incident_update: "Status dəyişdi", stress_test: "Canlı sınaq", telegram_dispatch: "Telegram göndərildi", telegram_sync: "Telegram yeniləndi", workspace_upload: "Dataset yükləndi" };
 
   function daysSpan(a, b) {
@@ -2698,6 +2698,7 @@
     } else {
       pillBox.innerHTML = `<span class="pill pill-amber">○ Telegram qoşulmayıb (administrator tokeni təyin etməlidir)</span>`;
     }
+    pillBox.hidden = !tg.configured; // T28c: token yoxdursa nişan gizli (kod qalır)
 
     const list = incData.incidents || [];
     const tbody = $("#incTable tbody");
@@ -2731,7 +2732,7 @@
             </td>
             <td style="white-space:nowrap;">
               <button class="btn btn-primary btn-save-inc" data-fno="${it.finding_no}" style="padding:5px 9px;font-size:12px;">Yadda Saxla</button>
-              <button class="btn btn-tg-inc" data-fno="${it.finding_no}" style="padding:5px 9px;font-size:12px;" ${tg.configured ? "" : 'disabled title="Telegram qoşulmayıb (administrator tokeni təyin etməlidir)"'}>Telegram</button>
+              <button class="btn btn-tg-inc" data-fno="${it.finding_no}" style="padding:5px 9px;font-size:12px;" ${tg.configured ? "" : 'disabled hidden title="Telegram qoşulmayıb (administrator tokeni təyin etməlidir)"'}>Telegram</button>
             </td>
           </tr>`;
         })
@@ -3146,6 +3147,9 @@
       .join("");
 
     const eef = p.eef_20pct_analysis;
+    // T28c: sahə yükləmə formasının defoltu (18 600 m²) ilə üst-üstə düşürsə — qeyd sarı
+    const areaM2 = Number(state.dashboard && state.dashboard.building && state.dashboard.building.area_m2);
+    const areaDefault = Math.round(areaM2) === 18600;
     $("#passportComplianceBox").innerHTML = `
       <div class="chk-item" style="display:block;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -3157,6 +3161,7 @@
         <div style="margin-top:4px;color:#3D5245;">
           ${esc(p.law_359_reason)} · İllik ekvivalent: <strong>${fmtNum(p.ton_oil_equiv, 1)} ton n.e.</strong> (250 t n.e. həddi ilə müqayisə).
         </div>
+        <div class="area-note ${areaDefault ? "area-note-warn" : ""}">Sahə datasetdən və ya əl ilə daxil edilib; defolt 18 600 m²-dirsə dəqiqləşdirin${areaDefault ? ` (indi: ${fmtNum(areaM2)} m²)` : ""}.</div>
       </div>
 
       <div class="chk-item" style="display:block;">
@@ -3181,7 +3186,7 @@
 
       <div class="chk-item" style="display:block;background:#F0FAD6;border-color:#DCEFB0;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong style="color:#143A27;">Enerji Effektivliyi Fondu və Super ESCO təklifi</strong>
+          <strong style="color:#143A27;">Maliyyələşmə imkanları (şərtlər yoxlanmalıdır)</strong>
           <span class="pill pill-blue">Proqram effekti: ${eef.software_only_reduction_pct}%</span>
         </div>
         <div style="margin-top:5px;color:#143A27;">${esc(eef.recommendation)}</div>

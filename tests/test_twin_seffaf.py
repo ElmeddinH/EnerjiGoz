@@ -93,8 +93,14 @@ class TestWasteMap(unittest.TestCase):
         sf = self.twin["building_meta"]["share_fit"]
         self.assertEqual({r["system"] for r in sf}, set(self.series["sim"]))
         self.assertAlmostEqual(sum(r["sim_share_pct"] for r in sf), 100.0, delta=0.05)
+        # T14-5: IPF — hər pay ≤ 0.5 faiz bəndi, ≤ 50 iterasiya, saatlar yenə dəqiq (yuxarıda)
+        rk = self.twin["building_meta"]["share_rake"]
+        self.assertTrue(rk["converged"], rk)
+        self.assertLessEqual(rk["iterations"], 50)
+        self.assertLessEqual(rk["hour_max_err_pct"], 0.5)
         for r in sf:
             self.assertAlmostEqual(r["diff_pp"], r["sim_share_pct"] - r["submeter_share_pct"], delta=0.02)
+            self.assertLessEqual(abs(r["diff_pp"]), 0.5 + 0.01, r["system"])
             _check_prov(self, r, ["submeter_share_pct", "sim_share_pct", "diff_pp"], r["system"])
         # T14-1 (P15): "Σ ≤ sayğac × 1.05" yoxlanmır (baza modelinin meylini ölçür) — meyl yalnız ölçülüb göstərilir
         for slug, prof in self.twin["typical_profiles"].items():

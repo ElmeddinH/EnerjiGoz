@@ -82,12 +82,13 @@ def compute_floor_load(twin_data: dict[str, Any], floors: int) -> dict[str, Any]
     }
 
 
-def simulate_columns(bds: BuildingDataset, model: BaselineModel, df: pd.DataFrame) -> dict[str, np.ndarray]:
+def simulate_columns(bds: BuildingDataset, model: BaselineModel, df: pd.DataFrame, return_info: bool = False) -> Any:
     """6 avadanlıq qrupunun saatlıq GÖZLƏNİLƏN yükü (kVt): fiziki şablon forması × alt-sayğac illik payı,
     sonra HƏR SAAT yenidən miqyaslanır ki, Σ sistemlər = həmin saatın baza modeli (normal yük) — T13-0 P0.
 
-    Yeni sabit/əmsal yoxdur: saat əmsalı = baza(saat) ÷ Σ şablon(saat). Nəticədə illik paylar alt-sayğac
-    paylarından bir qədər fərqlənə bilər — bu fərq "illik pay uyğunluğu" kimi göstərilir (share_fit).
+    Yeni sabit/əmsal yoxdur: saat əmsalı = baza(saat) ÷ Σ şablon(saat). T14-5: sonra IPF (rake_columns) illik
+    payları alt-sayğac paylarına (≤ 0.5 faiz bəndi) yaxınlaşdırır, saatlar baza modelinə bərabər qalır;
+    qalan fərq "illik pay uyğunluğu" kimi göstərilir (share_fit).
     İsraf ayrıca qatdır (tapıntılardan): Σ sim + israf ≈ faktiki. Bu, twin-in "sim" sütunlarıdır; replay da bunu işlədir.
     """
     wh_fit = model.regimes.get("WH")
@@ -119,7 +120,54 @@ def simulate_columns(bds: BuildingDataset, model: BaselineModel, df: pd.DataFram
     base_h = np.maximum(df["base"].to_numpy(float), 0.0)
     tot_h = sum(sim_cols.values())
     k = np.divide(base_h, tot_h, out=np.zeros_like(base_h), where=tot_h > 0)
-    return {key: v * k for key, v in sim_cols.items()}
+    cols = {key: v * k for key, v in sim_cols.items()}
+    # T14-5: IPF/raking — növbə ilə sistemlər → illik alt-sayğac payı, saatlar → baza modeli (son addım saatlardır)
+    cols, info = rake_columns(cols, base_h, {key: float(bds.equip_shares.get(key, 0.1)) for key in cols})
+    if return_info:
+        return cols, info
+    return cols
+
+
+IPF_MAX_ITER = 50
+IPF_SHARE_TOL_PP = 0.5   # hər sistemin illik payı alt-sayğac payından ≤ 0.5 faiz bəndi
+IPF_HOUR_TOL = 0.005     # hər saat |Σ sim − baza| ≤ 0.5%
+
+
+def rake_columns(cols: dict[str, np.ndarray], base_h: np.ndarray, shares: dict[str, float]) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
+    """IPF (iterative proportional fitting): sistem sütunları illik paya, sonra saat sətirləri baza modelinə.
+
+    Yeni sabit yoxdur — hədəflər alt-sayğac payları və baza modelidir. Yığılmasa (≤ IPF_MAX_ITER) son vəziyyət
+    qaytarılır, `converged=False` (saatlar həmişə dəqiqdir, pay sapması share_fit-də görünür).
+    """
+    keys = list(cols)
+    S = np.vstack([cols[k] for k in keys]).T.astype(float)
+    sh = np.array([max(shares.get(k, 0.0), 0.0) for k in keys])
+    sh_pct = sh / sh.sum() * 100.0 if sh.sum() > 0 else np.zeros_like(sh)
+    target = sh_pct / 100.0 * float(base_h.sum())
+    ok = base_h > 0
+
+    def errors(M: np.ndarray) -> tuple[float, float]:
+        col = M.sum(0)
+        pp = float(np.abs(col / max(float(col.sum()), 1e-9) * 100.0 - sh_pct).max())
+        r = M.sum(1)
+        he = float((np.abs(r[ok] - base_h[ok]) / base_h[ok]).max()) if ok.any() else 0.0
+        return pp, he
+
+    pp0, _ = errors(S)
+    it, pp, he = 0, pp0, 0.0
+    while it < IPF_MAX_ITER and pp > IPF_SHARE_TOL_PP:
+        it += 1
+        col = S.sum(0)
+        S *= np.divide(target, col, out=np.ones_like(target), where=col > 0)
+        r = S.sum(1)
+        S *= np.divide(base_h, r, out=np.zeros_like(base_h), where=r > 0)[:, None]
+        pp, he = errors(S)
+    pp, he = errors(S)
+    info = {"method": "IPF: sistemlər → illik alt-sayğac payı, saatlar → baza modeli", "iterations": it,
+            "share_max_pp_before": round(pp0, 2), "share_max_pp": round(pp, 3), "hour_max_err_pct": round(he * 100.0, 4),
+            "converged": bool(pp <= IPF_SHARE_TOL_PP and he <= IPF_HOUR_TOL),
+            "limits": {"share_pp": IPF_SHARE_TOL_PP, "hour_pct": IPF_HOUR_TOL * 100.0, "max_iter": IPF_MAX_ITER}}
+    return {k: S[:, i].copy() for i, k in enumerate(keys)}, info
 
 
 def share_fit(bds: BuildingDataset, sim_cols: dict[str, np.ndarray]) -> list[dict[str, Any]]:
@@ -323,7 +371,7 @@ def simulate_equipment_and_twin(bds: BuildingDataset, model: BaselineModel, bund
                                 series: dict[str, Any] | None = None, norms: dict[str, Any] | None = None) -> dict[str, Any]:
     """Alt-sayğac illik paylarına kalibrlənmiş 6 avadanlıq qrupu simulyasiyası və 3D mərtəbə-zona matrisi."""
     df = bundle.hourly.copy()
-    sim_cols = simulate_columns(bds, model, df)
+    sim_cols, rake_info = simulate_columns(bds, model, df, return_info=True)
 
     # T13-0: R² artıq mənasızdır (saatlıq uzlaşmaya görə Σ sim = baza) → illik pay uyğunluğu
     fit_rows = share_fit(bds, sim_cols)
@@ -463,6 +511,7 @@ def simulate_equipment_and_twin(bds: BuildingDataset, model: BaselineModel, bund
             "equip_source": bds.equip_source,
             "share_fit": fit_rows,
             "share_fit_max_abs_pp": round(max(abs(r["diff_pp"]) for r in fit_rows), 2),
+            "share_rake": rake_info,
             "prov": {"building_name": ["giris"], "area_m2": ["giris"], "floors": ["giris"], "rooms_per_floor": ["giris"],
                      "total_rooms": ["giris"], "floor_area_m2": ["giris", "ferziyye"], "room_area_m2": ["giris", "ferziyye"],
                      "eui_kwh_m2_yr": ["olculub", "giris"], "equip_source": ["pay"], "share_fit_max_abs_pp": ["model", "pay"]},

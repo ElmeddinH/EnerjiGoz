@@ -454,3 +454,15 @@ Tapılmayan: 9101 freon sızması 16.08–10.09 (2 373 kVt·s, kiçik). ±30%-d�
 - `wheels/` `.gitignore`-dadır.
 - Sınaq (09.12): müvəqqəti qovluqda təmiz venv → 18 paket `--no-index` ilə quruldu, "Paketler yoxlandi: OK"; həmin venv-lə server (port 8092, `server.py` 8090-a bağlıdır və orada işləyən server var idi — `uvicorn.run(server.app)` eyni tətbiq): `/api/health` 200, A dashboard 200 (405 KB), `GET /` 200 və "Voltİz" var.
 - **Python quraşdırıcısı paketə daxil DEYİL**: nümayiş noutbukunda Python 3.12 (64-bit) əvvəlcədən olmalıdır, yoxdursa python.org quraşdırıcısını (`python-3.12.x-amd64.exe`) ayrıca fleşkaya köçürün. Sınaq internetli kompüterdə aparıldı (şəbəkəni kəsmədən); `--no-index` pip-in indeksə müraciətini qadağan edir.
+
+### T14-5 — P2: illik pay sapması — IPF/raking (twin qızıl nüsxəsi yeniləndi)
+`twin.rake_columns`: növbə ilə sistem sütunları → illik alt-sayğac payı, saat sətirləri → baza modeli (son addım saatlardır — saatlıq uzlaşma dəqiq qalır). Yeni sabit yoxdur: hədəflər alt-sayğac payları və baza modelidir. Hədd: pay ≤ 0.5 p.b., saat ≤ 0.5%, ≤ 50 iterasiya — yığılmasa `converged=False` (testdə xəta). Nəticə `building_meta.share_rake`-də.
+
+| | İterasiya | Maks pay sapması əvvəl | Sonra | Maks saat xətası | İnvariant (israf) |
+|---|---|---|---|---|---|
+| A | 7 | 6.87 p.b. (çiller 25.7% vs 32.6%) | 0.40 p.b. | 0.0000% | 93 964.4 = 93 964.4 |
+| B | 5 | 4.83 p.b. | 0.43 p.b. | 0.0000% | 9 103.1 = 9 103.1 |
+
+A, sistem üzrə illik pay (alt-sayğac → simulyasiya əvvəl → sonra): çiller 32.6% → 25.7% → 32.2%; AHU 21.8 → 26.9 → 21.9; qazanxana 14.3 → 11.0 → 14.4; qızdırıcılar 12.5 → 13.2 → 12.6; işıq/İT 10.4 → 13.2 → 10.4; server 8.5 → 9.9 → 8.5.
+
+Yan təsir (açıq yazılır): payı düzəltmək üçün IPF yay saatlarında çillerin payını artırır, digər sistemləri sıxır. A, yay iş günü 14:00 (Σ = 494.7 kVt dəyişmir): çiller 395.5 → 449.0, AHU 52.3 → 23.6, işıq/İT 23.4 → 10.2, server 9.9 → 4.7 kVt. Aylıq orta diapazon genişlənir (məs. işıq/İT 10.7–26.6 → 6.7–24.7 kVt). Səbəb: fiziki şablon formaları ilə alt-sayğac payları tam uyğun deyil, IPF fərqi saatlara yayır. Bu, simulyasiyadır (SİMULYASİYA nişanı qalır); geri qaytarmaq bir commit-dir. Çiller node-u (3D): gözlənilən 288 832 → 361 612 kVt·s, israf indeksi 18.3% → 14.6%; mərtəbə indeksləri A 1.26/4.18 → 1.48/4.97%. Dashboard/forensics/incidents/mv qızıl nüsxəsi FƏRQ YOX.

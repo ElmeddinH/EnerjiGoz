@@ -13,7 +13,7 @@ Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.p
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
 .venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
-python -m unittest discover -s tests    # 185 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
+python -m unittest discover -s tests    # 188 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
 python scripts/qizil_nusxe.py --muqayise  # nəticə dəyişməyibmi? → "FƏRQ YOX"
 python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
 python scripts/portfel_qur.py    # Nazirlik DEMO portfeli → data/portfel/ (bir dəfə, ~75 san)
@@ -29,6 +29,7 @@ TESLIM.bat yeni.xlsx                        # ön yoxlama + scripts/teslim.py �
 NUMAYIS_BASLAT.bat teslim\<qovluq>          # T20: nümayiş serveri öz pəncərəsində (və ya yeni.xlsx), port 8091 (VOLTIZ_NUMAYIS_PORT), ayrı baza exports/numayis/, brauzeri açır; düymə → dayanır
 python scripts/tustu_testi.py yeni.xlsx --teslim teslim\<qovluq>   # bütün API-lər ayrı bazada (VOLTIZ_DB), port 8097; --port 8091 --keep --yalniz-oxu = nümayiş serveri
 PAKET.bat                                   # git archive HEAD → voltiz_menbe_kodu.zip + sirr skanı (tapsa DAYAN); README_TESLIM.md paketdədir
+python scripts/teslim_yoxla.py teslim\<qovluq>   # T26: cavab faylı olmadan 11 ağlabatanlıq yoxlaması (vərəqlər, boş xana, dövr, AZN/CO2, Σ payı, orta ≤ maks, Qənaət CƏM, tip ↔ hissə, № ardıcıl, CSV BOM, run_log) → teslim_yoxla.md; exit 0 = XƏTA yox
 python scripts/mesq.py                      # 3 gizli-cavablı məşq dataseti: TESLIM + tüstü testi, tapma % → exports/mesq/xulase.md
 ```
 Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım deyil, brauzerdə **Ctrl+F5** kifayətdir
@@ -88,6 +89,7 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `tests/test_teslim.py` | 35 test (T23: VERSION — zip nüsxədə run_log hash) (T19, T20 format: 5 vərəq, ilk 8 sütun, cli ilə eyni, boş/NaN yox, Qənaət CƏM = UI, qoruyucu, təqvim MƏLUMAT, Forma/saat aralığı): bayram təqvimi (fayl yox/var, köçürülmüş iş günü, ehatə), ingest buqları (saatı ≠ iş günü, Day type, Vt·s, reaktiv), ön yoxlama (A OK, 2 vərəq + boşluq + dublikat + Vt, «Bina» sütunu, DST, xəta + nə etməli, əl ilə xəritə), TESLIM A (7 sətir, 93 964, rəsmi cədvəl = cli), >25 kəsmə, «anomaliya yoxdur», Telegram kataloqdan, paket skanı |
 | `scripts/kor_test.py` | Kor test — EnerjiGöz `tests/bench.py` metodikası (main, oxunub), Voltİz mühərriki; zəif nasazlıq və səbəb təsnifatı əlavəsi |
 | `tests/test_ingest_norm.py` | 7 test: "İş günü"/"İŞ GÜNÜ" normallaşdırma (`norm_text`), sütun nümunələri kiçik hərflə, iş günü sütunu yoxdur/eyni dəyər → təqvim + `data_warnings` |
+| `scripts/teslim_yoxla.py`, `tests/test_teslim_yoxla.py` | T26: TESLIM çıxışının ağlabatanlıq yoxlaması (yalnız oxuyur; gözlənilən dəyərlər müstəqil yazılıb); 3 test: A → 0 XƏTA, pozulmuş nüsxə (AZN, boş İzah) → XƏTA/exit 1, tip ↔ hissə → XƏBƏRDARLIQ |
 | `scripts/tustu_testi.py`, `scripts/mesq.py`, `scripts/paket.py` | T19: tüstü testi (server env: `VOLTIZ_DB`, `VOLTIZ_PORT`, `VOLTIZ_LOG_DIR`, `VOLTIZ_UPLOAD_DIR`, `VOLTIZ_DEFAULTS=0`), məşq, mənbə paketi |
 | `scripts/qizil_nusxe.py`, `tests/golden/` | Qızıl nüsxə: optimallaşdırmadan əvvəlki API nəticələri; `--muqayise` |
 | `scripts/qizil_diff.py` | Golden ilə sahə-sahə limitsiz fərq; `--co2 KÖHNƏ YENİ [--yaz]` — yalnız CO₂ sahələri dəyişibsə yazır, əks halda DAYAN |

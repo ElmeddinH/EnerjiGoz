@@ -81,6 +81,7 @@ NUMAYIS_BASLAT.bat teslim\<tarix_saat>
 .venv\Scripts\python -m unittest discover -s tests          &rem bütün testlər, ≈6 dəq
 .venv\Scripts\python scripts\yoxla.py --tests                &rem diaqnostika + testlər → logs\yoxlama_son.md
 .venv\Scripts\python scripts\qizil_nusxe.py --muqayise       &rem nəticə dəyişməyibmi → "FƏRQ YOX"
+.venv\Scripts\python scripts\teslim_yoxla.py teslim\<qovluq>  &rem TESLIM çıxışının ağlabatanlığı (cavab faylı olmadan, 11 yoxlama) → teslim_yoxla.md; exit 0 = XƏTA yoxdur
 .venv\Scripts\python scripts\tustu_testi.py yeni.xlsx        &rem bütün API-lər ayrı bazada, test portunda (8097)
 .venv\Scripts\python scripts\mesq.py                         &rem gizli cavablı 3 məşq dataseti: təhvil + tüstü testi
 ```

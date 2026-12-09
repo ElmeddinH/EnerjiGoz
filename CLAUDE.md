@@ -13,7 +13,7 @@ Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.p
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
 .venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
-python -m unittest discover -s tests    # 150 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
+python -m unittest discover -s tests    # 166 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
 python scripts/qizil_nusxe.py --muqayise  # nəticə dəyişməyibmi? → "FƏRQ YOX"
 python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
 python scripts/portfel_qur.py    # Nazirlik DEMO portfeli → data/portfel/ (bir dəfə, ~75 san)
@@ -80,6 +80,8 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `tests/test_twin_seffaf.py` | 13 test (T13): tapıntısız → indeks 0, israf invariantı, floor_load qaydaları, hər dəyərdə mənşə, replay forması/400/< 2 san, saatlıq uzlaşma, tövsiyə kartı, katalog şablonu, qüsurlu komanda faylı, what-if yalnız proqnoz |
 | `tests/test_data_files.py` | 13 test (T17, P18 CO₂, P19 katalog binadan asılı deyil): G1–G6 sxemi, boş norma ≠ 0, katalog 15 kod, sensor 10 kod, ferziyye/qaz diapazonları, F3 (X=1000 → 89.2/125.0 AZN, yalnız HEATER, `VOLTIZ_QAZ=0`), norma paneli (A 21.0 / 23.3) |
 | `tests/test_live.py` | 8 test (F1, T17-0): validasiya, tapıntısız 14 gün → 0 xəbərdarlıq, gecə +25 kVt ≤ 48 sim-saat + insident (sync-dən sonra qalır), token yoxdur → Telegram cəhdi yox, POST < 200 ms; qeyri-iş günü → WEEKEND; avtomatik pəncərə; 3 canlı insident → rəsmi say 7 |
+| `tests/test_tarix.py` | 8 test (T21 BUG-1): tək tarix parseri `ingest.parse_datetimes` (GG.AA.İİİİ gün ≤/> 12, ISO, Tarix+Saat köhnə yol), qoruyucu `date_order_problem`, precheck/ingest/dataset_yoxla eyni hökm |
+| `tests/test_ustuste.py` | 5 test (T21 BUG-2): üst-üstə düşən saatlar bir dəfə (`forensics._dedup_overlap_hours`, `finding_hours`), D9 forması, twin/mv_esco eyni maska |
 | `tests/test_resmi_cedvel.py` | 3 test: rəsmi cədvəl 7 sütun (ad, sıra, vahid), format, ≤25 sətir (`forensics.OFFICIAL_MAX_ROWS`) |
 | `tests/test_qenaet_izah.py` | 18 test: Qənaət/izah/Xülasə vərəqləri |
 | `tests/test_teslim.py` | 35 test (T19, T20 format: 5 vərəq, ilk 8 sütun, cli ilə eyni, boş/NaN yox, Qənaət CƏM = UI, qoruyucu, təqvim MƏLUMAT, Forma/saat aralığı): bayram təqvimi (fayl yox/var, köçürülmüş iş günü, ehatə), ingest buqları (saatı ≠ iş günü, Day type, Vt·s, reaktiv), ön yoxlama (A OK, 2 vərəq + boşluq + dublikat + Vt, «Bina» sütunu, DST, xəta + nə etməli, əl ilə xəritə), TESLIM A (7 sətir, 93 964, rəsmi cədvəl = cli), >25 kəsmə, «anomaliya yoxdur», Telegram kataloqdan, paket skanı |
@@ -120,5 +122,6 @@ Köhnə UI ehtiyat nüsxəsi: `_backup_ui_v1/` (gitignore-dadır, yalnız lokal)
 Görülüb: dizayn, oxunaqlılıq qatı; T1–T9; T10 (brauzer auditi düzəlişləri), T11 (EnerjiGöz mühərriki Voltİz-in içində, kor test 94.3%), T12 (kor test kartı). T13 (3D şəffaflıq qatı, saat-saat təkrar, tövsiyə kartı, komanda faylları, audit T13-0, what-if); T14 (P15 meyl göstərilir, WEEKEND mətni, lent; IPF T16-1-də geri alındı), T15 (final məşqi, oflayn quraşdırma); T16 (IPF geri, meyl tapıntısız saatlarda, balans nöqtəsi mətni); F1 (canlı sayğac axını, CUSUM, simulyator); T17+F3 (G1–G6 komanda faylları, norma paneli, tövsiyə/sensor kartları, what-if slayderi, qaz müqayisəsi); T17-0 (F1 düzəlişləri), T18 (CO₂ 0.384, katalog binadan asılı deyil, konsol katalogdan). 97 test. Ətraflı: `docs/HESABAT.md`.
 T19 (10.12 təhvil boru kəməri): ön yoxlama, TESLIM, PAKET, tüstü testi, məşq (3 dataset, 15/16 tapıldı), tag `teslim-hazir-0912`. 125 test.
 T20: qenaet-izah merge, TESLIM KhanVision formatı (5 vərəq, Qənaət CƏM A: 36 504 / 49 079 / 61 654 kVt·s = UI 4 563–7 707 AZN), NUMAYIS_BASLAT.bat, qırmızı komanda d1 KEÇDİ. 150 test.
+T21 (qırmızı komanda AG Məşq 1): BUG-1 tarix parseri + qoruyucu, BUG-2 üst-üstə düşən saatlar, BUG-3 başlıq norm_text, BUG-5 maks ≤ ölçülən artıq, UI-1 dövr etiketi. 166 test.
 Qalır: `.env`-ə Telegram tokeni (dövrənin 2-ci addımı), №1 (həftəsonu) üçün tədbir/ölçmə, Python 3.12 quraşdırıcısı fleşkaya, real ekranda nümayiş məşqi; final sonrası P15/P16; qırmızı komandanın qalan datasetləri (hamisini_yoxla.ps1).
 Nümayiş axını: Hero → "İsraf haradan gəlir?" → №4 Çiller (3D fokus) → M&V "Tədbir işlədimi?" → Nazirlik Portfeli. Əvvəlcə `DEMO_HAZIRLA.bat` (server bağlı), sonra `VoltIz_BASLAT.bat`.

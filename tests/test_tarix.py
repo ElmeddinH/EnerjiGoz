@@ -3,6 +3,7 @@ precheck, ingest və dataset_yoxla eyni hökmü verir; fayl sırası ↔ zaman s
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -142,6 +143,65 @@ class TestFayllar(unittest.TestCase):
                 self.assertEqual(mod.main(), 2)
             with mock.patch.object(sys, "argv", ["dataset_yoxla.py", str(good)]):
                 self.assertEqual(mod.main(), 0)
+
+
+class TestOverride(unittest.TestCase):
+    """T22: --tarix-formati auto|dmy|mdy|iso (VOLTIZ_TARIX_FORMATI). Məşq 2-dəki AA/GG/İİİİ faylı: auto → XƏTA + hazır əmr,
+    mdy → XƏTA-sız və düzgün tarixlər; A: auto = iso (Excel tarix tipi yenidən parse edilmir)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.df, cls.ts = _a()
+
+    def setUp(self) -> None:
+        self.td = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.tmp = Path(self.td.name)
+        self.map = self.tmp / "sutun_xeritesi.json"
+        self.p = self.tmp / "mdy.csv"
+        _single(self.df, self.ts.dt.strftime("%m/%d/%Y %H:%M")).to_csv(self.p, index=False, encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self.td.cleanup()
+
+    def test_parser_mdy_ve_sehv_secim(self) -> None:
+        r, fmt, warn = ingest.parse_datetimes(pd.Series(["01/13/2025 08:00", "12/31/2025 23:00"]), fmt="mdy")
+        self.assertEqual((fmt, warn), ("mdy", None))
+        self.assertEqual(list(r), [pd.Timestamp("2025-01-13 08:00"), pd.Timestamp("2025-12-31 23:00")])
+        r, fmt, warn = ingest.parse_datetimes(pd.Series(["2025-01-13", "13.01.2025"]), errors="coerce", fmt="iso")
+        self.assertTrue(pd.isna(r.iloc[1]) and warn and "1 sətir" in warn)
+        with self.assertRaises(ingest.DatasetError):
+            ingest.date_format_setting("ymd")
+
+    def test_auto_xeta_ve_hazir_emr(self) -> None:
+        rep = precheck.run(self.p, map_file=self.map)
+        self.assertEqual(rep["status"], precheck.ERR)
+        err = [r for r in precheck.as_rows(rep) if r["seviyye"] == precheck.ERR and "qeyri-müəyyən" in r["metn"]]
+        self.assertTrue(err)
+        self.assertIn('TESLIM.bat "mdy.csv" --tarix-formati mdy', err[0]["ne_etmeli"])
+
+    def test_mdy_ile_xetasiz(self) -> None:
+        with mock.patch.dict(os.environ, {ingest.DATE_FORMAT_ENV: "mdy"}):
+            rep = precheck.run(self.p, map_file=self.map)
+            self.assertNotEqual(rep["status"], precheck.ERR, precheck.to_markdown(rep))
+            st = rep["binalar"][0]["stats"]
+            self.assertIn("--tarix-formati mdy", st["tarix_formati"])
+            self.assertEqual((st["baslangic"], st["son"], st["catismayan_saat"]),
+                             (f"{self.ts.min():%Y-%m-%d %H:%M}", f"{self.ts.max():%Y-%m-%d %H:%M}", 0))
+            bds = ingest.load_building_dataset(self.p)
+            self.assertTrue((bds.df["ts"].to_numpy() == self.ts.to_numpy()).all())
+            self.assertFalse({"DATE_FORMAT", "DATE_ORDER"} & {w["code"] for w in bds.data_warnings})
+            mod = _load_dataset_yoxla()
+            orig = precheck.run
+            with mock.patch.object(precheck, "run", side_effect=lambda f: orig(f, map_file=self.map)), \
+                    mock.patch("sys.stdout"), mock.patch("sys.stderr"), \
+                    mock.patch.object(sys, "argv", ["dataset_yoxla.py", str(self.p), "--tarix-formati", "mdy", "--equipment", "x.xlsx"]):
+                self.assertEqual(mod.main(), 0)
+
+    def test_A_auto_iso_eyni(self) -> None:
+        a = ingest.load_building_dataset(A).df
+        with mock.patch.dict(os.environ, {ingest.DATE_FORMAT_ENV: "iso"}):
+            b = ingest.load_building_dataset(A).df
+        pd.testing.assert_frame_equal(a, b)
 
 
 if __name__ == "__main__":

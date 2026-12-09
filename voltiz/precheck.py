@@ -40,6 +40,7 @@ BUILDING_COL_PATTERNS = [r"^bina", r"^obyekt", r"^building", r"^site$", r"^korpu
 VT_MEDIAN_SUSPECT = 20_000.0  # saatlıq median > 20 MVt·s — inzibati bina üçün real deyil → çox güman Vt·s
 
 OK, WARN, ERR = "OK", "XƏBƏRDARLIQ", "XƏTA"
+FAYL_YERI = "<fayl>"  # T22: «Nə etməli» əmr nümunəsində faylın adı ilə əvəz olunur (run)
 INFO = "MƏLUMAT"  # status-a təsir etmir (yalnız ERR/WARN sayılır)
 _HG = ["B.e.", "Ç.a.", "Ç.", "C.a.", "C.", "Ş.", "B."]
 
@@ -221,14 +222,19 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
         return st
 
     ts, date_fmt, date_warn = _timestamps(df, m)
-    st["tarix_formati"] = ingest.DATE_FMT_LABEL.get(date_fmt, date_fmt)
+    st["tarix_formati"] = ingest.DATE_FMT_LABEL.get(date_fmt, date_fmt) + (
+        f" — əl ilə (--tarix-formati {date_fmt})" if ingest.date_format_setting() != "auto" and date_fmt != "datetime" else "")
     if date_warn:
         add(WARN, "Tarix formatı", date_warn + ".", "sutun_xeritesi.json-da tarix sütununu yoxla və ya mənbədən GG.AA.İİİİ / İİİİ-AA-GG formatında ixrac istə.")
     order_prob = ingest.date_order_problem(ts)  # T21 BUG-1 qoruyucu: fayl sırası ↔ zaman sırası
     if order_prob:
+        alt = {"dmy": "mdy", "mdy": "dmy"}.get(date_fmt)
+        cmds = [alt] if alt else ["dmy", "mdy"]
+        hint = " və ya ".join(f"TESLIM.bat \"{FAYL_YERI}\" --tarix-formati {c}" for c in cmds)
         add(ERR, "Tarix formatı", f"Tarix formatı qeyri-müəyyən: {order_prob} (tanınan format: {st['tarix_formati']}).",
-            "Gün və ay yerləri qarışmış ola bilər. Mənbədən tarixi GG.AA.İİİİ SS:DD və ya İİİİ-AA-GG SS:DD formatında ixrac istə "
-            "(və ya Excel-də tarix-vaxt tipinə çevir); fayl xronoloji sırada olmalıdır.")
+            f"Gün və ay yerləri qarışmış ola bilər. Formatı əl ilə ver: {hint} "
+            f"(eyni flag: python cli.py ... --tarix-formati {cmds[0]}, scripts/dataset_yoxla.py ... --tarix-formati {cmds[0]}). "
+            "Və ya mənbədən tarixi GG.AA.İİİİ SS:DD / İİİİ-AA-GG SS:DD formatında ixrac istə; fayl xronoloji sırada olmalıdır.")
     kwh = ingest._to_num(df[m["kwh"]]) * UNIT_FACTOR.get(sp["kwh_vahid"], 1.0)
     temp = ingest._to_num(df[m["temp"]])
     bad_ts = int(ts.isna().sum())
@@ -461,6 +467,8 @@ def run(path: str | Path, map_file: Path = MAP_FILE, write_map: bool = True) -> 
     for sp in specs:
         df = building_frame(sheets, sp)
         stats = check_building(df, sp)
+        for it in stats.get("items", []):  # T22: hazır əmr nümunəsində faylın adı
+            it["ne_etmeli"] = it["ne_etmeli"].replace(FAYL_YERI, p.name)
         years.update(stats.get("iller") or [])
         out_b.append({"spec": sp, "stats": stats})
     if len(specs) > 1:

@@ -5,6 +5,7 @@ import csv
 from dataclasses import dataclass, field
 import io
 import logging
+import os
 from pathlib import Path
 import re
 from typing import Any
@@ -237,33 +238,60 @@ def _gap_warning(ts: pd.Series) -> dict[str, str] | None:
 # ISO dayfirst=True ilə parse edilmir (dateutil "2025-01-05"-i 1 may oxuya bilər). Tanınmayan → format="mixed" + xəbərdarlıq.
 _RE_DMY = re.compile(r"^(\d{1,2})([./-])(\d{1,2})\2(\d{4})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$")
 _RE_YMD = re.compile(r"^(\d{4})([./-])(\d{1,2})\2(\d{1,2})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$")
-DATE_FMT_LABEL = {"datetime": "tarix-vaxt tipi (Excel)", "dmy": "GG.AA.İİİİ (gün birinci)", "iso": "İİİİ-AA-GG (ISO)", "mixed": "tanınmadı (avtomatik)"}
+DATE_FMT_LABEL = {"datetime": "tarix-vaxt tipi (Excel)", "dmy": "GG.AA.İİİİ (gün birinci)", "iso": "İİİİ-AA-GG (ISO)",
+                  "mdy": "AA/GG/İİİİ (ay birinci)", "mixed": "tanınmadı (avtomatik)"}
 WARN_DATE_MIXED = ("Tarix formatı tanınmadı (nə GG.AA.İİİİ, nə İİİİ-AA-GG) — avtomatik oxundu; gün/ay yerləri qarışa bilər, "
                    "nəticəni yoxla və ya tarixi GG.AA.İİİİ / İİİİ-AA-GG formatında ver")
+# T22: əl ilə override — TESLIM.bat / cli.py / dataset_yoxla.py --tarix-formati auto|dmy|mdy|iso (mühit dəyişəni ilə ötürülür,
+# ki ön yoxlama, kanonik CSV və ingest eyni qaydanı görsün). auto = T21 davranışı.
+DATE_FORMAT_ENV = "VOLTIZ_TARIX_FORMATI"
+DATE_FORMATS = ("auto", "dmy", "mdy", "iso")
+_FMT_RX = {"dmy": _RE_DMY, "mdy": _RE_DMY, "iso": _RE_YMD}
 
 
-def parse_datetimes(s: pd.Series, errors: str = "raise") -> tuple[pd.Series, str, str | None]:
-    """Tarix(-vaxt) sütunu → (Timestamp seriyası, format açarı, xəbərdarlıq|None). Format açarı: datetime / dmy / iso / mixed.
+def date_format_setting(fmt: str | None = None) -> str:
+    """Aktiv tarix formatı: arqument, yoxsa VOLTIZ_TARIX_FORMATI, yoxsa "auto"."""
+    f = (fmt or os.environ.get(DATE_FORMAT_ENV) or "auto").strip().lower()
+    if f not in DATE_FORMATS:
+        raise DatasetError(f"Tarix formatı «{f}» tanınmır — mümkün dəyərlər: {', '.join(DATE_FORMATS)}")
+    return f
 
-    Boş olmayan dəyərlərin hamısı bir regex-ə uyğundursa — açıq format (hər sətir regex qruplarından ISO mətnə yığılır,
+
+def _explicit(s: pd.Series, vals: pd.Series, g: pd.DataFrame, key: str, errors: str) -> pd.Series:
+    if key == "dmy":
+        y, mo, d = g[3], g[2], g[0]
+    elif key == "mdy":
+        y, mo, d = g[3], g[0], g[2]
+    else:
+        y, mo, d = g[0], g[2], g[3]
+    hh, mi, se = g[4].fillna("0"), g[5].fillna("0"), g[6].fillna("0")
+    iso = (y + "-" + mo.str.zfill(2) + "-" + d.str.zfill(2) + " " + hh.str.zfill(2) + ":" + mi.str.zfill(2) + ":" + se.str.zfill(2))
+    return pd.to_datetime(iso, format="%Y-%m-%d %H:%M:%S", errors=errors).reindex(s.index)
+
+
+def parse_datetimes(s: pd.Series, errors: str = "raise", fmt: str | None = None) -> tuple[pd.Series, str, str | None]:
+    """Tarix(-vaxt) sütunu → (Timestamp seriyası, format açarı, xəbərdarlıq|None). Format açarı: datetime / dmy / mdy / iso / mixed.
+
+    auto: boş olmayan dəyərlərin hamısı bir regex-ə uyğundursa — açıq format (hər sətir regex qruplarından ISO mətnə yığılır,
     sonra "%Y-%m-%d %H:%M:%S" ilə; mümkün olmayan tarix → errors qaydası). Əks halda — format="mixed" (çoxluq GG.AA
-    olsa dayfirst=True) və xəbərdarlıq."""
+    olsa dayfirst=True) və xəbərdarlıq. dmy / mdy / iso (T22, əl ilə): həmin format məcburidir; uyğun gəlməyən sətir → NaT +
+    xəbərdarlıq. Excel tarix-vaxt tipi heç vaxt yenidən parse edilmir."""
+    fmt = date_format_setting(fmt)
     if pd.api.types.is_datetime64_any_dtype(s):
         return pd.Series(s), "datetime", None
     txt = s.astype(str).str.strip()
     filled = s.notna() & (txt != "") & (txt.str.lower() != "nan") & (txt.str.lower() != "nat")
     vals = txt[filled]
+    if fmt != "auto":
+        g = vals.str.extract(_FMT_RX[fmt])
+        bad = int(g[0].isna().sum())
+        warn = (f"{bad} sətir seçilmiş tarix formatına ({DATE_FMT_LABEL[fmt]}, --tarix-formati {fmt}) uyğun gəlmir — oxunmadı"
+                if bad else None)
+        return _explicit(s, vals, g, fmt, "coerce" if bad else errors), fmt, warn
     for key, rx in (("dmy", _RE_DMY), ("iso", _RE_YMD)):
         g = vals.str.extract(rx)
         if len(vals) and g[0].notna().all():
-            if key == "dmy":
-                y, mo, d = g[3], g[2], g[0]
-            else:
-                y, mo, d = g[0], g[2], g[3]
-            hh, mi, se = g[4].fillna("0"), g[5].fillna("0"), g[6].fillna("0")
-            iso = (y + "-" + mo.str.zfill(2) + "-" + d.str.zfill(2) + " " + hh.str.zfill(2) + ":" + mi.str.zfill(2) + ":" + se.str.zfill(2))
-            out = pd.to_datetime(iso, format="%Y-%m-%d %H:%M:%S", errors=errors).reindex(s.index)
-            return out, key, None
+            return _explicit(s, vals, g, key, errors), key, None
     dayfirst = bool(len(vals)) and float(vals.str.match(_RE_DMY).mean()) > 0.5
     out = pd.to_datetime(s.where(filled), dayfirst=dayfirst, format="mixed", errors=errors)
     return pd.Series(out, index=s.index), "mixed", WARN_DATE_MIXED

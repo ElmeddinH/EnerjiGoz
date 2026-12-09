@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T19-b: təhvil — yeni dataset → teslim/<tarix_saat>/ (tapintilar_KhanVision.xlsx/.csv — 5 vərəq, qisa_hesabat.html, run_log.txt, ön yoxlama).
 
-    .venv\\Scripts\\python scripts/teslim.py yeni.xlsx [--equipment avadanliq.xlsx] [--out teslim]
+    .venv\\Scripts\\python scripts/teslim.py yeni.xlsx [--equipment avadanliq.xlsx] [--out teslim] [--tarix-formati auto|dmy|mdy|iso]
     TESLIM.bat yeni.xlsx
 Çıxış kodu: 0 hazır, 2 dataset xətası (aydın mesaj, nə etməli).
 """
@@ -17,7 +17,7 @@ if hasattr(sys.stdout, "reconfigure"):
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from voltiz import teslim  # noqa: E402
+from voltiz import ingest, teslim  # noqa: E402
 
 
 def main() -> int:
@@ -26,7 +26,10 @@ def main() -> int:
     ap.add_argument("--equipment", default=None, help="Avadanlıqlar üzrə illik istehlak (.xlsx, istəyə bağlı)")
     ap.add_argument("--out", default=str(ROOT / "teslim"))
     ap.add_argument("--stamp", default=None, help="qovluq adı (defolt: tarix_saat)")
+    ap.add_argument("--tarix-formati", default="auto", choices=ingest.DATE_FORMATS, help="Tarix formatı: auto (defolt, avtomatik aşkarlama) | dmy (GG.AA.İİİİ) | mdy (AA/GG/İİİİ) | iso (İİİİ-AA-GG)")
     a = ap.parse_args()
+    if a.tarix_formati != "auto":  # T22: ön yoxlama və ingest bu dəyəri mühitdən oxuyur
+        os.environ[ingest.DATE_FORMAT_ENV] = a.tarix_formati
     try:
         res = teslim.run(a.dataset, out_root=Path(a.out), stamp=a.stamp, equipment=a.equipment)
     except teslim.TeslimError as exc:

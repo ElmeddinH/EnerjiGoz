@@ -11,6 +11,7 @@ DST izi, bina sayı, bayram təqviminin illəri. Sütun xəritəsini əl ilə d�
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import sys
 
@@ -18,14 +19,17 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from voltiz import precheck  # noqa: E402
+from voltiz import ingest, precheck  # noqa: E402
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Voltİz — dataset ön yoxlaması")
     ap.add_argument("dataset")
     ap.add_argument("--json", action="store_true", help="tam hesabatı JSON kimi çap et")
-    a = ap.parse_args()
+    ap.add_argument("--tarix-formati", default="auto", choices=ingest.DATE_FORMATS, help="Tarix formatı: auto (defolt, avtomatik aşkarlama) | dmy (GG.AA.İİİİ) | mdy (AA/GG/İİİİ) | iso (İİİİ-AA-GG)")
+    a, _rest = ap.parse_known_args()  # TESLIM.bat teslim.py-nin arqumentlərini (--equipment …) də ötürür
+    if a.tarix_formati != "auto":  # T22
+        os.environ[ingest.DATE_FORMAT_ENV] = a.tarix_formati
     rep = precheck.run(a.dataset)
     print(precheck.to_json(rep) if a.json else precheck.to_markdown(rep))
     if rep.get("xerite"):

@@ -261,3 +261,73 @@ A və B əvvəl / sonra:
 | `demo_hazirla.py` | server bağlı; köhnə baza → `data/_arxiv/voltiz_20261209_090029.db`; A 7, B 3 tapıntı; №3 tədbir 06.05.2025 (Baş energetik), №4 tədbir 17.07.2025 (Soyutma servis podratçısı) → M&V "7 epizoddan 5-də sayğac normala qayıtdı · 2-i tədbirlə təsdiqli" |
 | Server | yenidən açıldı; `/api/health` ok, `engine.active = enerjigoz` (mənbə `fe414f6`) |
 | Uyğunluq (A) | Dashboard, Forensika, İnsident, M&V aktları və `cli.py` — eyni 7 tapıntı (kod, başlanğıc, son) |
+
+## T13-1..4 — 3D şəffaflıq qatı, saat-saat təkrar, tövsiyə kartı, komanda faylları · 09.12.2026 · `364d8ff`
+Qeyd: T13-0 (audit) T13-1..4 bitib test olunduqdan sonra gəldi — ona görə T13-0 ayrıca commit kimi bunun **üzərinə** gəlir (aşağıda).
+
+| Bənd | Nəticə |
+|---|---|
+| 1. Şəffaflıq | `twin.py`: `anomaly_index` sabitləri (25+70·…, 12.0, 18+65·…, 15+55·…) silindi. İsraf **yalnız tapıntılardan**: hər tapıntının kVt·s-i öz saatlarına (dövr ∩ `hours_list` ∩ `wd_in/nw_in`) ölçülmüş artığa mütənasib paylanır (cəm dəqiq `waste_kwh`), sistemə (kataloq; SIMUL_HC 50/50), node-lara `node_shares` ilə (= `compute_floor_load` qaydaları, test). İndeks = israf ÷ gözlənilən, %. Tapıntı yoxdursa 0 (test). İnvariant A: tapıntılar 93 964.4 = node-lar 93 964.4 kVt·s; B: 9 103.1 = 9 103.1 |
+| Mənşə | Hər dəyərin yanında `prov`: `olculub`, `model`, `pay`, `ferziyye`, `norma` + `giris` (sahə/mərtəbə/otaq — bunlar ölçülmür, fərziyyə də deyil, ona görə 6-cı nişan). UI: 3D altında legend, cədvəl başlıqlarında, klik panelində, hadisə lentində rəngli nişanlar |
+| Klik | 3D-də mərtəbə (Daxili görünüş) və ya avadanlıq → "Bu rəqəm necə alındı?": gözlənilən / israf / indeks, israf zənciri, gözlənilən istehlak, norma (fayl varsa), `Forensika-da aç →` (`?bolme=forensics&tapinti=N`). Otaq səviyyəsi yox — "sensor lazımdır" |
+| 2. Təkrar | `GET /api/workspaces/{id}/replay?start=YYYY-MM-DD&days=N` (N 1–31, əks halda 400). A, 14 gün: 336 saat, 77 KB, **0.02 san**. UI: ▶/⏸, sürət (1 gün/san, 1 həftə/san), tarix, sürgü; mərtəbə/avadanlıq rəngi saat-saat, aktiv tapıntının sistemi terrakota pulsasiya (kamera tərpənmir), hadisə lenti (başladı / günün zirvəsi / son gün + tövsiyə), silinməz SİMULYASİYA banneri |
+| 3. Tövsiyə | `GET /tovsiye`: hər tapıntı üçün kimə, nə etməli, nə vaxt, necə yoxlanır, qoruyucu qayda, gözlənilən qənaət (M&V `episode_breakdown` ehtiyatlı–gözlənilən, "proqnoz; ölçülmüş qənaət deyil"), mənbə hər sahədə. Forensika-da kart; "Telegram-a göndər" token yoxdursa deaktiv. Şablon `data/tovsiye/katalog.json`: 15 kod, mətnlər kataloqdan, `menbe` boş → status "şablon" |
+| 4. Komanda faylları | `voltiz/komanda.py` + `GET /komanda`; başlıqlı boş şablonlar `data/norma/cihaz_normalari.csv`, `data/norma/sensorlar.csv`, `data/kalibrasiya/ferziyye.json`; `docs/KOMANDA_FAYLLARI.md`. Fayl yoxdursa "komanda faylı gözlənilir"; `menbe` boş sətir rədd; qüsurlu JSON → "qüsurlu", çökmə yox (test) |
+| Yoxlama | qızıl nüsxə: yalnız twin (yeni açarlar `provenance`, `waste_map`, `prov`, `index_basis`; `anomaly_index` yeni metod) → yeniləndi; dashboard/forensics/incidents/mv FƏRQ YOX. 74/74 test (+11 `test_twin_seffaf`), `yoxla` 0 xəta |
+
+## T13-0 — Audit düzəlişləri (Chrome 09.12 09:30) · 09.12.2026
+### P0 — 3D simulyasiya sayğacla saatlıq uzlaşır
+`twin.simulate_columns`: illik pay miqyasından sonra hər saat əmsalı = baza(saat) ÷ Σ şablon(saat) → Σ sistemlər = baza modeli (max nisbi xəta 6·10⁻¹⁶). Yeni sabit yoxdur. İsraf ayrıca qatdır (T13-1). `calibration_r2` silindi → `building_meta.share_fit` (illik pay uyğunluğu) və `share_fit_max_abs_pp`.
+
+| Göstərici (yay iş günü, iyun–avqust, 14:00) | A əvvəl | A sonra | B əvvəl | B sonra |
+|---|---|---|---|---|
+| Σ 6 sistem (3D), kVt | 718.4 | **494.7** | 281.8 | **217.0** |
+| Çiller/VRF, kVt | 575.2 | 395.5 | 222.9 | 171.5 |
+| Sayğac ortası (eyni tip gün/saat), kVt | 555.0 | 555.0 | 215.5 | 215.5 |
+| Baza modeli ortası, kVt | 494.7 | 494.7 | 217.0 | 217.0 |
+| R² (köhnə) → max pay fərqi | 0.704 | 6.87 f.b. | 0.846 | 4.83 f.b. |
+
+Auditdəki 523.9 / 467.2 kVt fərqli kəsikdir (profil adı "İyul" idi, hesablama isə iyun–avqust ortasıdır) — profil adları düzəldildi: "Yay iş günü (iyun–avqust)", "Qış iş günü (dekabr–fevral)", "Qeyri-iş günü (həftəsonu və bayram)". Brauzerdə 3D 14:00 cəmi **495 kVt** (≤ 524 ✓).
+
+İllik pay: alt-sayğac → simulyasiya (faiz bəndi):
+
+| Sistem | A alt-sayğac | A sim | fərq | B alt-sayğac | B sim | fərq |
+|---|---|---|---|---|---|---|
+| Çiller/VRF | 32.57 | 25.70 | −6.87 | 32.60 | 27.77 | −4.83 |
+| AHU/VAV | 21.83 | 26.95 | +5.12 | 21.80 | 26.26 | +4.46 |
+| Qazanxana/nasoslar | 14.29 | 11.02 | −3.27 | 14.30 | 11.54 | −2.76 |
+| Fərdi qızdırıcılar | 12.47 | 13.25 | +0.78 | 12.50 | 13.57 | +1.07 |
+| İşıq/lift/İT | 10.36 | 13.21 | +2.84 | 10.30 | 12.25 | +1.95 |
+| Server | 8.48 | 9.88 | +1.40 | 8.50 | 8.61 | +0.11 |
+
+UI: 3D alt başlığında "illik paylar alt-sayğacdan ən çox N faiz bəndi fərqlənir", avadanlıq cədvəlində hər sistem üçün "simulyasiyada X% (±f.b.)".
+
+**⛔ Bir yoxlama keçmir — test əlavə edilmədi, qərar komandada:** "tipik profillərdə hər saat Σ ≤ sayğac ortası × 1.05". Σ sim = baza modeli olduğundan bu, baza modelinin özünü yoxlayır: A-da iş günü axşamları Voltİz baza modeli sayğac ortasından yüksəkdir — yay 20:00 47.2 / 43.9 = **1.08**, 21:00 1.03; qış 21:00 1.07, 22:00 1.07, 23:00 **1.09**. B: max 1.024 (keçir). Həddi yumşaltmaq qadağandır, baza modelinə toxunmaq rəqəmləri dəyişir → dayandım (bax: yekun mesaj).
+
+### P1 — WEEKEND sübutunda bir ad, bir rəqəm
+| | Əvvəl | Sonra |
+|---|---|---|
+| Sübut mətni (adapter, engine_eg toxunulmayıb) | "…orta 46.3 kVt, iş günü gecəsi 38.5 kVt; **fərq +6.8 kVt** × 24 saat…" | "…orta 46.3 kVt, iş günü gecəsi 38.5 kVt; **həftə-həftə cütlənmiş fərq +6.8 kVt** × 24 saat…" |
+| Qrafik başlığı | "Fərq: +6.6 kVt" (sadə orta, 4–6 nəfər, 00–07) | "**Həftə-həftə cütlənmiş fərq: +6.8 kVt**" (`engine_gap_kw`, sübut mətnindən) |
+| Qrafikin öz fərqi | — | "iki orta arasındakı sadə fərq: +6.3 kVt" (`mean_diff_kw`, 00–04, 2–6 nəfər, −0.8…23.5 °C) |
+`test_engine`: "həftə-həftə cütlənmiş" yeganə icazəli əlavədir, qalan 7 sütun main ilə hərf-hərf eyni; qrafik rəqəmi = sübut rəqəmi (test).
+Qızıl nüsxə: forensics-də yalnız WEEKEND sübut mətni və `night_compare` (qrafik datası: `gap_kw` → `mean_diff_kw` + `engine_gap_kw`, saatlar 00–04, 2–6 nəfər) dəyişdi; tapıntıların bütün başqa sahələri (kVt·s, AZN, tarix) eynidir (yoxlanıb). Bu, P1-in özünün tələbidir.
+
+### P3 — "indi / canlı / real vaxt" auditi
+| Yer | Əvvəl | Qərar |
+|---|---|---|
+| 3D "İndi enerji haradadır?" | statik | "Enerji haradadır? · Tipik yay iş günü (iyun–avqust) · 14:00 — simulyasiya" (profil və saatdan); təkrarda "2025 datasının təkrarı · 27.06 14:00 — simulyasiya" |
+| T13 təkrar düyməsi/legend | "Canlı təkrar" | "Saat-saat təkrar", "Təkrar (2025 datası)" — canlı deyil |
+| İş Masası eyebrow | "Canlı analiz · On-Prem" | "Lokal analiz · On-Prem" |
+| app.js şərhi | "hamısı canlı datadan" | "hamısı sayğac datasından" |
+| Canlı Sınaq bölməsi, "▶ Canlı İnyeksiya Sınağını Başlat", audit "Canlı sınaq" | — | qalır: düymə basılanda həqiqətən o an hesablanır |
+| M&V "…portfel miqyası canlı yenilənir" | — | qalır: sahə dəyişəndə o an yenilənir |
+| "11 dekabr canlı dataseti/hakaton faylı", "C binası — Canlı Final" | — | qalır: final günü canlı veriləcək fayl |
+| "real vaxtda otaq səviyyəsi üçün sensorlar lazımdır" | — | qalır: real vaxtın OLMADIĞINI deyir |
+
+### P4 — M&V "Tədbir işlədimi?"
+Faiz həmişə faktiki: №2 "569 → 26 kVt·s/gün · **−95%**" (əvvəl "≈ −100%"). "✓ normal həddə" ayrıca yaşıl nişan kimi statusun yanında, faizi əvəz etmir.
+
+### setPointerCapture jurnal qeydləri
+`logs/client_errors.log`-dakı 6 "setPointerCapture … No active pointer" xətası ekran yoxlamasında JS-dən göndərilmiş **süni** `PointerEvent`-lərdən idi (OrbitControls həmin pointerId-ni tapmır). Jurnal arxivləndi (`logs/_arxiv/20261209_095253/`), yoxlama CDP `Input.dispatchMouseEvent` ilə **real siçan klikləri** ilə təkrarlandı: Mərtəbə 12, Mərtəbə 5 və "Çiller + VRF · dam" klikləri "Bu rəqəm necə alındı?" panelini açdı (Çiller: gözlənilən 288 832, israf 52 875 kVt·s, indeks 18.3%, 4 tapıntı zənciri) — `client_errors.log` yaranmadı (0 qeyd).
+Klik zəncirində "baza modeli × alt-sayğac payı 32.6%" mətni P0-dan sonra yanlış idi → "baza modeli hər saat sistemlərə bölünüb (illik pay: simulyasiyada 25.7%, alt-sayğacda 32.6%)" (rəqəmlər `share_fit`-dən).

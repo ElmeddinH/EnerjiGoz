@@ -573,3 +573,4 @@ input[type=file]::file-selector-button {
 .tv-k { color: var(--ink-3); font-weight: 600; }
 .tv-src { display: inline-block; margin-left: 4px; color: var(--ink-3); font-size: 11px; }
 .tv-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding-top: 8px; }
+.replay-bar [hidden] { display: none !important; }

@@ -655,7 +655,7 @@
     return `${fmtNum(k.total_acts || 0)} epizoddan ${fmtNum(k.confirmed_acts || 0)}-də sayğac normala qayıtdı · ${fmtNum(k.verified_acts || 0)}-i tədbirlə təsdiqli`;
   }
 
-  // Qapalı dövrə: israf tapıldı → məsula getdi → qənaət ölçüldü (hamısı canlı datadan)
+  // Qapalı dövrə: israf tapıldı → məsula getdi → qənaət ölçüldü (hamısı sayğac datasından)
   function renderLoopSteps() {
     const box = $("#wbLoopSteps");
     const d = state.dashboard;
@@ -1303,9 +1303,12 @@
     if (f.code === "WEEKEND" && nc && (nc.hours || []).length) {
       // T10-2: həftəsonu sübutu — eyni insan sayı və temperaturda qeyri-iş günü gecəsi vs iş günü gecəsi (API: night_compare)
       const band = [nc.occ_band ? `${fmtNum(nc.occ_band[0])}–${fmtNum(nc.occ_band[1])} nəfər` : null, nc.temp_band_c ? `${fmtNum(nc.temp_band_c[0], 1)}…${fmtNum(nc.temp_band_c[1], 1)}°C` : null].filter(Boolean).join(", ");
-      if (hourlyCap) hourlyCap.innerHTML = `<b>Gecə: qeyri-iş günü vs iş günü</b><span>Eyni şərait (${esc(band)}): ${fmtNum(nc.nonwork_nights)} qeyri-iş, ${fmtNum(nc.work_nights)} iş günü. Terra zolaq — fərq</span>`;
+      const sgn = (v) => `${v >= 0 ? "+" : "−"}${fmtNum(Math.abs(v), 1)} kVt`;
+      // T13-0: "Fərq" — yalnız mühərrikin həftə-həftə cütlənmiş rəqəmi (sübut mətni ilə eyni); qrafikin sadə orta fərqi öz adı ilə
+      const engineGap = nc.engine_gap_kw === null || nc.engine_gap_kw === undefined ? null : nc.engine_gap_kw;
+      if (hourlyCap) hourlyCap.innerHTML = `<b>Gecə 00–04: qeyri-iş günü vs iş günü</b><span>Eyni şərait (${esc(band)}): ${fmtNum(nc.nonwork_nights)} qeyri-iş, ${fmtNum(nc.work_nights)} iş günü gecəsi. Terra zolaq — iki orta arasındakı sadə fərq: ${sgn(nc.mean_diff_kw)}${engineGap === null ? "" : `. Hesablamada istifadə olunan fərq — həftə-həftə cütlənmiş (eyni həftə, eyni hava): ${sgn(engineGap)}`}</span>`;
       const xs = nc.hours.map((h) => `${String(h).padStart(2, "0")}:00`);
-      const signed = nc.gap_kw >= 0 ? "+" : "−";
+      const headTxt = engineGap === null ? `Sadə orta fərq: ${sgn(nc.mean_diff_kw)}` : `Həftə-həftə cütlənmiş fərq: ${sgn(engineGap)}`;
       window.Plotly.react(
         $("#chartFdHourly"),
         [
@@ -1318,7 +1321,7 @@
           legend: { orientation: "h", y: -0.32, x: 0, font: { size: 11 } },
           xaxis: { title: "", type: "category", gridcolor: "#EDF2EA" },
           yaxis: { title: "kVt", gridcolor: "#E3EAE0", rangemode: "tozero" },
-          annotations: [{ xref: "paper", yref: "paper", x: 1, y: 1.12, xanchor: "right", showarrow: false, text: `<b>Fərq: ${signed}${fmtNum(Math.abs(nc.gap_kw), 1)} kVt</b>`, font: { color: "#B8502F", size: 13 } }],
+          annotations: [{ xref: "paper", yref: "paper", x: 1, y: 1.12, xanchor: "right", showarrow: false, text: `<b>${headTxt}</b>`, font: { color: "#B8502F", size: 13 } }],
           paper_bgcolor: "#FFFFFF",
           plot_bgcolor: "#FFFFFF",
         },
@@ -1556,7 +1559,10 @@
       <tr>
         <td><strong>${esc(r.label)}</strong></td>
         <td>${fmtNum(r.annual_kwh)}</td>
-        <td>${fmtNum(r.share_pct, 1)}%</td>
+        <td>${fmtNum(r.share_pct, 1)}%${(() => {
+          const sf = (t.building_meta.share_fit || []).find((x) => x.system === r.system_key);
+          return sf ? `<br><small class="muted">simulyasiyada ${fmtNum(sf.sim_share_pct, 1)}% (${sf.diff_pp > 0 ? "+" : ""}${fmtNum(sf.diff_pp, 1)} f.b.)</small>` : "";
+        })()}</td>
         <td style="font-weight:700;color:${r.attributed_waste_kwh > 0 ? "#B8502F" : "#3D5245"};">
           ${fmtNum(r.attributed_waste_kwh)} (${fmtNum(r.waste_within_group_pct, 1)}%)
         </td>
@@ -1574,7 +1580,7 @@
     const t = state.twin;
     if (!t) return;
     const m = t.building_meta;
-    let txt = `${m.floors} mərtəbə × ${m.rooms_per_floor} otaq = ${fmtNum(m.total_rooms)} otaq (${fmtNum(m.area_m2)} m²) · Avadanlıq bölgüsü R² ${fmtNum(m.calibration_r2, 2)} (simulyasiya) · Mənbə: ${m.equip_source}`;
+    let txt = `${m.floors} mərtəbə × ${m.rooms_per_floor} otaq = ${fmtNum(m.total_rooms)} otaq (${fmtNum(m.area_m2)} m²) · Simulyasiya hər saat baza modelinə uzlaşdırılıb; illik paylar alt-sayğacdan ən çox ${fmtNum(m.share_fit_max_abs_pp, 1)} faiz bəndi fərqlənir · Mənbə: ${m.equip_source}`;
     const b = state.bina;
     if (b && state.twin3dWs === state.wsId) {
       txt += ` · 3D: ${fmtNum(b.olculer.uzunluq_m, 0)} × ${fmtNum(b.olculer.derinlik_m, 0)} m, ${b.olculer.forma} (parametrik)`;
@@ -1758,7 +1764,8 @@
     box.hidden = false;
   }
 
-  // "İndi enerji haradadır": Dam / Mərtəbələr / Zirzəmi / Server — /floor_load-dan, seçilmiş saatda (cəm = bina yükü)
+  // "Enerji haradadır": Dam / Mərtəbələr / Zirzəmi / Server — /floor_load-dan, seçilmiş profil və saatda (cəm = bina yükü).
+  // T13-0: başlıqda "indi" yoxdur — bu tipik gün simulyasiyasıdır, canlı ölçmə deyil.
   function renderTwinWhere(prof) {
     const box = $("#twin3dWhere");
     if (!box) return;
@@ -1772,13 +1779,13 @@
       { k: "Zirzəmi", kw: eqKw((e) => e.id.endsWith("__zirzemi")) },
       { k: "Server", kw: server },
     ];
-    renderWhereGroups(groups, `${String(h).padStart(2, "0")}:00`);
+    renderWhereGroups(groups, `Tipik ${String(prof.label || "").replace(/^./, (c) => c.toLocaleLowerCase("az"))} · ${String(h).padStart(2, "0")}:00 — simulyasiya`);
   }
-  function renderWhereGroups(groups, when) {
+  function renderWhereGroups(groups, title) {
     const box = $("#twin3dWhere");
     if (!box) return;
     const tot = groups.reduce((a, g) => a + g.kw, 0) || 1;
-    box.innerHTML = `<b>İndi enerji haradadır?</b> <small>${when} · ${fmtNum(tot, 0)} kVt</small>` +
+    box.innerHTML = `<b>Enerji haradadır?</b> <small>${esc(title)} · ${fmtNum(tot, 0)} kVt</small>` +
       groups.map((g) => `<div class="tw-row"><span>${g.k}</span><div class="tw-bar"><i style="width:${((100 * g.kw) / tot).toFixed(1)}%"></i></div><b>${fmtNum((100 * g.kw) / tot, 0)}%</b></div>`).join("") +
       `<small>Simulyasiya · bölgü fərziyyədir</small>`;
   }
@@ -1909,7 +1916,6 @@
       return;
     }
     state.twinExplainId = id;
-    const eqTab = new Map(((state.twin && state.twin.equipment_table) || []).map((r) => [r.system_key, r]));
     const rules = wm.rules || {};
     const pct = (x) => `${fmtNum(100 * x, x < 0.1 ? 1 : 0)}%`;
     const contrib = (nd.contributions || []).map((c) => {
@@ -1919,9 +1925,11 @@
         <div class="ch-step">→ bu hissəyə ${pct(c.node_share)} ${provChips(["ferziyye"])} <small>bina.json: ${esc(rules[c.system] || "—")}</small></div>
         <div class="ch-step ch-res">= <b>${fmtNum(c.kwh)} kVt·s</b> ${provChips(c.prov.kwh)} · ${findingLink(c.no)}</div></li>`;
     }).join("");
+    const shareFit = new Map((((state.twin && state.twin.building_meta) || {}).share_fit || []).map((r) => [r.system, r]));
     const expParts = (nd.expected_parts || []).map((p) => {
-      const r = eqTab.get(p.system);
-      return `<li>${esc(sysLabel(p.system))}: ${fmtNum(p.system_kwh)} kVt·s ${provChips(p.prov.system_kwh)} <small>baza modeli × alt-sayğac payı${r ? ` ${fmtNum(r.share_pct, 1)}%` : ""}</small> → ${pct(p.node_share)} ${provChips(["ferziyye"])} = ${fmtNum(p.kwh)} kVt·s</li>`;
+      const sf = shareFit.get(p.system);
+      const shareTxt = sf ? ` (illik pay: simulyasiyada ${fmtNum(sf.sim_share_pct, 1)}%, alt-sayğacda ${fmtNum(sf.submeter_share_pct, 1)}%)` : "";
+      return `<li>${esc(sysLabel(p.system))}: ${fmtNum(p.system_kwh)} kVt·s ${provChips(p.prov.system_kwh)} <small>baza modeli hər saat sistemlərə bölünüb${shareTxt}</small> → ${pct(p.node_share)} ${provChips(["ferziyye"])} = ${fmtNum(p.kwh)} kVt·s</li>`;
     }).join("");
     let now = "";
     const rp = state.replay;
@@ -2007,7 +2015,7 @@
     if (rp.raf) cancelAnimationFrame(rp.raf);
     rp.raf = 0;
     const b = $("#replayPlay");
-    if (b) b.textContent = "▶ Canlı təkrar";
+    if (b) b.textContent = "▶ Saat-saat təkrar";
   }
   function exitReplay() {
     stopReplay();
@@ -2114,9 +2122,9 @@
       const zir = d.equipment.filter((e) => e.in_sum && e.id.endsWith("__zirzemi")).reduce((a, e) => a + e.kw[i], 0);
       const srv = (d.equipment.find((e) => e.id === "server_ac__mertebe_01") || { kw: [] }).kw[i] || 0;
       const fl = d.floors.reduce((a, f) => a + f.kw[i], 0);
-      renderWhereGroups([{ k: "Dam", kw: dam }, { k: "Mərtəbələr", kw: fl - srv }, { k: "Zirzəmi", kw: zir }, { k: "Server", kw: srv }], fmtHourTs(d.t[i]));
+      renderWhereGroups([{ k: "Dam", kw: dam }, { k: "Mərtəbələr", kw: fl - srv }, { k: "Zirzəmi", kw: zir }, { k: "Server", kw: srv }], `2025 datasının təkrarı · ${fmtHourTs(d.t[i])} — simulyasiya`);
       $("#twin3dLegend").innerHTML = `
-        <b>Canlı təkrar · ${fmtHourTs(d.t[i])}</b> — mərtəbə rəngi: gözlənilən yük + tapıntılara aid israf
+        <b>Təkrar (2025 datası) · ${fmtHourTs(d.t[i])}</b> — mərtəbə rəngi: gözlənilən yük + tapıntılara aid israf
         <div class="scale"></div><div class="scale-row"><span>0 kVt</span><span>${fmtNum(d.floor_peak_kw, 1)} kVt (pəncərədə mərtəbə maksimumu)</span></div>
         <div class="note">Terrakota parıltı — həmin saatda aktiv tapıntının sistemi. ${provChips(d.prov["floors.kw"])}</div>`;
     }
@@ -2649,10 +2657,11 @@
       const after = Math.max(0, post[i]);
       const drop = Math.max(0, Math.min(100, 100 * (1 - after / a.pre_daily_kwh)));
       const st = a.status === "təsdiqləndi" ? "✓ tədbirlə təsdiq" : a.status;
-      // T7-7: sonrakı artıq statistik küy həddindədirsə (API: noise_band_kwh) dəqiq faiz yox, "normal həddə"
+      // T13-0 P4: faiz həmişə faktiki dəyərdir (569 → 26 = −95%); sonrakı artıq statistik küy həddindədirsə
+      // (API: noise_band_kwh) "normal həddə" ayrıca nişandır, faizi əvəz etmir
       const inNoise = a.noise_band_kwh > 0 && post[i] <= a.noise_band_kwh;
-      const dropTxt = inNoise ? "≈ −100%" : `−${drop.toFixed(0)}%`;
-      return `<b>${fmtNum(a.pre_daily_kwh, 0)} → ${fmtNum(after, 0)}</b> kVt·s/gün · <b>${dropTxt}</b><br><span style="font-size:11px;color:#6F8275">${inNoise ? "(normal həddə) · " : ""}${esc(st)}</span>`;
+      const dropTxt = `−${drop.toFixed(0)}%`;
+      return `<b>${fmtNum(a.pre_daily_kwh, 0)} → ${fmtNum(after, 0)}</b> kVt·s/gün · <b>${dropTxt}</b><br><span style="font-size:11px;color:#6F8275">${inNoise ? '<span style="color:#2E7D4F;font-weight:700">✓ normal həddə</span> · ' : ""}${esc(st)}</span>`;
     });
     window.Plotly.react(
       el,

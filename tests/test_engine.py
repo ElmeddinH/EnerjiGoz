@@ -75,8 +75,13 @@ class TestEngineA(unittest.TestCase):
             self.skipTest("origin/main əlçatan deyil")
         main = pd.read_csv(io.BytesIO(raw), encoding="utf-8-sig")
         ours = self.bundle.official_dataframe()
-        for col in ("Başlanğıc tarixi", "Son tarix", "Günün hissəsi", "Artıq istehlak, kVt·saat", "Sübut (qısa)"):
+        for col in ("Başlanğıc tarixi", "Son tarix", "Günün hissəsi", "Artıq istehlak, kVt·saat"):
             self.assertEqual([str(x) for x in main[col]], [str(x) for x in ours[col]], col)
+        # T13-0 P1: WEEKEND sübutunda yalnız "fərq" → "həftə-həftə cütlənmiş fərq" icazəli əlavədir (rəqəmlər eyni)
+        self.assertEqual([str(x) for x in main["Sübut (qısa)"]],
+                         [str(x).replace("həftə-həftə cütlənmiş fərq +", "fərq +") for x in ours["Sübut (qısa)"]])
+        wk = [str(x) for x, c in zip(ours["Sübut (qısa)"], [f.code for f in self.bundle.findings]) if c == "WEEKEND"]
+        self.assertTrue(wk and all("həftə-həftə cütlənmiş fərq +" in x for x in wk))
         self.assertEqual([str(x) for x in main["Ehtimal olunan səbəb"]],
                          [str(x).replace(" (fərziyyə)", "") for x in ours["Ehtimal olunan səbəb"]])
 
@@ -88,6 +93,12 @@ class TestEngineA(unittest.TestCase):
             self.assertTrue(f.cause_text.endswith("(fərziyyə)"))
         wk = self.bundle.findings[0]
         self.assertIn("night_compare", wk.hourly_profile)
+        nc = wk.hourly_profile["night_compare"]
+        # T13-0 P1: qrafikdəki "Fərq" = mühərrikin rəqəmi (sübut mətnindəki ilə eyni); sadə orta fərq ayrıca açarda
+        self.assertIn(f"həftə-həftə cütlənmiş fərq +{nc['engine_gap_kw']:.1f} kVt", wk.evidence_text)
+        self.assertIn("mean_diff_kw", nc)
+        self.assertNotIn("gap_kw", nc)
+        self.assertEqual(nc["occ_band"], [2.0, 6.0])
 
     def test_voltiz_fallback(self):
         with mock.patch.dict(os.environ, {"VOLTIZ_ENGINE": "voltiz"}):

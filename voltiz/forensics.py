@@ -417,12 +417,15 @@ def _weekend_setback_analysis(hourly: pd.DataFrame, model: BaselineModel) -> dic
     }
 
 
-WEEKEND_NIGHT_HOURS = [20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6, 7]
+WEEKEND_NIGHT_HOURS = [0, 1, 2, 3, 4]  # T13-0: EnerjiGöz həftəsonu yoxlaması ilə eyni gecə saatları (00–04)
+WEEKEND_OCC_BAND = (2.0, 6.0)  # T13-0: EnerjiGöz sübut mətnindəki "2–6 nəfər" — eyni seçim
 
 
 def weekend_night_compare(hourly: pd.DataFrame, start: pd.Timestamp | None = None, end: pd.Timestamp | None = None) -> dict[str, Any]:
-    """T10-2: WEEKEND sübutu — qeyri-iş günü gecəsi vs iş günü gecəsi, eyni insan sayı və temperatur zolağında.
-    Zolaq iki qrupun 10–90% kvantil aralıqlarının kəsişməsidir (datadan); insan sayı sütunu yoxdursa (hamısı 0) süzülmür.
+    """T10-2 / T13-0: WEEKEND sübutu — qeyri-iş günü gecəsi vs iş günü gecəsi, mühərriklə eyni seçimdə:
+    gecə 00–04, 2–6 nəfər (insan sayı sütunu yoxdursa — hamısı 0 — süzülmür), temperatur zolağı iki qrupun
+    10–90% kvantil aralıqlarının kəsişməsi (datadan). Bu qrafikin "sadə orta fərqi" (mean_diff_kw) mühərrikin
+    həftə-həftə cütlənmiş fərqindən (engine_gap_kw, EnerjiGöz mühərriki) ayrı rəqəmdir və ayrıca adla verilir.
     Nəticəyə toxunmur — yalnız qrafik üçündür. start/end — tapıntının dövrü (bir neçə aylıq həftəsonu rejimi üçün)."""
     if start is not None and end is not None:
         hourly = hourly[hourly["date"].between(start, end)]
@@ -437,7 +440,7 @@ def weekend_night_compare(hourly: pd.DataFrame, start: pd.Timestamp | None = Non
         return (lo, hi) if hi >= lo else None
 
     tb = band("temp")
-    ob = band("occ") if float(night["occ"].abs().sum()) > 0 else None
+    ob = WEEKEND_OCC_BAND if float(night["occ"].abs().sum()) > 0 else None
     sel = pd.Series(True, index=night.index)
     if tb:
         sel &= night["temp"].between(*tb)
@@ -459,7 +462,8 @@ def weekend_night_compare(hourly: pd.DataFrame, start: pd.Timestamp | None = Non
         "nonwork_kw": r2(p_nw),
         "work_kw": r2(p_wd),
         "diff_kw": r2(diff),
-        "gap_kw": round(float(diff.mean()), 2),
+        "mean_diff_kw": round(float(diff.mean()), 2),
+        "engine_gap_kw": None,  # EnerjiGöz mühərriki: engine.run_forensics_eg doldurur
         "temp_band_c": [round(tb[0], 1), round(tb[1], 1)] if tb else None,
         "occ_band": [round(ob[0], 1), round(ob[1], 1)] if ob else None,
         "nonwork_nights": int(nw_s["date"].nunique()),

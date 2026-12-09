@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import logging
 import os
 from concurrent.futures import FIRST_EXCEPTION, wait
@@ -204,6 +205,9 @@ def eg_rows(bds: BuildingDataset) -> list[dict[str, Any]]:
     return rows
 
 
+_GAP_RE = re.compile(r"həftə-həftə cütlənmiş fərq \+([0-9]+(?:\.[0-9]+)?) kVt")
+
+
 def run_forensics_eg(bds: BuildingDataset, model: vb.BaselineModel) -> forensics.ForensicsBundle:
     hourly, aux = forensics.prepare_hourly(bds, model)
     rows = eg_rows(bds)
@@ -211,8 +215,17 @@ def run_forensics_eg(bds: BuildingDataset, model: vb.BaselineModel) -> forensics
     for r in rows:
         if r["code"] not in forensics.FAULT_CATALOG:
             raise KeyError(f"EnerjiGöz kodu Voltİz kataloqunda yoxdur: {r['code']}")
-        items.append(dict(r))
+        it = dict(r)
+        if it["code"] == "WEEKEND":
+            # T13-0 P1: mətndəki iki orta (46.3 − 38.5) ilə "fərq" eyni rəqəm deyil — mühərrikin fərqi həftə-həftə cütlənmişdir
+            it["evidence"] = it["evidence"].replace("; fərq +", "; həftə-həftə cütlənmiş fərq +", 1)
+        items.append(it)
     items = sorted(items[:forensics.OFFICIAL_MAX_ROWS], key=lambda x: (x["start"], 0 if x["part"] == "qeyri-iş günü" else 1))
     bundle = forensics.build_bundle(items, hourly, aux, bds)
     bundle.engine = "enerjigoz"
+    for f in bundle.findings:
+        nc = (f.hourly_profile or {}).get("night_compare")
+        if f.code == "WEEKEND" and nc:
+            m = _GAP_RE.search(f.evidence_text)
+            nc["engine_gap_kw"] = float(m.group(1)) if m else None
     return bundle

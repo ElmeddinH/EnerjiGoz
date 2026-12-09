@@ -83,9 +83,23 @@ class TestWasteMap(unittest.TestCase):
             for m in fl["profiles"][slug]["markers"]:
                 np.testing.assert_allclose(alloc[m["id"]], m["kw"], atol=0.01)
 
+    def test_08_hourly_reconciliation(self) -> None:
+        """T13-0 P0: hər saat |Σ sim − baza modeli| ≤ 0.5%; illik pay uyğunluğu hər sistem üçün hesablanır."""
+        tot = sum(self.series["sim"].values())
+        base = np.maximum(self.bundle.hourly["base"].to_numpy(float), 0.0)
+        ok = base > 0
+        self.assertTrue(np.all(np.abs(tot[ok] - base[ok]) <= 0.005 * base[ok]))
+        self.assertNotIn("calibration_r2", self.twin["building_meta"])
+        sf = self.twin["building_meta"]["share_fit"]
+        self.assertEqual({r["system"] for r in sf}, set(self.series["sim"]))
+        self.assertAlmostEqual(sum(r["sim_share_pct"] for r in sf), 100.0, delta=0.05)
+        for r in sf:
+            self.assertAlmostEqual(r["diff_pp"], r["sim_share_pct"] - r["submeter_share_pct"], delta=0.02)
+            _check_prov(self, r, ["submeter_share_pct", "sim_share_pct", "diff_pp"], r["system"])
+
     def test_04_provenance_everywhere(self) -> None:
         t = self.twin
-        _check_prov(self, t["building_meta"], ["area_m2", "floors", "eui_kwh_m2_yr", "calibration_r2", "floor_area_m2"], "building_meta")
+        _check_prov(self, t["building_meta"], ["area_m2", "floors", "eui_kwh_m2_yr", "share_fit_max_abs_pp", "floor_area_m2"], "building_meta")
         for r in t["equipment_table"]:
             _check_prov(self, r, ["annual_kwh", "share_pct", "attributed_waste_kwh", "waste_within_group_pct"], "equipment_table")
         for p in t["typical_profiles"].values():

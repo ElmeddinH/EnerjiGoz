@@ -83,9 +83,12 @@ def compute_floor_load(twin_data: dict[str, Any], floors: int) -> dict[str, Any]
 
 
 def simulate_columns(bds: BuildingDataset, model: BaselineModel, df: pd.DataFrame) -> dict[str, np.ndarray]:
-    """6 avadanlıq qrupunun saatlıq GÖZLƏNİLƏN yükü (kVt): fiziki şablon forması × alt-sayğac illik payı.
+    """6 avadanlıq qrupunun saatlıq GÖZLƏNİLƏN yükü (kVt): fiziki şablon forması × alt-sayğac illik payı,
+    sonra HƏR SAAT yenidən miqyaslanır ki, Σ sistemlər = həmin saatın baza modeli (normal yük) — T13-0 P0.
 
-    Cəm = baza modelinin illik cəmi (df["base"]). Bu, twin-in "sim" sütunlarıdır (T13: replay da bunu istifadə edir).
+    Yeni sabit/əmsal yoxdur: saat əmsalı = baza(saat) ÷ Σ şablon(saat). Nəticədə illik paylar alt-sayğac
+    paylarından bir qədər fərqlənə bilər — bu fərq "illik pay uyğunluğu" kimi göstərilir (share_fit).
+    İsraf ayrıca qatdır (tapıntılardan): Σ sim + israf ≈ faktiki. Bu, twin-in "sim" sütunlarıdır; replay da bunu işlədir.
     """
     wh_fit = model.regimes.get("WH")
     th = wh_fit.th if wh_fit else 9.0
@@ -112,7 +115,24 @@ def simulate_columns(bds: BuildingDataset, model: BaselineModel, df: pd.DataFram
         target_share = float(bds.equip_shares.get(key, 0.1))
         shape = np.maximum(np.asarray(raw_shapes[key], dtype=float), 1e-6)
         sim_cols[key] = shape * (total_normal_kwh * target_share / float(np.sum(shape)))
-    return sim_cols
+    # Saatlıq uzlaşma: Σ sistemlər = baza modeli (mənfi proqnoz 0 sayılır)
+    base_h = np.maximum(df["base"].to_numpy(float), 0.0)
+    tot_h = sum(sim_cols.values())
+    k = np.divide(base_h, tot_h, out=np.zeros_like(base_h), where=tot_h > 0)
+    return {key: v * k for key, v in sim_cols.items()}
+
+
+def share_fit(bds: BuildingDataset, sim_cols: dict[str, np.ndarray]) -> list[dict[str, Any]]:
+    """İllik pay uyğunluğu: simulyasiyanın illik payı vs alt-sayğac payı (faiz bəndi və nisbi %)."""
+    tot = float(sum(float(v.sum()) for v in sim_cols.values())) or 1.0
+    out = []
+    for key, lbl, _ in CANONICAL_EQUIP:
+        sub_sh = float(bds.equip_shares.get(key, 0.0)) * 100.0
+        sim_sh = float(sim_cols[key].sum()) / tot * 100.0
+        out.append({"system": key, "label": lbl, "submeter_share_pct": round(sub_sh, 2), "sim_share_pct": round(sim_sh, 2),
+                    "diff_pp": round(sim_sh - sub_sh, 2), "diff_rel_pct": round(100.0 * (sim_sh - sub_sh) / sub_sh, 1) if sub_sh > 0 else None,
+                    "prov": {"submeter_share_pct": ["pay"], "sim_share_pct": ["model", "pay"], "diff_pp": ["model", "pay"], "diff_rel_pct": ["model", "pay"]}})
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -302,12 +322,8 @@ def simulate_equipment_and_twin(bds: BuildingDataset, model: BaselineModel, bund
     df = bundle.hourly.copy()
     sim_cols = simulate_columns(bds, model, df)
 
-    sim_total = sum(sim_cols.values())
-    # Normal baza ilə korrelyasiya R^2
-    y_base = df["base"].to_numpy(float)
-    tss = float(np.sum((y_base - np.mean(y_base)) ** 2)) + 1e-9
-    rss = float(np.sum((y_base - sim_total) ** 2))
-    r2_sim = max(0.0, min(0.99, 1.0 - rss / tss))
+    # T13-0: R² artıq mənasızdır (saatlıq uzlaşmaya görə Σ sim = baza) → illik pay uyğunluğu
+    fit_rows = share_fit(bds, sim_cols)
 
     sim_df = pd.DataFrame(sim_cols, index=df.index)
     sim_df["h"] = df["h"].values
@@ -317,9 +333,9 @@ def simulate_equipment_and_twin(bds: BuildingDataset, model: BaselineModel, bund
     # 3 tipik gün profili (Yay iş günü, Qış iş günü, Qeyri-iş günü)
     profiles: dict[str, dict[str, Any]] = {}
     slices = [
-        ("summer_workday", "Yay iş günü (İyul)", (sim_df["work"]) & (sim_df["month"].isin([6, 7, 8]))),
-        ("winter_workday", "Qış iş günü (Yanvar)", (sim_df["work"]) & (sim_df["month"].isin([1, 2, 12]))),
-        ("non_workday", "Qeyri-iş günü (Həftəsonu)", ~sim_df["work"]),
+        ("summer_workday", "Yay iş günü (iyun–avqust)", (sim_df["work"]) & (sim_df["month"].isin([6, 7, 8]))),
+        ("winter_workday", "Qış iş günü (dekabr–fevral)", (sim_df["work"]) & (sim_df["month"].isin([1, 2, 12]))),
+        ("non_workday", "Qeyri-iş günü (həftəsonu və bayram)", ~sim_df["work"]),
     ]
     for slug, label, mask in slices:
         sub = sim_df[mask] if mask.any() else sim_df
@@ -429,10 +445,11 @@ def simulate_equipment_and_twin(bds: BuildingDataset, model: BaselineModel, bund
             "room_area_m2": round(room_area, 1),
             "eui_kwh_m2_yr": round(eui, 2),
             "equip_source": bds.equip_source,
-            "calibration_r2": round(r2_sim, 3),
+            "share_fit": fit_rows,
+            "share_fit_max_abs_pp": round(max(abs(r["diff_pp"]) for r in fit_rows), 2),
             "prov": {"building_name": ["giris"], "area_m2": ["giris"], "floors": ["giris"], "rooms_per_floor": ["giris"],
                      "total_rooms": ["giris"], "floor_area_m2": ["giris", "ferziyye"], "room_area_m2": ["giris", "ferziyye"],
-                     "eui_kwh_m2_yr": ["olculub", "giris"], "equip_source": ["pay"], "calibration_r2": ["model", "pay"]},
+                     "eui_kwh_m2_yr": ["olculub", "giris"], "equip_source": ["pay"], "share_fit_max_abs_pp": ["model", "pay"]},
         },
         "equipment_table": equipment_table,
         "typical_profiles": profiles,

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Voltİz Enterprise — Analitik Enerji İş Masası &amp; IPMVP M&amp;V</title>
-  <link rel="stylesheet" href="/static/styles.css?v=21" />
+  <link rel="stylesheet" href="/static/styles.css?v=23" />
   <script src="/static/vendor/plotly.min.js"></script>
   <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js","three/addons/":"/static/vendor/three/addons/"}}</script>
 </head>
@@ -89,7 +89,7 @@
         <!-- 1. ANALİTİK İŞ MASASI -->
         <section class="view-section active" id="view-workbench">
           <div class="hero-band">
-            <span class="eyebrow eyebrow-dark">Canlı analiz · On-Prem</span>
+            <span class="eyebrow eyebrow-dark">Lokal analiz · On-Prem</span>
             <h1 class="hero-title">Analitik İş Masası</h1>
             <p class="hero-verdict" id="wbVerdictText">Yüklənir…</p>
             <div class="loop-steps" id="wbLoopSteps"></div>
@@ -275,8 +275,8 @@
               </div>
               <div class="twin3d-controls">
               <select id="twinProfileSelect" class="ws-select" style="min-width:170px;" title="Gün tipi: 3D bina və profil qrafiki">
-                <option value="summer_workday">Yay iş günü (İyul)</option>
-                <option value="winter_workday">Qış iş günü (Yanvar)</option>
+                <option value="summer_workday">Yay iş günü (iyun–avqust)</option>
+                <option value="winter_workday">Qış iş günü (dekabr–fevral)</option>
                 <option value="non_workday">Qeyri-iş günü</option>
               </select>
               <select id="twinSysFilter" class="ws-select" style="min-width:190px;">
@@ -313,7 +313,7 @@
             <div class="prov-legend" id="twinProvLegend"></div>
             <div class="replay-banner" id="replayBanner"><b>SİMULYASİYA</b> — 2025 sayğac datasını saat-saat təkrar oynadır. Mərtəbə/avadanlıq bölgüsü fərziyyədir; real vaxtda otaq səviyyəsi üçün sensorlar lazımdır.</div>
             <div class="replay-bar" id="replayBar">
-              <button class="btn btn-sm btn-primary" id="replayPlay" title="Canlı təkrar: seçilmiş pəncərəni saat-saat oynadır">▶ Canlı təkrar</button>
+              <button class="btn btn-sm btn-primary" id="replayPlay" title="2025 sayğac datasını seçilmiş pəncərədə saat-saat təkrar oynadır (simulyasiya, canlı deyil)">▶ Saat-saat təkrar</button>
               <select id="replaySpeed" class="ws-select" title="Sürət">
                 <option value="24">1 gün / san</option>
                 <option value="168">1 həftə / san</option>
@@ -367,7 +367,7 @@
               <div class="table-wrap">
                 <table class="data-table" id="twinEquipTable">
                   <thead>
-                    <tr><th>Avadanlıq qrupu</th><th>İllik, kVt·s <span class="prov prov-olculub" title="ölçülüb: baş sayğac (faktiki)">ölçülüb</span><span class="prov prov-pay" title="pay: illik alt-sayğac payı">pay</span></th><th>Pay, % <span class="prov prov-pay" title="pay: illik alt-sayğac payı">pay</span></th><th>Aid edilən israf, kVt·s <span class="prov prov-olculub" title="ölçülüb: faktiki − baza modeli">ölçülüb</span><span class="prov prov-ferziyye" title="fərziyyə: səbəb → sistem (kataloq)">fərziyyə</span></th></tr>
+                    <tr><th>Avadanlıq qrupu</th><th>İllik, kVt·s <span class="prov prov-olculub" title="ölçülüb: baş sayğac (faktiki)">ölçülüb</span><span class="prov prov-pay" title="pay: illik alt-sayğac payı">pay</span></th><th>Pay, % <span class="prov prov-pay" title="pay: illik alt-sayğac payı">pay</span> · simulyasiyada <span class="prov prov-model" title="model: hər saat baza modelinə uzlaşdırılmış simulyasiyanın illik payı">model</span></th><th>Aid edilən israf, kVt·s <span class="prov prov-olculub" title="ölçülüb: faktiki − baza modeli">ölçülüb</span><span class="prov prov-ferziyye" title="fərziyyə: səbəb → sistem (kataloq)">fərziyyə</span></th></tr>
                   </thead>
                   <tbody></tbody>
                 </table>
@@ -679,6 +679,6 @@
     <div class="boot-status" id="bootStatus">Fiziki baza modeli qurulur…</div>
     <div class="boot-foot">ENERGY &amp; AI HACKATHON 2026 · ON-PREM</div>
   </div>
-  <script src="/static/app.js?v=26"></script>
+  <script src="/static/app.js?v=29"></script>
 </body>
 </html>

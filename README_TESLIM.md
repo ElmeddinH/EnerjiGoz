@@ -10,11 +10,17 @@ Hamısı oflayn işləyir: xarici API, CDN və ya bulud yoxdur.
 - Yeni paket lazım deyil: `requirements.txt` (numpy, pandas, openpyxl, starlette, uvicorn, python-multipart, requests)
 
 ## 2. Quraşdırma
-İnternet varsa:
+Paketi (`voltiz_menbe_kodu.zip`) boş qovluğa açın və içindəki `voltiz` qovluğuna keçin — bütün əmrlər oradan işlədilir:
+```bat
+cd C:\yol\voltiz
+```
+İnternet varsa (≈1 dəq):
 ```bat
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 ```
+`python --version` 3.12 deyilsə (kompüterdə bir neçə Python var), venv-i `py -3.12 -m venv .venv` ilə yaradın.
+Yoxlama: `.venv\Scripts\python scripts\qizil_nusxe.py --muqayise` → «FƏRQ YOX».
 İnternet yoxdursa (oflayn wheel):
 ```bat
 rem internetli kompüterdə, bir dəfə:

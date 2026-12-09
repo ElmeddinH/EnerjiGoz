@@ -14,6 +14,23 @@ if hasattr(sys.stdout, "reconfigure"):
 from voltiz import baseline, exporter, forensics, ingest, mv_esco  # noqa: E402
 
 
+def _mensubiyyet(n: int) -> str:
+    """Rəqəmdən sonra III şəxs mənsubiyyət şəkilçisi (0-ı, 1-i, 2-si, 3-ü, 6-sı, 10-u, 40-ı, 100-ü …)."""
+    n = abs(int(n))
+    if n == 0:
+        return "ı"
+    if n % 10:
+        return {1: "i", 2: "si", 3: "ü", 4: "ü", 5: "i", 6: "sı", 7: "si", 8: "i", 9: "u"}[n % 10]
+    if n % 100:
+        return {10: "u", 20: "si", 30: "u", 40: "ı", 50: "si", 60: "ı", 70: "i", 80: "i", 90: "ı"}[n % 100]
+    return "ü" if n % 1000 else "i"
+
+
+def _yerlik(n: int) -> str:
+    """Rəqəmdən sonra yerlik hal şəkilçisi (5-də, 6-da, 10-da …) — sait ahəngi mənsubiyyət şəkilçisindən."""
+    return "da" if set(_mensubiyyet(n)) & {"ı", "u"} else "də"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Voltİz Enterprise — Analitik CLI Mühərriki")
     ap.add_argument("dataset", help="Saatlıq sayğac faylı (.xlsx və ya .csv)")
@@ -70,7 +87,9 @@ def main() -> None:
     print("-" * 92)
     for sc in mv_data["scenarios"]:
         print(f"  {sc['key']:12s}: {sc['kwh']:9,.0f} kVt·saat/il  |  {sc['total_azn']:8,.0f} AZN/il  |  {sc['co2_tonnes']:5.1f} t CO₂  |  Geri ödəmə: {sc['payback_months']} ay")
-    print(f"IPMVP Seçim C Aktları: {mv_data['acts_summary']['measurable']} ölçülə bilən aktdan {mv_data['acts_summary']['confirmed']}-i təsdiqləndi.")
+    acts = mv_data["acts_summary"]  # T29: confirmed = normallaşdı + təsdiqləndi; «təsdiqləndi» yalnız tədbirlə (verified)
+    print(f"IPMVP Seçim C: {acts['measurable']} ölçülə bilən epizoddan {acts['confirmed']}-{_yerlik(acts['confirmed'])} sayğac normala qayıtdı, "
+          f"{acts['verified']}-{_mensubiyyet(acts['verified'])} tədbirlə təsdiqləndi.")
     print(f"BES Enerji Pasportu: Cari sinif [{mv_data['passport']['current_grade']}] ({mv_data['passport']['current_eui']} kVt·s/m²) → Optimallaşmış [{mv_data['passport']['optimized_grade']}] ({mv_data['passport']['optimized_eui']} kVt·s/m²)")
     print(f"İxrac tamamlandı ({time.time() - t0:.1f} san): {off_xlsx.resolve()}")
     print("Mərhələ vaxtları: " + " · ".join(f"{k} {v:.1f} san" for k, v in stages.items()))

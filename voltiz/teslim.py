@@ -325,6 +325,9 @@ def method_rows(results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[st
         ["Üst-üstə düşən saatlar", "Eyni saatı iki tapıntı tutursa (məs. 24/7 dövri yük + iş saatı isitməsi), saat bir dəfə sayılır: kVt·s-i böyük "
                                    "tapıntıda qalır, kiçikdən həmin saatların payı (yuxarıdakı paylanma ilə) çıxılır; bütün saatları başqa tapıntının "
                                    "içində olan tapıntı ayrıca sətir olmur. «Analitik qeyd» sütununda göstərilir. Aşkarlama mühərrikinə toxunulmur"],
+        ["Fraqment", f"Kiçik tapıntının saatlarının ≥ {forensics.FRAG_COVER:.0%}-i böyük tapıntının saatlarıdırsa (dövr ∩ saatlar ∩ gün tipi) "
+                     f"və kVt·s-i böyüyün {forensics.FRAG_RATIO:.0%}-indən azdırsa, ayrıca sətir olmur: kVt·s böyük tapıntıya əlavə olunur "
+                     "(cəm dəyişmir), «Analitik qeyd»də «əlaqəli: tip, kVt·s»; № yenidən ardıcıl"],
         ["Forma", "Tipdən sabit xəritə: " + "; ".join(f"{CODE_LABEL.get(k, k)} → {v}" for k, v in FORMA.items()) + f"; naməlum tip → {FORMA_DEFAULT}"],
         ["Qənaət vərəqi", "IPMVP geriyə test (voltiz/mv_esco.py, UI «Real nə qədər qənaət olar?» ilə eyni funksiya): aşağı = konservativ "
                           "(2× gec reaksiya, 70% effekt), yuxarı = baza (kataloq reaksiyası), mərkəz = orta. Ssenarisi olmayan tapıntı «—», CƏM-ə düşmür"],

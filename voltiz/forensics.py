@@ -639,6 +639,11 @@ def overlap_note(f: Any) -> str:
             txt += f", {_fmt_az(kept)} kVt·s qaldı (ölçülən artıq o tapıntının payından çoxdur; saatın cəmi ölçülən artıqdan çox deyil)"
         parts.append(txt)
     for r in rel:
+        if r.get("merged_kwh") is not None:
+            parts.append(f"əlaqəli: {FAULT_CATALOG.get(r['code'], {}).get('title', r['code'])}, {_fmt_az(float(r['merged_kwh']))} kVt·s "
+                         f"({pd.Timestamp(r['start']):%d.%m}–{pd.Timestamp(r['end']):%d.%m}; saatlarının {r['cover_pct']:.0f}%-i bu tapıntının "
+                         "içindədir — fraqment, kVt·s buraya əlavə edildi, ayrıca sətir deyil)")
+    for r in rel:
         if r.get("absorbed_hours"):
             parts.append(f"üst-üstə düşən {int(r['absorbed_hours'])} saat bir dəfə sayıldı: {who(r)} ({_fmt_az(float(r['kwh']))} kVt·s) "
                          "bütün saatları ilə bu tapıntının içindədir — ayrıca sətir deyil")
@@ -762,6 +767,48 @@ def _apply_signature_rules(items: list[dict[str, Any]], hourly: pd.DataFrame) ->
                       "evidence": f"{it['evidence']}; {note}"}
         out.append(it)
     return out
+
+
+# T27: fraqment — böyük tapıntının SAATLARI içində qalan kiçik sətir ayrıca sətir olmur (D14: 07-07 «qısa sıçrayış» 64 kVt·s
+# çiller pəncərəsinin içində; d15: 62 kVt·s COOL_SETPOINT dövri yükün saatlarında). Cəmləmə qatında, imza qaydasından sonra
+# (S-in tipi yekundur) BİR dəfə: UI, rəsmi cədvəl, Excel eyni FindingRecord-u oxuyur. Aşkarlama, hədd, pəncərə dəyişmir; Σ kVt·s
+# dəyişmir (S-in kVt·s-i B-yə əlavə olunur). Örtük — dedup-dan ƏVVƏLKİ maska (hour_mask: dövr ∩ saatlar ∩ gün tipi), tarix
+# pəncərəsinin kəsişməsi deyil: A №1 WEEKEND il boyudur, amma yalnız qeyri-iş günləridir — iş saatı tapıntılarını udmur.
+FRAG_COVER = 0.80   # S-in saatlarının ≥ 80%-i B-nin saatlarıdır
+FRAG_RATIO = 0.10   # kVt·s(S) < 10% × kVt·s(B)
+
+
+def _merge_fragments(items: list[dict[str, Any]], hourly: pd.DataFrame) -> list[dict[str, Any]]:
+    """T27: kiçik S → böyük B (yuxarıdakı qayda). Kiçikdən başlayır; bir neçə B uyğundursa örtüyü ən böyük olan (bərabərdə kVt·s-i
+    böyük). B-də dəyişən: kwh (+S), related (+{merged_kwh, cover_pct}); S sətri silinir (№ build_bundle-da yenidən ardıcıl)."""
+    if len(items) < 2 or hourly.empty:
+        return items
+    items = [dict(x) for x in items]
+    masks = [hour_mask(hourly, it["start"], it["end"], it["hours"], it["wd_in"], it["nw_in"]) for it in items]
+    drop: set[int] = set()
+    for s in sorted(range(len(items)), key=lambda k: (float(items[k]["kwh"]), items[k]["start"])):
+        n_s = int(masks[s].sum())
+        if n_s == 0:
+            continue
+        best = None
+        for b in range(len(items)):
+            if b == s or b in drop or float(items[s]["kwh"]) >= FRAG_RATIO * float(items[b]["kwh"]):
+                continue
+            cover = float((masks[s] & masks[b]).sum()) / n_s
+            if cover >= FRAG_COVER and (best is None or (cover, float(items[b]["kwh"])) > (best[1], float(items[best[0]]["kwh"]))):
+                best = (b, cover)
+        if best is None:
+            continue
+        b, cover = best
+        S = items[s]
+        rel = list(items[b].get("related", []))
+        rel.append({"code": S["code"], "start": f"{S['start']:%Y-%m-%d}", "end": f"{S['end']:%Y-%m-%d}", "part": S["part"],
+                    "kwh": round(float(S["kwh"]), 1), "confidence": S["confidence"],
+                    "merged_kwh": round(float(S["kwh"]), 1), "cover_pct": round(100.0 * cover, 1)})
+        rel += [r for r in S.get("related", []) if not r.get("overlap_hours")]  # S-in öz əlaqəli səbəbləri itmir
+        items[b] = {**items[b], "kwh": float(items[b]["kwh"]) + float(S["kwh"]), "related": rel}
+        drop.add(s)
+    return [it for k, it in enumerate(items) if k not in drop]
 
 
 # T24: alternativ tip — əminlik BİR qatda (əvvəl yalnız teslim eksportunda idi, T22-5 → UI «yüksək» ↔ Excel «aşağı»).
@@ -1163,6 +1210,7 @@ def build_bundle(filtered: list[dict[str, Any]], hourly: pd.DataFrame, aux: dict
 
     filtered = _dedup_overlap_hours([dict(x) for x in filtered], hourly)  # T21 BUG-2: hər saat bir dəfə
     filtered = _apply_signature_rules(filtered, hourly)  # T23: imzasız spesifik tip → UNEXPLAINED
+    filtered = _merge_fragments(filtered, hourly)  # T27: böyüyün saatları içində kiçik fraqment → B-yə, Σ dəyişmir
     filtered = _apply_alternative_type(filtered, hourly)  # T24: qonşu tip yaxın → əminlik «aşağı» (bir qat)
     records: list[FindingRecord] = []
     rooms_total = max(bds.floors * bds.rooms_per_floor, 1)

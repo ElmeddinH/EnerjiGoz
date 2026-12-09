@@ -93,6 +93,7 @@
   function isRepeat(f, list) {
     return (list || []).some((o) => o.code === f.code && o.no < f.no);
   }
+  const LIVE_NO_BASE = 1000; // F1: canlı insidentlər № ≥ 1001 (storage.LIVE_NO_BASE)
   const INC_STATUS_AZ = { open: "Açıq", dispatched: "Göndərildi", fixed: "Tədbir görüldü", escalated: "Eskalasiya", muted: "Səssiz" };
   const AUDIT_EVENT_AZ = { incident_update: "Status dəyişdi", stress_test: "Canlı sınaq", telegram_dispatch: "Telegram göndərildi", telegram_sync: "Telegram yeniləndi", workspace_upload: "Dataset yükləndi" };
 
@@ -529,6 +530,7 @@
           if (state.wsId !== wsId) return;
           state.tovsiye = tv;
           if (state.forensics) renderForensicsDetail();
+          if (state.incidents) renderIncidentsView();
         })
         .catch(() => {});
       state.whatif = null;
@@ -1357,7 +1359,7 @@
         <div class="mini-stat"><span>Müddət</span><b>${isAllYearWeekend(f) ? "Hər həftəsonu və bayram" : durationText(f)}</b><small>${fmtDay(f.start)} – ${fmtDay(f.end)}</small></div>
         <div class="mini-stat"><span>Orta artıq güc</span><b>+${fmtNum(f.mean_excess_kw, 1)} kVt</b></div>
         <div class="mini-stat"><span>Əminlik</span><b>${confPill(f.confidence)}</b></div>
-        <div class="mini-stat"><span>Məsul</span><b class="owner">${esc(f.owner)}</b></div>`;
+        <div class="mini-stat"><span>Məsul</span><b class="owner">${esc(displayOwner(f.no, f.owner))}</b></div>`;
     }
     $("#fdPhysBanner").innerHTML = `
       <div class="fact-row"><span class="fact-tag">Sübut</span><span>${esc(f.evidence_text)}</span></div>
@@ -1371,7 +1373,7 @@
     const incRec = ((state.incidents && state.incidents.incidents) || []).find((i) => i.finding_no === f.no);
     const doneSet = new Set((incRec && incRec.checklist_done) || []);
     const box = $("#fdChecklistBox");
-    box.innerHTML = (f.checklist || [])
+    box.innerHTML = displayChecklist(f.no, f.checklist)
       .map(
         (item, idx) => `
       <label class="chk-item">
@@ -2341,6 +2343,22 @@
   }
 
   // Tövsiyə kartı (T13-3): /tovsiye
+  // T18: məsul və yoxlama siyahısı YALNIZ göstərmə qatında komanda kataloqundan (data/tovsiye/katalog.json);
+  // insident qeydi (SQLite) və qızıl nüsxə dəyişmir. Katalog yoxdursa — tapıntının/insidentin öz mətni.
+  function catalogCard(no) {
+    const tv = state.tovsiye;
+    const c = tv && (tv.cards || []).find((x) => x.no === no);
+    return c && c.source ? c : null;
+  }
+  function displayOwner(no, fallback) {
+    const c = catalogCard(no);
+    return c && c.source.kime === "komanda faylı" && c.kime ? c.kime : fallback;
+  }
+  function displayChecklist(no, fallback) {
+    const c = catalogCard(no);
+    return c && c.source.ne_etmeli === "komanda faylı" && (c.ne_etmeli || []).length ? c.ne_etmeli : fallback || [];
+  }
+
   function renderTovsiye(f) {
     const box = $("#fdTovsiye");
     if (!box) return;
@@ -2619,7 +2637,7 @@
             <td style="white-space:nowrap;font-size:12.5px;">${esc(it.period)}<br/><span class="pill pill-gray">${esc(it.part)}</span></td>
             <td>${esc(it.title)}</td>
             <td style="font-weight:800;color:#B8502F;white-space:nowrap;">${fmtNum(it.waste_kwh)}</td>
-            <td>${esc(it.owner)}</td>
+            <td>${esc(it.finding_no < LIVE_NO_BASE ? displayOwner(it.finding_no, it.owner) : it.owner)}</td>
             <td>
               <select class="inc-status-sel inp-sm" data-fno="${it.finding_no}" data-end="${esc(endDate)}" style="font-weight:700;min-width:138px;">
                 ${Object.entries(INC_STATUS_AZ).map(([v, t]) => `<option value="${v}" ${it.status === v ? "selected" : ""}>${t}</option>`).join("")}

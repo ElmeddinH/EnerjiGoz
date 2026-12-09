@@ -156,3 +156,31 @@ class TestCo2Factor(unittest.TestCase):
             mv = json.loads((ROOT / "tests" / "golden" / f"{ws}__mv.json").read_text(encoding="utf-8"))
             for s in mv["scenarios"]:
                 self.assertAlmostEqual(s["co2_tonnes"], round(s["kwh"] * 0.384 / 1000.0, 2), places=2, msg=(ws, s["kwh"]))
+
+
+class TestKatalogBuildingIndependent(unittest.TestCase):
+    """P19: katalog.json mətnləri binadan asılı deyil — A-nın alt-sayğac payları, mərtəbə/otaq/işçi/sahə sayları yoxdur."""
+
+    BAD = [r"32[.,]6\s*%", r"21[.,]8\s*%", r"14[.,]3\s*%", r"12[.,]5\s*%", r"10[.,]4\s*%", r"8[.,]5\s*%",
+           r"\(\s*\d{1,2}[.,]\d\s*%\s*(yük|pay)\s*\)", r"12 mərtəbə", r"12-ci mərtəbə", r"660", r"1\s?600 işçi", r"18\s?600 m²"]
+
+    def test_01_no_building_specific_phrases(self) -> None:
+        txt = (ROOT / "data" / "tovsiye" / "katalog.json").read_text(encoding="utf-8")
+        for pat in self.BAD:
+            self.assertNotRegex(txt, pat)
+        # mənbə, hədd və °C rəqəmləri qalır
+        for keep in ("ASHRAE", "°C", "LBNL-3713E", "IPMVP"):
+            self.assertIn(keep, txt)
+        self.assertEqual(len(json.loads(txt)), 15)
+
+    def test_02_b_card_has_no_a_numbers(self) -> None:
+        import server
+
+        ctx = server._get_analyzed_workspace("b_binasi_demo")
+        cards = komanda.recommendation_cards(ctx["bundle"].findings, {"tariff_azn": 0.125}, ROOT / "data")["cards"]
+        self.assertTrue(cards)
+        self.assertTrue(all(c["source"]["kime"] == "komanda faylı" for c in cards))
+        for c in cards:
+            blob = json.dumps({k: c[k] for k in ("kime", "ne_etmeli", "ne_vaxt", "nece_yoxlanir", "menbe")}, ensure_ascii=False)
+            self.assertNotIn("660", blob, c["code"])
+            self.assertNotIn("12 mərtəbə", blob, c["code"])

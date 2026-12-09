@@ -190,3 +190,5 @@ Qərarlar: forensika qızıl nüsxə dəyişikliyi (T13-0 WEEKEND) QƏBUL; düym
 - ✅ T17-0c Xəbərdarlıq saatı şənbə/bazar/bayram → növ WEEKEND (gecə olsa belə); test.
 - ✅ T17-0d DEMO_HAZIRLA sonda "canlı insident: 0".
 - ✅ T18 P18 CO₂ 0.384 (IFI v3.2) `voltiz/config.py`; golden diff skripti `scripts/qizil_diff.py` — dəyişən yalnız 16 CO₂ sahəsi (nisbət 0.6076); test.
+- ✅ T18 P19 katalog binadan asılı deyil (pay %, 12 mərtəbə, 660 otaq, 2–6 əməkdaş → ümumi söz); test (B kartında 660/12 mərtəbə yox).
+- ✅ T18 Konsol: məsul + yoxlama siyahısı katalogdan, yalnız göstərmə qatı (insident datası və golden dəyişməyib).

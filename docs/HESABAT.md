@@ -604,3 +604,20 @@ Sübut: `scripts/qizil_diff.py --co2 0.632 0.384` — golden ilə limitsiz sahə
 | B `portfolio.saved_co2_t_yr` | 1503.7 | 913.6 |
 
 Test: `test_data_files.TestCo2Factor` (3) — dəyər + mənbə, köhnə əmsal kod/UI/README-də yoxdur, golden ssenarilərində co2 = kVt·s × 0.384 / 1000.
+
+## T18 — P19: katalog binadan asılı deyil + konsol (göstərmə qatı)
+`data/tovsiye/katalog.json`: 25 sətir dəyişib, 15 kod qalır; mənbə, hədd və °C rəqəmlərinə toxunulmayıb (ASHRAE, AzDTN, LBNL "97.5% pik − 2.5% baza", 0.3 l/s·m² və s. yerindədir).
+
+| Nə idi | Nə oldu |
+|---|---|
+| Pay mötərizələri "(21.8% yük)", "(32.6%)", "(14.3%)", "(10.4% yük)", "(14.3% pay)" | silindi |
+| Mətn içində "çiller/VRF 32.6% alt-sayğacı", "server otağının 8.5% yükü", "dəqiq kondisionerləri 8.5%" | rəqəm silindi ("çiller/VRF alt-sayğacı") |
+| "rozetka alt-sayğacı — 12.5% pay)" | "rozetka alt-sayğacı)" |
+| "ən böyük alt-sayğac payı olan 32.6% çiller/VRF sistemində" | "çiller/VRF sistemində" |
+| "12 mərtəbənin bütün …", "12 mərtəbənin AHU …", "1–12-ci mərtəbələrin" | "bütün mərtəbələrin …" |
+| "12 mərtəbənin 660 (ofis) otağında" | "bütün mərtəbələrin ofis otaqlarında" |
+| "qalan 660 otağın" | "qalan ofis otaqlarının" |
+| "növbətçilik edən 2–6 əməkdaşı" (A-nın həftəsonu doluluğu — spesifikasiyada yox idi, eyni ruhda) | "növbətçilik edən əməkdaşları" |
+"1 600 işçi", "18 600 m²" kataloqda yox idi. Test: `TestKatalogBuildingIndependent` (2) — ifadələr yoxdur, mənbələr qalır; B kartlarında "660" və "12 mərtəbə" yoxdur.
+
+**Konsol (yalnız göstərmə qatı, `app.js`):** İnsident konsolunda "Məsul" sütunu, Forensika kartında "Məsul" və mühəndis yoxlama siyahısı — katalogdan (`/tovsiye` kartı, mənbə "komanda faylı" olanda); katalog yoxdursa və canlı insidentlərdə (№ ≥ 1001) — insidentin öz mətni. SQLite insident qeydi, Telegram mesajı (server tərəfi, `f.owner`/`f.checklist`) və qızıl nüsxə dəyişməyib. Yoxlama siyahısı işarələri indekslə saxlanır — indi katalog addımlarına aiddir; bazada əvvəldən heç bir işarə yox idi (10 insident, hamısı `[]`).

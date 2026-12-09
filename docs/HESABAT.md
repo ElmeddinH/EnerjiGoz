@@ -523,3 +523,29 @@ Nəticə: yay günündəki "−10.9%" israfın izi idi, model meyli deyil — in
 
 ### T16-3 — What-if: "setpoint" → "balans nöqtəsi (xarici temperatur)" (Nüsrətin düzəlişi)
 9 °C / 22.5 °C termostat setpointi deyil, modelin xarici temperatur üzrə balans nöqtələridir. Kart başlığı "What-if: balans nöqtəsi dəyişsə?"; sətirlər "Soyutma balans nöqtəsi +1.0 °C (xarici temperatur)"; izah sətri (fərziyyə nişanı ilə, API `thermostat_note`): "Otaq termostatının təsirini ölçmək üçün daxili temperatur sensoru lazımdır; burada balans nöqtəsinin sürüşməsi termostat dəyişikliyinin təqribi kimi götürülür (fərziyyə)." Rəqəmlər dəyişməyib (A: soyutma +1 °C → −25 187 kVt·s). `ferziyye.json` açar adları (`*_setpoint_c`) uyğunluq üçün qalır, mənası `docs/KOMANDA_FAYLLARI.md`-də izah olundu.
+
+### F1 — Canlı sayğac axını (yeni paket yoxdur: stdlib + mövcud paketlər)
+**Nə qurulub.** `POST /api/workspaces/{id}/live` (bir sətir və ya massiv, ≤ 1000; `ts` dəqiq "YYYY-MM-DD HH:00", kwh/temp/occ ədəd və aralıqda, `work` true|false; səhvdə aydın 400; `?reset=1` axını sıfırlayır) → SQLite `live_readings`/`live_alerts` → `GET …/live?hours=72`. Gözlənilən = mövcud baza modelinin proqnozu (refit yoxdur). Onlayn Page CUSUM: S = max(0, S + qalıq/σ − 0.5), S > 5 → xəbərdarlıq, sonra S = 0. Xəbərdarlıq → İnsident (№ ≥ 1001, "Növbətçi energetik") → Telegram (token yoxdursa cəhd yox, lentdə "Telegram qoşulmayıb"). Simulyator `scripts/canli_sayqac.py` / `CANLI_SAYQAC.bat` (urllib; `--suret`, `--nasazliq gece_ac|soyutma|hefte_sonu --kvt N --baslangic "YYYY-MM-DD HH"`). UI: İş Masası, hero altında "Canlı sayğac" paneli — "CANLI" nişanı (son 2 dəq data), 72 saat faktiki/gözlənilən + CUSUM (σ) zolağı h = 5σ xətti ilə, xəbərdarlıq lenti (dövr, növ + fərziyyə nişanı, kVt, insident №, Telegram vəziyyəti), k/h/σ ⓘ (mətn API-dən), qaynaq sətri; 2 san sorğu yalnız İş Masası görünəndə. 3D setLoads — atlandı (vaxt).
+
+**Spesifikasiyadan fərqlər (səbəbi ilə):**
+| Fərq | Niyə |
+|---|---|
+| σ rejim üzrə (iş saatı / iş saatından kənar / qeyri-iş günü), CUSUM σ vahidində | A: σ iş saatı 24.5, gecə 4.2, qeyri-iş 3.0 kVt. Bir ümumi σ ilə gecə nasazlığı gec, iş saatı küyü tez həyəcan verirdi; kVt-da toplayıb cari saatın σ-sı ilə müqayisə isə çoxlu yanlış həyəcan verdi (düzəldildi) |
+| Eyni tipli xəbərdarlıq ≤ 36 sim-saat ərzində birləşir (yeni insident/Telegram yox, "N dəfə təkrarlanıb") | Hər gecə təkrarlanan nasazlıq 14 gündə ~80 insident açırdı |
+| Tip kVt·s çəkisi ilə (saat sayı ilə yox) | Gecə nasazlığından sonra CUSUM "quyruğu" 07:00-da həddi keçəndə tip "iş saatı" çıxırdı |
+| "14 təmiz gün → 0" testi tapıntısız pəncərədə (A 15.10–28.10) | Real il üzrə yanlış xəbərdarlıq sıfır deyil (aşağıda) — h yumşaldılmayıb |
+
+**Ölçmə** (`live.process` ilə, il boyu tapıntısız 14 günlük pəncərələr, 7 gündən bir; nasazlıq 3-cü gündən +25 kVt; gecikmə nasazlığın ilk saatından, sim-saat):
+| Bina | Nasazlıq | Pəncərə | Tapıldı | Gecikmə median / maks | İlk xəbərdarlığın tipi |
+|---|---|---|---|---|---|
+| A | gece_ac | 22 | 22 | 0 / 1 | gecə 21, soyutma 1 |
+| A | soyutma (iş günü 10–17) | 22 | 22 | 14.5 / 79 | soyutma 5, isitmə 7, iş saatı 7, qeyri-iş 3 |
+| A | hefte_sonu | 22 | 22 | 0 / 0 | gecə 20, isitmə 1, soyutma 1 |
+| B | gece_ac | 37 | 37 | 0 / 0 | gecə 34, soyutma 3 |
+| B | soyutma | 37 | 37 | 2 / 7 | soyutma 21, isitmə 11, iş saatı 5 |
+| B | hefte_sonu | 37 | 37 | 0 / 6 | gecə 32, soyutma 4, qeyri-iş 1 |
+
+Yanlış xəbərdarlıq (nasazlıqsız axın, unikal xəbərdarlıq): **A 1.64 / 14 gün** (22 pəncərədən 6-da 0), **B 0.24 / 14 gün** (37-dən 30-da 0). A-da iş saatı σ böyükdür (24.5 kVt), soyutma artımı +25 kVt ≈ 1σ — ona görə gec (median 14.5 saat). Tip — fərziyyə: həftəsonu nasazlığının ilk saatı şənbə 00:00-dır, o anda gecə nasazlığından fərqlənmir ("gecə"); gündüz saatları sonra ayrıca "qeyri-iş günü" xəbərdarlığı verir. Qışda iş saatına +25 kVt "isitmə" kimi təsnif olunur (xarici temperatur < balans nöqtəsi). POST ≈ 12–13 ms (test: < 200 ms).
+
+**Nümayiş:** server açıq (`VoltIz_BASLAT.bat`) → `CANLI_SAYQAC.bat --nasazliq gece_ac --kvt 25` (defolt: A, 15.10-dan tapıntısız pəncərə, 1 sim-saat/san, nasazlıq 3-cü gün 00:00) → İş Masası: "CANLI", 00:00-da xəbərdarlıq, İnsident №1001. Tez: `--suret 0`.
+Testlər: `tests/test_live.py` (5). Qızıl nüsxə FƏRQ YOX (canlı insidentlər `finding_no < 1000` süzgəci ilə xaricdir).

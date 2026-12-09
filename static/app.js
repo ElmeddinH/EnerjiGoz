@@ -656,6 +656,7 @@
       renderMonthlyAndHeatmap();
     }
     renderLoopSteps();
+    startLivePolling();
   }
 
   // "7 epizoddan 5-də sayğac normala qayıtdı · 1-i tədbirlə təsdiqli" — hamısı API-dən
@@ -1193,6 +1194,106 @@
       },
       PLOT_CFG
     );
+  }
+
+  // ---------------- 1b. CANLI SAYĞAC AXINI (F1) ----------------
+  // GET /live hər 2 san (yalnız İş Masası görünəndə). Bütün rəqəmlər API-dən; növ — fərziyyə.
+  const liveState = { key: null, timer: null, busy: false };
+
+  async function pollLive() {
+    if (liveState.busy || !state.wsId || !state.dashboard) return;
+    if (state.activeView !== "workbench" || document.visibilityState !== "visible") return;
+    liveState.busy = true;
+    const wsId = state.wsId;
+    try {
+      const d = await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/live?hours=72`);
+      if (state.wsId === wsId) renderLive(d);
+    } catch (_e) {
+      // server yenidən başlayır və s. — növbəti dövrdə yenə cəhd
+    } finally {
+      liveState.busy = false;
+    }
+  }
+
+  // "2025-10-17 00:00" → "17.10 00:00"
+  const fmtLiveTs = (s) => (s ? `${String(s).slice(8, 10)}.${String(s).slice(5, 7)} ${String(s).slice(11, 16)}` : "—");
+
+  function renderLive(d) {
+    const badge = $("#wbLiveBadge");
+    if (badge) badge.hidden = !d.live;
+    const has = (d.t || []).length > 0;
+    $("#wbLiveEmpty").hidden = has;
+    $("#wbLivePanel").classList.toggle("live-has-data", has);
+    $("#wbLiveSource").textContent = d.source || "";
+    const p = d.params || {};
+    const sg = p.sigma_kw || {};
+    const lbl = p.sigma_label || {};
+    const info = p.info || {};
+    $("#wbLiveMeta").innerHTML = `
+      <span class="pill pill-gray">k = ${fmtNum(p.k_sigma, 1)}σ ${tip(info.k)}</span>
+      <span class="pill pill-gray">h = ${fmtNum(p.h_sigma, 0)}σ ${tip(info.h)}</span>
+      <span class="pill pill-gray" title="${esc(Object.keys(sg).map((r) => `${lbl[r] || r}: ${fmtNum(sg[r], 1)} kVt`).join(" · "))}">σ ${Object.keys(sg).map((r) => fmtNum(sg[r], 1)).join(" / ")} kVt ${tip(info.sigma)}</span>
+      ${d.last_received_at ? `<span class="live-last">son data: ${esc(String(d.last_received_at).slice(11, 19))}</span>` : ""}`;
+
+    // Xəbərdarlıq lenti
+    const alerts = d.alerts || [];
+    $("#wbLiveAlerts").innerHTML = alerts.length
+      ? alerts
+          .map(
+            (a) => `
+        <div class="live-alert">
+          <div class="live-alert-top"><b>${esc(fmtLiveTs(a.run_start))} → ${esc(fmtLiveTs(a.ts))}</b>${a.incident_no ? `<span class="pill pill-gray">İnsident №${a.incident_no}</span>` : ""}</div>
+          <div class="live-alert-kind">${esc(stripHyp(a.kind))} <span class="pill pill-amber">fərziyyə</span></div>
+          <div class="prob-sub">+${fmtNum(a.excess_kw, 1)} kVt artıq (orta) · ${fmtNum(a.run_hours)} saat · ${fmtNum(a.excess_kwh)} kVt·s${a.repeats ? ` · ${fmtNum(a.repeats)} dəfə təkrarlanıb` : ""}</div>
+          <div class="prob-sub live-tg">${esc(a.telegram || "")}</div>
+        </div>`
+          )
+          .join("")
+      : `<div class="prob-sub">Xəbərdarlıq yoxdur.</div>`;
+
+    // Qrafik: yalnız data dəyişəndə yenidən çəkilir
+    const key = `${state.wsId}|${(d.t || []).length}|${(d.t || []).slice(-1)[0] || ""}|${alerts.length}`;
+    const el = $("#chartLive");
+    if (!window.Plotly || !el || key === liveState.key) return;
+    liveState.key = key;
+    if (!has) {
+      window.Plotly.purge(el);
+      return;
+    }
+    const t = d.t;
+    const h = d.h_sigma;
+    const at = t.filter((_x, i) => d.alert[i]);
+    const ac = d.cusum.filter((_x, i) => d.alert[i]);
+    window.Plotly.react(
+      el,
+      [
+        { x: t, y: d.expected_kw, name: "Gözlənilən (model)", mode: "lines", line: { color: "#5F7A99", width: 2, dash: "dot" }, hovertemplate: "%{y:.1f} kVt<extra>gözlənilən</extra>" },
+        { x: t, y: d.actual_kw, name: "Faktiki", mode: "lines", line: { color: "#12261A", width: 2 }, hovertemplate: "%{y:.1f} kVt<extra>faktiki</extra>" },
+        { x: t, y: d.cusum, name: "CUSUM (σ)", yaxis: "y2", mode: "lines", fill: "tozeroy", fillcolor: "rgba(184,80,47,0.15)", line: { color: "#B8502F", width: 1.5 }, hovertemplate: "%{y:.2f}σ<extra>CUSUM</extra>" },
+        { x: at, y: ac, name: "Xəbərdarlıq", yaxis: "y2", mode: "markers", marker: { color: "#B8502F", size: 10, symbol: "triangle-up" }, hovertemplate: "xəbərdarlıq<extra></extra>" },
+      ],
+      {
+        font: BASE_FONT,
+        separators: ". ",
+        margin: { l: 54, r: 18, t: 30, b: 36 },
+        paper_bgcolor: "#FFFFFF",
+        plot_bgcolor: "#FFFFFF",
+        legend: { orientation: "h", y: 1.02, yanchor: "bottom", x: 1, xanchor: "right", font: { size: 12 } },
+        xaxis: { type: "date", hoverformat: "%d.%m.%Y %H:00", tickformat: "%H:00\n%d.%m", gridcolor: "#EDF2EA", anchor: "y2" },
+        yaxis: { title: "kVt", domain: [0.38, 1], gridcolor: "#E3EAE0", rangemode: "tozero" },
+        yaxis2: { title: "CUSUM, σ", domain: [0, 0.28], gridcolor: "#E3EAE0", range: [0, Math.max(h * 1.25, ...d.cusum) ] },
+        shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, yref: "y2", y0: h, y1: h, line: { color: "#B8502F", width: 1.2, dash: "dash" } }],
+        annotations: [{ xref: "paper", x: 1, xanchor: "right", yref: "y2", y: h, yanchor: "bottom", bgcolor: "rgba(255,255,255,0.85)", text: `h = ${h}σ — həddi keçəndə xəbərdarlıq`, showarrow: false, font: { size: 11, color: "#B8502F" } }],
+        hovermode: "x unified",
+      },
+      PLOT_CFG
+    );
+  }
+
+  function startLivePolling() {
+    if (liveState.timer) return;
+    liveState.timer = setInterval(pollLive, 2000);
+    pollLive();
   }
 
   // ---------------- 2. FORENSİKA LABORATORİYASI ----------------

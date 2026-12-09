@@ -24,7 +24,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 import uvicorn
 
-from voltiz import baseline, bina_qur, exporter, forensics, ingest, komanda, mv_esco, portfel, storage, telegram_gateway, twin
+from voltiz import baseline, bina_qur, exporter, forensics, ingest, komanda, live, mv_esco, portfel, storage, telegram_gateway, twin
 from voltiz import engine as voltiz_engine
 
 ROOT = Path(__file__).resolve().parent
@@ -596,6 +596,83 @@ async def api_incident_action(request: Request) -> JSONResponse:
     return JSONResponse({"ok": True, "incident": updated, "acts": mv_data["acts"], "acts_summary": mv_data["acts_summary"]})
 
 
+# ---------------------------------------------------------------------------------------------- F1: canlı sayğac axını
+_LIVE_LOCK = threading.Lock()
+
+
+def _live_sigmas(ctx: dict[str, Any]) -> dict[str, float]:
+    if "live_sigma" not in ctx:
+        ctx["live_sigma"] = live.sigma_by_regime(ctx["bundle"].hourly)
+    return ctx["live_sigma"]
+
+
+def _live_on_alert(ws_id: str, ctx: dict[str, Any]):
+    """Xəbərdarlıq → İnsident (№ ≥ 1000) → Telegram (token və abunəçi yoxdursa cəhd edilmir)."""
+    def handler(a: dict[str, Any]) -> dict[str, Any]:
+        title = f"Canlı xəbərdarlıq: {a['kind']}"
+        no = STORE.create_live_incident(ws_id, title, f"{a['run_start']} → {a['ts']}", "canlı axın",
+                                        a["excess_kwh"], "Növbətçi energetik")
+        token = telegram_gateway.load_bot_token(ROOT)
+        chats = STORE.list_tg_chats() if token else []
+        if not token:
+            tg = "Telegram qoşulmayıb"
+        elif not chats:
+            tg = "Telegram: abunəçi yoxdur"
+        else:
+            msg = (f"⚡ Voltİz CANLI xəbərdarlıq — {ctx['bds'].building_name} (İnsident №{no})\n"
+                   f"Vaxt: {a['ts']} (artım {a['run_start']}-dən, {a['run_hours']} saat)\n"
+                   f"Artıq: orta +{a['excess_kw']:.1f} kVt, cəmi {a['excess_kwh']:.0f} kVt·saat\n"
+                   f"Güman edilən tip: {a['kind']}")
+            sent, errs = 0, []
+            for ch in chats:
+                try:
+                    telegram_gateway.tg_api_call(token, "sendMessage", {"chat_id": ch["chat_id"], "text": msg[:4000]})
+                    sent += 1
+                except telegram_gateway.TelegramGatewayError as exc:
+                    errs.append(str(exc))
+            tg = f"Telegram: {sent} alıcıya göndərildi" + (f" ({len(errs)} xəta)" if errs else "")
+        return {"incident_no": no, "telegram": tg}
+    return handler
+
+
+async def api_live_post(request: Request) -> JSONResponse:
+    ws_id = request.path_params["ws_id"]
+    try:
+        ctx = await _analyzed(ws_id)
+    except KeyError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    try:
+        payload = await request.json()
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"error": "Gövdə JSON deyil. Nümunə: {\"ts\":\"2025-07-01 14:00\",\"kwh\":512.3,\"temp\":34.1,\"occ\":1180,\"work\":true}"},
+                            status_code=400)
+    try:
+        rows = live.validate(payload)
+        with _LIVE_LOCK:
+            if request.query_params.get("reset") in ("1", "true"):
+                STORE.live_reset(ws_id)
+            res = live.process(STORE, ws_id, ctx["model"], _live_sigmas(ctx), rows, on_alert=_live_on_alert(ws_id, ctx))
+    except live.LiveError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "accepted": res["accepted"], "alerts": res["alerts"],
+                         "last": {k: res["last"][k] for k in ("ts", "kwh", "expected", "resid", "cusum", "alert")}})
+
+
+async def api_live_get(request: Request) -> JSONResponse:
+    ws_id = request.path_params["ws_id"]
+    try:
+        ctx = await _analyzed(ws_id)
+    except KeyError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    try:
+        hours = int(request.query_params.get("hours", live.LIVE_DEFAULT_HOURS))
+    except ValueError:
+        return JSONResponse({"error": "hours tam ədəd olmalıdır (1–744)"}, status_code=400)
+    if not 1 <= hours <= 744:
+        return JSONResponse({"error": "hours 1–744 aralığında olmalıdır"}, status_code=400)
+    return JSONResponse(live.snapshot(STORE, ws_id, hours, _live_sigmas(ctx), bool(telegram_gateway.load_bot_token(ROOT))))
+
+
 _PORTFEL_CACHE: dict[str, Any] = {"mtime": None, "data": None}
 
 
@@ -789,6 +866,8 @@ routes = [
     Route("/api/workspaces/{ws_id}/tovsiye", api_tovsiye, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/komanda", api_komanda, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/whatif", api_whatif, methods=["GET"]),
+    Route("/api/workspaces/{ws_id}/live", api_live_post, methods=["POST"]),
+    Route("/api/workspaces/{ws_id}/live", api_live_get, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/incidents", api_incidents, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/incidents/{finding_no:int}/action", api_incident_action, methods=["POST"]),
     Route("/api/workspaces/{ws_id}/mv", api_mv_whatif, methods=["GET", "POST"]),

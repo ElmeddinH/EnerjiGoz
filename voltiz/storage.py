@@ -10,6 +10,9 @@ from typing import Any
 from .forensics import ForensicsBundle
 
 
+LIVE_NO_BASE = 1000  # F1: canlı xəbərdarlıq insidentləri №1001, №1002, … (tapıntı nömrələri ilə qarışmır)
+
+
 class OperationalStore:
     def __init__(self, db_path: str | Path):
         self.db_path = Path(db_path)
@@ -67,7 +70,42 @@ class OperationalStore:
                     k TEXT PRIMARY KEY,
                     v TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS live_readings (
+                    ws_id TEXT NOT NULL,
+                    ts TEXT NOT NULL,
+                    kwh REAL NOT NULL,
+                    temp REAL NOT NULL,
+                    occ REAL NOT NULL,
+                    work INTEGER NOT NULL,
+                    expected REAL NOT NULL,
+                    resid REAL NOT NULL,
+                    sigma REAL NOT NULL,
+                    cusum REAL NOT NULL,
+                    state REAL NOT NULL,
+                    run_start TEXT,
+                    alert INTEGER NOT NULL DEFAULT 0,
+                    received_at TEXT NOT NULL,
+                    PRIMARY KEY (ws_id, ts)
+                );
+                CREATE TABLE IF NOT EXISTS live_alerts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ws_id TEXT NOT NULL,
+                    ts TEXT NOT NULL,
+                    run_start TEXT NOT NULL,
+                    run_hours INTEGER NOT NULL,
+                    excess_kw REAL NOT NULL,
+                    excess_kwh REAL NOT NULL,
+                    kind TEXT NOT NULL,
+                    incident_no INTEGER,
+                    telegram TEXT NOT NULL,
+                    repeats INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL
+                );
             """)
+            # F1 miqrasiya: köhnə live_alerts cədvəlində repeats sütunu olmaya bilər
+            cols = {r["name"] for r in con.execute("PRAGMA table_info(live_alerts)").fetchall()}
+            if "repeats" not in cols:
+                con.execute("ALTER TABLE live_alerts ADD COLUMN repeats INTEGER NOT NULL DEFAULT 0")
 
     def upsert_workspace(
         self, ws_id: str, name: str, data_path: str, equip_path: str | None,
@@ -101,7 +139,8 @@ class OperationalStore:
                 for r in con.execute("SELECT * FROM incidents WHERE ws_id = ?", (ws_id,)).fetchall()
             }
             active_nos = {f.no for f in bundle.findings}
-            for old_no in set(existing.keys()) - active_nos:
+            # F1: canlı axının insidentləri (№ ≥ LIVE_NO_BASE) tapıntılardan gəlmir — silinmir
+            for old_no in {no for no in existing if no < LIVE_NO_BASE} - active_nos:
                 con.execute("DELETE FROM incidents WHERE ws_id = ? AND finding_no = ?", (ws_id, old_no))
 
             for f in bundle.findings:
@@ -216,3 +255,65 @@ class OperationalStore:
     def set_meta(self, key: str, val: str) -> None:
         with self._conn() as con:
             con.execute("INSERT INTO kv_meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (key, str(val)))
+
+    # ------------------------------------------------------------------ F1: canlı sayğac axını
+    def live_reset(self, ws_id: str) -> None:
+        with self._conn() as con:
+            con.execute("DELETE FROM live_readings WHERE ws_id = ?", (ws_id,))
+            con.execute("DELETE FROM live_alerts WHERE ws_id = ?", (ws_id,))
+
+    def live_last(self, ws_id: str) -> dict[str, Any] | None:
+        with self._conn() as con:
+            r = con.execute("SELECT * FROM live_readings WHERE ws_id = ? ORDER BY ts DESC LIMIT 1", (ws_id,)).fetchone()
+            return dict(r) if r else None
+
+    def live_insert(self, rows: list[dict[str, Any]]) -> None:
+        if not rows:
+            return
+        cols = list(rows[0].keys())
+        with self._conn() as con:
+            con.executemany(f"INSERT INTO live_readings ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+                            [tuple(r[c] for c in cols) for r in rows])
+
+    def live_recent(self, ws_id: str, hours: int) -> list[dict[str, Any]]:
+        with self._conn() as con:
+            rows = con.execute("SELECT * FROM live_readings WHERE ws_id = ? ORDER BY ts DESC LIMIT ?", (ws_id, int(hours))).fetchall()
+            return [dict(r) for r in reversed(rows)]
+
+    def live_add_alert(self, alert: dict[str, Any]) -> int:
+        cols = list(alert.keys())
+        with self._conn() as con:
+            cur = con.execute(f"INSERT INTO live_alerts ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+                              tuple(alert[c] for c in cols))
+            return int(cur.lastrowid)
+
+    def live_merge_alert(self, alert_id: int, ts: str, add_hours: int, add_kwh: float) -> dict[str, Any]:
+        """Davam edən epizod: eyni tipli təkrar xəbərdarlıq mövcud xəbərdarlığa və insidentə birləşir."""
+        with self._conn() as con:
+            con.execute("UPDATE live_alerts SET ts=?, run_hours=run_hours+?, excess_kwh=ROUND(excess_kwh+?, 1), repeats=repeats+1 WHERE id=?",
+                        (ts, int(add_hours), float(add_kwh), int(alert_id)))
+            con.execute("UPDATE live_alerts SET excess_kw=ROUND(excess_kwh*1.0/MAX(run_hours, 1), 1) WHERE id=?", (int(alert_id),))
+            a = dict(con.execute("SELECT * FROM live_alerts WHERE id=?", (int(alert_id),)).fetchone())
+            if a.get("incident_no"):
+                con.execute("UPDATE incidents SET period=?, waste_kwh=?, updated_at=? WHERE ws_id=? AND finding_no=?",
+                            (f"{a['run_start']} → {ts}", a["excess_kwh"], datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                             a["ws_id"], a["incident_no"]))
+            return a
+
+    def live_alerts(self, ws_id: str, limit: int = 30) -> list[dict[str, Any]]:
+        with self._conn() as con:
+            rows = con.execute("SELECT * FROM live_alerts WHERE ws_id = ? ORDER BY id DESC LIMIT ?", (ws_id, int(limit))).fetchall()
+            return [dict(r) for r in rows]
+
+    def create_live_incident(self, ws_id: str, title: str, period: str, part: str, waste_kwh: float, owner: str) -> int:
+        """Canlı xəbərdarlıqdan insident: № = LIVE_NO_BASE + n (sync_incidents onu silmir)."""
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with self._conn() as con:
+            r = con.execute("SELECT MAX(finding_no) AS m FROM incidents WHERE ws_id = ? AND finding_no >= ?", (ws_id, LIVE_NO_BASE)).fetchone()
+            no = max(int(r["m"] or LIVE_NO_BASE), LIVE_NO_BASE) + 1
+            con.execute("""
+                INSERT INTO incidents (ws_id, finding_no, code, title, period, part, waste_kwh, owner, status, updated_at)
+                VALUES (?, ?, 'LIVE', ?, ?, ?, ?, ?, 'open', ?)
+            """, (ws_id, no, title, period, part, waste_kwh, owner, now))
+        self.log_event(ws_id, "live_alert", f"Canlı xəbərdarlıq → İnsident №{no}: {title}")
+        return no

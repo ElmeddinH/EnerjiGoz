@@ -50,7 +50,8 @@ def _read_real_incidents() -> list[dict[str, Any]]:
     con = sqlite3.connect(f"file:{REAL_DB.as_posix()}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
     try:
-        q = f"SELECT * FROM incidents WHERE ws_id IN ({','.join('?' * len(WORKSPACES))}) ORDER BY ws_id, finding_no"
+        # F1: canlı axının insidentləri (№ ≥ 1000) dəyişkən vəziyyətdir — qızıl nüsxəyə düşmür
+        q = f"SELECT * FROM incidents WHERE ws_id IN ({','.join('?' * len(WORKSPACES))}) AND finding_no < 1000 ORDER BY ws_id, finding_no"
         return [dict(r) for r in con.execute(q, WORKSPACES).fetchall()]
     except sqlite3.OperationalError:
         return []

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Voltİz Enterprise — Analitik Enerji İş Masası &amp; IPMVP M&amp;V</title>
-  <link rel="stylesheet" href="/static/styles.css?v=26" />
+  <link rel="stylesheet" href="/static/styles.css?v=27" />
   <script src="/static/vendor/plotly.min.js"></script>
   <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js","three/addons/":"/static/vendor/three/addons/"}}</script>
 </head>
@@ -96,6 +96,26 @@
             <div class="kpi-grid kpi-glass" id="wbKpiGrid"></div>
           </div>
           <div class="data-warn-band" id="wbDataWarnings" role="status" hidden></div>
+
+          <!-- F1: canlı sayğac axını (POST /api/workspaces/{id}/live) -->
+          <div class="panel live-panel" id="wbLivePanel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Canlı sayğac <span class="live-badge" id="wbLiveBadge" hidden>CANLI</span></h2>
+                <p class="panel-subtitle" id="wbLiveSub">Son 72 saat: faktiki ↔ gözlənilən və toplanmış artıq (CUSUM)</p>
+              </div>
+              <div class="live-meta" id="wbLiveMeta"></div>
+            </div>
+            <div class="live-empty" id="wbLiveEmpty">Hələ canlı data gəlməyib. Nümayiş üçün: <code>CANLI_SAYQAC.bat --nasazliq gece_ac --kvt 25</code></div>
+            <div class="live-grid">
+              <div id="chartLive" style="width:100%;height:330px;"></div>
+              <div class="live-feed">
+                <div class="live-feed-title">Xəbərdarlıqlar</div>
+                <div id="wbLiveAlerts"></div>
+              </div>
+            </div>
+            <p class="live-source" id="wbLiveSource"></p>
+          </div>
 
           <div class="panel">
             <div class="panel-header">
@@ -700,6 +720,6 @@
     <div class="boot-status" id="bootStatus">Fiziki baza modeli qurulur…</div>
     <div class="boot-foot">ENERGY &amp; AI HACKATHON 2026 · ON-PREM</div>
   </div>
-  <script src="/static/app.js?v=34"></script>
+  <script src="/static/app.js?v=35"></script>
 </body>
 </html>

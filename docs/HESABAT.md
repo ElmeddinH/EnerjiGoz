@@ -401,3 +401,13 @@ Axşam (iş günü, |meyl| > 5%): yay 20:00 +7.7%, qış 21:00 +7.0%, 22:00 +7.4
 **B binası** — iş günü 08–18 orta meyl: −1.4% · |meyl| > 5%: 0 / 72 saat (ən böyük: qış iş günü 17:00 −4.9%, tapıntısız −1.9%).
 
 Nəticə: yay günündəki −11% model xətası deyil, №4 Çiller və digər tapıntıların sayğacdakı izidir; axşam +7…9% isə modelin özünün meylidir — göstərilir, düzəliş final sonrası (VEZIYYET P15).
+
+### T14-2 — P1: WEEKEND sübut mətni seçim iddiasına uyğun
+Səbəb: `engine_eg/detect.py:122` `wd_night_kw` = bütün iş günü gecələri (filtrsiz), mətn isə "eyni hava və 2–6 nəfərlə" deyir. `engine_eg`-ə toxunulmadı; adapter (`engine.py`) iki ortanı `forensics.weekend_night_compare`-in EYNİ seçimli ortaları ilə əvəz edir (gecə 00–04, 2–6 nəfər, temperatur zolağı, tapıntının dövrü). "həftə-həftə cütlənmiş fərq +6.8" (mühərrikin rəqəmi, kVt·s bunun üzərindədir) qalır.
+
+| | Qeyri-iş gecəsi | İş günü gecəsi | Fərq | Qrafikdə sadə fərq |
+|---|---|---|---|---|
+| Əvvəl | 46.3 kVt | 38.5 kVt | 7.8 | 6.3 — uyğunsuz |
+| Sonra | 45.6 kVt | 39.3 kVt | 6.3 | 6.34 — eyni |
+
+Test (`test_engine`): mətndəki iki ortanın fərqi = `night_compare.mean_diff_kw` (±0.1); rəsmi cədvəl main ilə hərf-hərf eyni, yalnız WEEKEND sübutunda iki orta və "həftə-həftə cütlənmiş" əlavəsi icazəlidir. Qızıl nüsxə: A forensics — yalnız WEEKEND sübut mətni (2 yer) və `night_compare`-də 2 yeni açar; kVt·s, tarixlər, dashboard/incidents/mv/twin FƏRQ YOX. B-də WEEKEND yoxdur.

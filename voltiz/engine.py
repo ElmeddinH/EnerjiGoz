@@ -205,6 +205,7 @@ def eg_rows(bds: BuildingDataset) -> list[dict[str, Any]]:
     return rows
 
 
+_MEANS_RE = re.compile(r"orta [0-9]+(?:\.[0-9]+)? kVt, iş günü gecəsi [0-9]+(?:\.[0-9]+)? kVt")
 _GAP_RE = re.compile(r"həftə-həftə cütlənmiş fərq \+([0-9]+(?:\.[0-9]+)?) kVt")
 
 
@@ -217,8 +218,14 @@ def run_forensics_eg(bds: BuildingDataset, model: vb.BaselineModel) -> forensics
             raise KeyError(f"EnerjiGöz kodu Voltİz kataloqunda yoxdur: {r['code']}")
         it = dict(r)
         if it["code"] == "WEEKEND":
-            # T13-0 P1: mətndəki iki orta (46.3 − 38.5) ilə "fərq" eyni rəqəm deyil — mühərrikin fərqi həftə-həftə cütlənmişdir
-            it["evidence"] = it["evidence"].replace("; fərq +", "; həftə-həftə cütlənmiş fərq +", 1)
+            # T13-0 P1: mətndəki iki orta ilə "fərq" eyni rəqəm deyil — mühərrikin fərqi həftə-həftə cütlənmişdir
+            ev = it["evidence"].replace("; fərq +", "; həftə-həftə cütlənmiş fərq +", 1)
+            # T14-2 P1: mühərrikin iş günü gecəsi ortası seçimsizdir (engine_eg/detect.py: bütün iş günü gecələri), mətn isə
+            # "eyni hava və 2–6 nəfərlə" deyir → iki orta qrafiklə EYNİ seçimdən (forensics.weekend_night_compare) götürülür
+            nc = forensics.weekend_night_compare(hourly, it["start"], it["end"])
+            if nc:
+                ev = _MEANS_RE.sub(f"orta {nc['nonwork_mean_kw']:.1f} kVt, iş günü gecəsi {nc['work_mean_kw']:.1f} kVt", ev, count=1)
+            it["evidence"] = ev
         items.append(it)
     items = sorted(items[:forensics.OFFICIAL_MAX_ROWS], key=lambda x: (x["start"], 0 if x["part"] == "qeyri-iş günü" else 1))
     bundle = forensics.build_bundle(items, hourly, aux, bds)

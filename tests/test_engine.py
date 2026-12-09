@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import io
+import re
 import os
 import subprocess
 import sys
@@ -77,10 +78,14 @@ class TestEngineA(unittest.TestCase):
         ours = self.bundle.official_dataframe()
         for col in ("Başlanğıc tarixi", "Son tarix", "Günün hissəsi", "Artıq istehlak, kVt·saat"):
             self.assertEqual([str(x) for x in main[col]], [str(x) for x in ours[col]], col)
-        # T13-0 P1: WEEKEND sübutunda yalnız "fərq" → "həftə-həftə cütlənmiş fərq" icazəli əlavədir (rəqəmlər eyni)
-        self.assertEqual([str(x) for x in main["Sübut (qısa)"]],
-                         [str(x).replace("həftə-həftə cütlənmiş fərq +", "fərq +") for x in ours["Sübut (qısa)"]])
-        wk = [str(x) for x, c in zip(ours["Sübut (qısa)"], [f.code for f in self.bundle.findings]) if c == "WEEKEND"]
+        # T13-0 P1: WEEKEND sübutunda "fərq" → "həftə-həftə cütlənmiş fərq" icazəli əlavədir;
+        # T14-2: yalnız WEEKEND sətrində iki gecə ortası (eyni seçim) fərqlənə bilər — qalanı main ilə hərf-hərf eyni
+        codes = [f.code for f in self.bundle.findings]
+        means = re.compile(r"orta [0-9.]+ kVt, iş günü gecəsi [0-9.]+ kVt")
+        norm = lambda x, c: means.sub("orta X kVt, iş günü gecəsi Y kVt", x) if c == "WEEKEND" else x  # noqa: E731
+        self.assertEqual([norm(str(x), c) for x, c in zip(main["Sübut (qısa)"], codes)],
+                         [norm(str(x).replace("həftə-həftə cütlənmiş fərq +", "fərq +"), c) for x, c in zip(ours["Sübut (qısa)"], codes)])
+        wk = [str(x) for x, c in zip(ours["Sübut (qısa)"], codes) if c == "WEEKEND"]
         self.assertTrue(wk and all("həftə-həftə cütlənmiş fərq +" in x for x in wk))
         self.assertEqual([str(x) for x in main["Ehtimal olunan səbəb"]],
                          [str(x).replace(" (fərziyyə)", "") for x in ours["Ehtimal olunan səbəb"]])
@@ -97,6 +102,12 @@ class TestEngineA(unittest.TestCase):
         # T13-0 P1: qrafikdəki "Fərq" = mühərrikin rəqəmi (sübut mətnindəki ilə eyni); sadə orta fərq ayrıca açarda
         self.assertIn(f"həftə-həftə cütlənmiş fərq +{nc['engine_gap_kw']:.1f} kVt", wk.evidence_text)
         self.assertIn("mean_diff_kw", nc)
+        # T14-2: mətndəki iki ortanın fərqi = qrafikdəki sadə fərq (±0.1) — eyni seçim
+        m = re.search(r"orta ([0-9.]+) kVt, iş günü gecəsi ([0-9.]+) kVt", wk.evidence_text)
+        self.assertIsNotNone(m)
+        self.assertAlmostEqual(float(m.group(1)) - float(m.group(2)), nc["mean_diff_kw"], delta=0.1)
+        self.assertAlmostEqual(float(m.group(1)), nc["nonwork_mean_kw"], delta=0.05)
+        self.assertAlmostEqual(float(m.group(2)), nc["work_mean_kw"], delta=0.05)
         self.assertNotIn("gap_kw", nc)
         self.assertEqual(nc["occ_band"], [2.0, 6.0])
 

@@ -463,6 +463,9 @@ def weekend_night_compare(hourly: pd.DataFrame, start: pd.Timestamp | None = Non
         "work_kw": r2(p_wd),
         "diff_kw": r2(diff),
         "mean_diff_kw": round(float(diff.mean()), 2),
+        # T14-2: sübut mətnindəki iki orta — bu qrafikin EYNİ seçimi (saat ortalarının ortası; fərqi = mean_diff_kw)
+        "nonwork_mean_kw": round(float(p_nw.mean()), 2),
+        "work_mean_kw": round(float(p_wd.mean()), 2),
         "engine_gap_kw": None,  # EnerjiGöz mühərriki: engine.run_forensics_eg doldurur
         "temp_band_c": [round(tb[0], 1), round(tb[1], 1)] if tb else None,
         "occ_band": [round(ob[0], 1), round(ob[1], 1)] if ob else None,

@@ -91,5 +91,31 @@ class TestWorkdayGuard(unittest.TestCase):
         self.assertEqual([w["code"] for w in bds.data_warnings], ["WORKDAY_CALENDAR"])
 
 
+class TestHeaderRowUpper(unittest.TestCase):
+    """T21 BUG-3: Excel başlıq sətri böyük hərflə ("  TARİX  ", "İSTEHLAK (kWh)") — .lower() "İ"-ni "i̇" edirdi, başlıq tapılmırdı."""
+
+    def test_upper_header_found(self) -> None:
+        raw = pd.DataFrame([["Obyekt", "X", None, None], [None, None, None, None], [None, None, None, None],
+                            ["  TARİX  ", "SAAT", "İSTEHLAK (kWh)", "XARİCİ TEMPERATUR (°C)"]])
+        self.assertEqual(ingest._find_header_row(raw), 3)
+        raw2 = raw.copy()
+        raw2.iloc[3, 0] = "Nömrə"  # ilk xana tarix deyil → "tarix" + "saat" sətirdə
+        raw2.iloc[3, 1] = "  TARİX  "
+        raw2.iloc[3, 2] = "SAAT"
+        self.assertEqual(ingest._find_header_row(raw2), 3)
+
+    def test_upper_header_xlsx_loads(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            p = Path(td) / "boyuk.xlsx"
+            days = pd.date_range("2025-01-06", periods=3, freq="D")
+            body = [[d.strftime("%d.%m.%Y"), f"{h:02d}:00", 20.0 + h, 5.0] for d in days for h in range(24)]
+            top = [["Obyektin adı", "Test"], [None, None], [None, None], ["  TARİX  ", "SAAT", "İSTEHLAK (kWh)", "XARİCİ TEMPERATUR (°C)"]]
+            pd.DataFrame(top + body).to_excel(p, header=False, index=False)
+            bds = ingest.load_building_dataset(p)
+            self.assertEqual(len(bds.df), 72)
+            self.assertAlmostEqual(float(bds.df["kwh"].sum()), sum(r[2] for r in body))
+            self.assertEqual(bds.df["ts"].iloc[0], pd.Timestamp("2025-01-06 00:00"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -157,9 +157,10 @@ def _extract_excel_metadata(raw_top: pd.DataFrame) -> dict[str, Any]:
 
 
 def _find_header_row(raw: pd.DataFrame) -> int:
+    # T21 BUG-3: .lower() "TARİX"-i "tari̇x" (i + U+0307) edirdi → başlıq tapılmırdı; norm_text (NFKD + casefold, P12)
     for i in range(min(20, len(raw))):
-        first = str(raw.iloc[i, 0]).strip().lower()
-        row_join = " | ".join(str(v).strip().lower() for v in raw.iloc[i].tolist() if pd.notna(v))
+        first = norm_text(raw.iloc[i, 0])
+        row_join = " | ".join(norm_text(v) for v in raw.iloc[i].tolist() if pd.notna(v))
         if first in ("tarix", "date", "ts", "timestamp", "vaxt") or ("tarix" in row_join and "saat" in row_join):
             return i
     return 0

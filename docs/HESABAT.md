@@ -499,3 +499,8 @@ Açıq risklər:
 5. T14-5 yan təsiri — IPF yay saatlarında çiller payını artırır (14:00: 449 kVt, işıq/İT 10 kVt); simulyasiyadır, geri qaytarmaq bir commit (dc39a51).
 6. Python 3.12 quraşdırıcısı oflayn paketə daxil deyil — fleşkaya ayrıca.
 7. 3D və portfelin insan gözü ilə brauzer yoxlaması və nümayiş məşqi — headless Edge ekran görüntüləri ilə yoxlanılıb, real ekranda məşq qalır.
+
+## T16 + F1 — claude.ai auditi (9.12 14:15)
+
+### T16-1 — IPF geri alındı (revert dc39a51)
+Səbəb (audit): A, yay iş günü 14:00-da server_ac 4.69 kVt, qeyri-iş günü 03:00-da 9.73 kVt — ən isti saatda gecədən az; işıq/İT 10.2, AHU 23.6 kVt — fiziki cəhətdən mümkün deyil. Kod və twin qızıl nüsxəsi T14-4 vəziyyətinə qayıtdı (`--muqayise` FƏRQ YOX); pay sapması (A maks 6.87 p.b., B 4.83 p.b.) "illik pay uyğunluğu"nda (share_fit) açıq göstərilir. T14-5 bölməsi tarixçə kimi yuxarıda qalır. Yay 14:00 A: çiller 395.5, AHU 52.3, işıq/İT 23.4, server 9.9 kVt (Σ 494.7).

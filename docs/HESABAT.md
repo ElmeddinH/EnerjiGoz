@@ -621,3 +621,18 @@ Test: `test_data_files.TestCo2Factor` (3) — dəyər + mənbə, köhnə əmsal 
 "1 600 işçi", "18 600 m²" kataloqda yox idi. Test: `TestKatalogBuildingIndependent` (2) — ifadələr yoxdur, mənbələr qalır; B kartlarında "660" və "12 mərtəbə" yoxdur.
 
 **Konsol (yalnız göstərmə qatı, `app.js`):** İnsident konsolunda "Məsul" sütunu, Forensika kartında "Məsul" və mühəndis yoxlama siyahısı — katalogdan (`/tovsiye` kartı, mənbə "komanda faylı" olanda); katalog yoxdursa və canlı insidentlərdə (№ ≥ 1001) — insidentin öz mətni. SQLite insident qeydi, Telegram mesajı (server tərəfi, `f.owner`/`f.checklist`) və qızıl nüsxə dəyişməyib. Yoxlama siyahısı işarələri indekslə saxlanır — indi katalog addımlarına aiddir; bazada əvvəldən heç bir işarə yox idi (10 insident, hamısı `[]`).
+
+## T23 — VERSION faylı + təsnifat imza qaydası (9.12) · aşkarlama, pəncərə, kVt·s dəyişmir · golden FƏRQ YOX · kor test eyni
+**1. VERSION.** `scripts/paket.py` zip-ə `voltiz/VERSION` yazır (commit, commit tarixi, versiya, branch, paketləmə vaxtı). `teslim.version_info`: qovluğun öz git kökü varsa git, yoxdursa VERSION, o da yoxdursa «?» (zip başqa repo içində açılıbsa, həmin repo sayılmır). Test: zip → temp qovluğa aç → nüsxədə TESLIM → run_log `git_commit` = HEAD («VERSION faylından»).
+
+**2. İmza qaydası** (`forensics._apply_signature_rules`, `build_bundle`-da üst-üstə saat düzəlişindən sonra — UI, rəsmi cədvəl, Excel, M&V eyni tipi oxuyur): SIMUL_HC + |r(artıq, T)| < 0.20 + gün CV < 0.06 + saat CV < 0.06 (≥ 5 gün) → UNEXPLAINED, əminlik «orta», sübutda və İzah-da rəqəmlər. `teslim.alternativ_tip`-dən SIMUL_HC şaxəsi çıxarıldı; CONSTANT ↔ CYCLING qeydi qalır (D14 №2).
+
+| Tapıntı (bizim №) | r | CV gün / saat | Nəticə |
+|---|---|---|---|
+| D14 №9 (həqiqət №5) | 0.07 | 0.03 / 0.03 | SIMUL_HC → **UNEXPLAINED** |
+| A №3 | 0.12 | 0.40 / 0.26 | SIMUL_HC qalır |
+| B №2 | 0.18 | 0.11 / 0.09 | SIMUL_HC qalır |
+
+**D11 diaqnozu:** bütün gün, dövr 4 saat, mühərrikin ACF +0.16 (hədd > 0.15; Voltİz qalığı ilə 0.153), CV gün/saat 0.05 / 0.15, r 0.16. CYCLING imzası (ACF ≥ hədd) var → prinsip onu UNEXPLAINED-ə aparmır; mühərrik CYCLING-i yalnız bu şərtlə seçdiyi üçün CYCLING şaxəsi ölü kod olardı — əlavə edilmədi. D11 CYCLING qalır.
+
+Qırmızı komanda (`hamisini_yoxla.ps1 -Only d1,d9,d10,d11,d12,d14`): 6/6 KEÇDİ, recall və həcm xətası əvvəlki kimi. UI↔Excel tip (API, ayrı baza): A 7/7, D14 9/9 uyğun. Kor test (`--engine enerjigoz`) xam `engine.eg_rows` oxuyur (tipi də ölçür — 68.9%), qat ona təsir etmir: 94.3 / 90.2 / 0.10 / 0.42 / 68.9% eyni. 182 test.

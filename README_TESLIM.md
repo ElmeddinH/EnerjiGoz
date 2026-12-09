@@ -53,7 +53,7 @@ Nəticə `teslim\<tarix_saat>\` qovluğuna yazılır:
 | `tapintilar_KhanVision.xlsx` | 5 vərəq, bu sırada: **Tapıntılar** (№, başlanğıc, son, günün hissəsi, artıq kVt·s, orta / maks artıq kVt, forma, ehtimal olunan səbəb, sonra tip, izah, əminlik, AZN, CO2 t, bina, sübut, kimə, ilk addım, analitik qeyd; rəsmi 7 sütunlu cədvəlin hamısı buradadır, rəqəmlər `cli.py` ilə eynidir) · **Qənaət** (tapıntı üzrə aşağı / mərkəz / yuxarı kVt·s və AZN, CO₂, tədbir, sensor xərci, geri ödəmə; CƏM = iş masasındakı «Real nə qədər qənaət olar?») · **Xülasə** (KPI-lar, ən böyük 3 tapıntı, qrafik) · **Metod** (baza modeli, CV(RMSE), NMBE, hədlər, tarif və CO₂ mənbəsi, sütunların qaydası, sətir limiti) · **Dataset keyfiyyəti** (rəsmi bayram təqvimindən fərqlər «MƏLUMAT» kimi) |
 | `tapintilar_KhanVision.csv` | «Tapıntılar» vərəqi: UTF-8 BOM, vergül ayırıcı, nöqtə onluq |
 | `qisa_hesabat.html` | Bir səhifəlik xülasə (brauzerdə açılır, çap olunur) |
-| `run_log.txt` | git commit, versiya, müddət, mərhələlər, Python və paket versiyaları, datasetin sha1-i |
+| `run_log.txt` | git commit (zip nüsxədə `VERSION` faylından), versiya, müddət, mərhələlər, Python və paket versiyaları, datasetin sha1-i |
 | `dataset_yoxlama.md` / `.json` | Ön yoxlama: vərəqlər, sütunlar, vahid, dövr, saat addımı, boşluqlar, dublikatlar, DST, bina sayı, bayram təqvimi |
 | `sutun_xeritesi.json` | Tanınan sütunlar. Əl ilə düzəltmək olar: `data\teslim\sutun_xeritesi.json`-da dəyişin, `"el_ile": true` yazın və yenidən işlədin |
 | `_giris\` | Yalnız normallaşdırma lazım olanda: hər bina üçün mühərrikin oxuduğu kanonik CSV |

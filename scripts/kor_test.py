@@ -17,13 +17,20 @@ ingest.BuildingDataset → baseline.fit_baseline (keşsiz) → forensics.run_for
 
     .venv\\Scripts\\python scripts/kor_test.py                 # 70 + 12 anomaliyasız + zəif (3 × 20)
     .venv\\Scripts\\python scripts/kor_test.py --n 10 --zero 0 --weak 0   # tez yoxlama
-Nəticə: exports/kor_test/*.csv və ekranda cədvəl.
+    (T11) əlavə: --engine enerjigoz — EnerjiGöz mühərriki (Voltİz-in içində)
+Nəticə: exports/kor_test/*.csv və ekranda cədvəl; --engine enerjigoz tam qaçışda data/kor_test.json (T12 kartı üçün).
+
+T11 (--engine enerjigoz): təmiz bina main-dəki tests/bench.py ilə EYNİ üsulla qurulur — EnerjiGöz baza modeli
+(`voltiz/engine_eg`), qeyri-iş günü proqnozundan `detect.weekend_regime_gap` çıxılır; ssenarilər (seed, inyeksiya) eynidir.
+Təhlil `engine.eg_rows` — `forensics.run_forensics`-in EnerjiGöz rejimində verdiyi tapıntılarla eyni sətirlər
+(Voltİz baza modeli yalnız qrafik/M&V üçündür, qiymətləndirməyə təsir etmir; vaxta qənaət üçün burada qurulmur).
 """
 from __future__ import annotations
 
 import argparse
 import json
 import logging
+import os
 from pathlib import Path
 import sys
 import time
@@ -37,6 +44,8 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 from voltiz import baseline, forensics, ingest  # noqa: E402
+
+ENGINE = "voltiz"  # main() --engine ilə təyin edir
 
 SAMPLE = ROOT / "data" / "Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx"
 OUT = ROOT / "exports" / "kor_test"
@@ -57,6 +66,12 @@ CLASS_OK: dict[str, set[str] | None] = {
     "sıçrayış": None,
     "axşam_işıq": None,
 }
+# T11: EnerjiGöz mühərrikinin əlavə kodları (Voltİz-də bu tiplər üçün kod yox idi). Ciddi uyğunluq: yalnız birbaşa kod.
+CLASS_OK_EG: dict[str, set[str] | None] = dict(CLASS_OK, **{
+    "izahsız_artım": {"UNEXPLAINED"},
+    "sıçrayış": {"SPIKE"},
+    "axşam_işıq": {"NIGHT_SCHED"},
+})
 WEAK_KINDS = {"izahsız_artım": ("iş saatları", list(range(8, 18)), True), "gecə_kondisioner": ("gecə", [23, 0, 1, 2, 3, 4], False)}
 WEAK_LEVELS = (0.5, 1.0, 2.0)
 
@@ -66,6 +81,21 @@ _BASE: pd.DataFrame | None = None
 # ----------------------------------------------------------------------------------------------- təmiz bina
 def _clean_base() -> pd.DataFrame:
     global _BASE
+    if _BASE is None and ENGINE == "enerjigoz":
+        # main tests/bench.py clean_building() ilə eyni
+        from voltiz.engine_eg import baseline as eb, detect as ed
+        df = ingest.load_building_dataset(SAMPLE).df.copy()
+        bl = eb.fit(df)
+        df["reg"] = eb.regime_of(df)
+        df["pred"] = bl.predict(df)
+        gap = ed.weekend_regime_gap(df, bl)["gap_kw"]
+        df.loc[df["reg"] == "NW", "pred"] -= gap
+        df["res"] = df["kwh"] - bl.predict(df)
+        normal = np.zeros(len(df), bool)
+        for r, ex in bl.excluded.items():
+            normal |= ((df["reg"] == r) & ~df["date"].isin(ex)).to_numpy()
+        df["normal"] = normal
+        _BASE = df
     if _BASE is None:
         df = ingest.load_building_dataset(SAMPLE).df.copy()
         model = baseline.fit_baseline(df)
@@ -265,6 +295,11 @@ def make_weak_scenario(seed: int, level: float, n_anom: int = 2):
 # ----------------------------------------------------------------------------------------------- təhlil + qiymətləndirmə
 def analyze(df: pd.DataFrame) -> pd.DataFrame:
     bds = ingest.BuildingDataset(df=df[["ts", "date", "h", "kwh", "temp", "occ", "work"]].reset_index(drop=True))
+    if ENGINE == "enerjigoz":
+        from voltiz import engine
+        rows = engine.eg_rows(bds)
+        return pd.DataFrame([dict(start=r["start"], end=r["end"], part=r["part"], kwh=r["kwh"], code=r["code"]) for r in rows],
+                            columns=["start", "end", "part", "kwh", "code"])
     model = baseline.fit_baseline(bds.df)
     bundle = forensics.run_forensics(bds, model)
     return pd.DataFrame([dict(start=f.start, end=f.end, part=f.part, kwh=f.waste_kwh, code=f.code) for f in bundle.findings],
@@ -285,7 +320,7 @@ def score(rows: pd.DataFrame, truth: pd.DataFrame) -> tuple[pd.DataFrame, int]:
         used.update(hits)
         found = sum(rows.iloc[i].kwh for i in hits)
         codes = sorted({rows.iloc[i].code for i in hits})
-        ok = CLASS_OK.get(t.kind)
+        ok = (CLASS_OK_EG if ENGINE == "enerjigoz" else CLASS_OK).get(t.kind)
         res.append(dict(kind=t.kind, part=t.part, code=",".join(codes), start=t.start.date(), end=t.end.date(), true_kwh=round(t.kwh),
                         found=bool(hits), kwh=round(found), kwh_ok=bool(hits) and abs(found / t.kwh - 1) <= 0.30,
                         class_ok=(bool(set(codes) & ok) if (hits and ok is not None) else None),
@@ -324,7 +359,14 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--zero", type=int, default=12, help="anomaliyasız ssenarilər (EnerjiGöz: --zero 12)")
     ap.add_argument("--weak", type=int, default=20, help="hər zəiflik səviyyəsi üçün ssenari sayı")
+    ap.add_argument("--engine", choices=["voltiz", "enerjigoz"], default="voltiz", help="T11: aşkarlama mühərriki")
     a = ap.parse_args()
+    global ENGINE, OUT
+    ENGINE = a.engine
+    os.environ["VOLTIZ_ENGINE"] = a.engine
+    os.environ["VOLTIZ_MODEL_CACHE"] = "0"  # keşsiz — hər ssenari sıfırdan
+    if ENGINE != "voltiz":
+        OUT = OUT / ENGINE
     logging.disable(logging.WARNING)
     OUT.mkdir(parents=True, exist_ok=True)
     _clean_base()
@@ -354,9 +396,12 @@ def main() -> int:
         weak_recall_pct={str(lv): round(w["found"].mean() * 100, 1) for lv, w in weak.items() if len(w)},
         weak_n={str(lv): len(w) for lv, w in weak.items()},
         secs_70=round(secs_main, 1), secs_zero=round(secs_zero, 1),
-        enerjigoz=ENERJIGOZ, date=time.strftime("%Y-%m-%d %H:%M"),
+        enerjigoz=ENERJIGOZ, date=time.strftime("%Y-%m-%d %H:%M"), engine=ENGINE,
     )
+    summ["weak_levels"] = [str(lv) for lv in WEAK_LEVELS] if a.weak else []
     (OUT / "summary.json").write_text(json.dumps(summ, ensure_ascii=False, indent=1), encoding="utf-8")
+    if ENGINE == "enerjigoz" and a.n == 70 and a.seed == 1 and a.zero == 12 and a.weak == 20:
+        (ROOT / "data" / "kor_test.json").write_text(json.dumps(summ, ensure_ascii=False, indent=1), encoding="utf-8")
     g = rows.groupby("kind").agg(say=("found", "size"), tapildi=("found", "mean"), kwh_30=("kwh_ok", "mean"))
     g[["tapildi", "kwh_30"]] = (g[["tapildi", "kwh_30"]] * 100).round(0)
     print(g.to_string())

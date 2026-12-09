@@ -1,0 +1,129 @@
+"""T11 — EnerjiGöz mühərriki Voltİz-in içində (Variant C): bir mühərrik, bir rəqəm.
+
+1. Defolt mühərrik enerjigoz-dur; A binası: 7 sətir, 93 964 kVt·s (main ilə ±1%), kodlar main-dəki kimi.
+2. Rəsmi cədvəl main-in `outputs/Tapintilar_cedveli.csv`-i ilə eyni dövr / hissə / kVt·s verir (fayl git-dən oxunur; yoxdursa — keçilir).
+3. VOLTIZ_ENGINE=voltiz köhnə mühərrikə qayıdır (ehtiyat).
+4. Kopyalanmış fayllar mənbə commit-ini başlıqda saxlayır; paralel grid axtarışı ardıcılla eyni nöqtəni seçir.
+5. Disk keşi: miss → hit eyni sətirlər.
+"""
+from __future__ import annotations
+
+import io
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from voltiz import baseline, engine, forensics, ingest  # noqa: E402
+from voltiz.engine_eg import baseline as eg_baseline  # noqa: E402
+
+SAMPLE = ROOT / "data" / "Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx"
+MAIN_KWH = 93964.0
+MAIN_CODES = ["WEEKEND", "HEATER", "SIMUL_HC", "CHILLER_DEGRADE", "COOL_SETPOINT", "COOL_SETPOINT", "OVERHEAT"]
+
+
+class TestEnginePick(unittest.TestCase):
+    def test_default_and_override(self):
+        with mock.patch.dict(os.environ, {"VOLTIZ_ENGINE": ""}):
+            self.assertEqual(engine.engine_name(), "enerjigoz")
+        with mock.patch.dict(os.environ, {"VOLTIZ_ENGINE": "voltiz"}):
+            self.assertEqual(engine.engine_name(), "voltiz")
+        with mock.patch.dict(os.environ, {"VOLTIZ_ENGINE": "nonsense"}):
+            self.assertEqual(engine.engine_name(), "enerjigoz")
+
+    def test_copied_files_have_source_header(self):
+        for name in ("baseline", "building", "detect", "findings"):
+            first = (ROOT / "voltiz" / "engine_eg" / f"{name}.py").read_text(encoding="utf-8").splitlines()[0]
+            self.assertIn("Mənbə: ElmeddinH/EnerjiGoz, branch main, commit", first)
+            self.assertIn(f"enerjigoz/{name}.py", first)
+
+    def test_all_eg_codes_in_catalog(self):
+        from voltiz.engine_eg import building as eb
+        for code in eb.CODE_GROUPS:
+            self.assertIn(code, forensics.FAULT_CATALOG, code)
+
+
+class TestEngineA(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.bds = ingest.load_building_dataset(SAMPLE)
+        cls.model = baseline.fit_baseline(cls.bds.df)
+        with mock.patch.dict(os.environ, {"VOLTIZ_ENGINE": "enerjigoz"}):
+            cls.bundle = forensics.run_forensics(cls.bds, cls.model)
+
+    def test_a_matches_main(self):
+        b = self.bundle
+        self.assertEqual(b.engine, "enerjigoz")
+        self.assertEqual(len(b.findings), 7)
+        self.assertEqual([f.code for f in b.findings], MAIN_CODES)
+        tot = sum(f.waste_kwh for f in b.findings)
+        self.assertLessEqual(abs(tot / MAIN_KWH - 1), 0.01, tot)
+
+    def test_official_equals_main_output(self):
+        try:
+            raw = subprocess.run(["git", "show", "origin/main:outputs/Tapintilar_cedveli.csv"], cwd=ROOT, capture_output=True, check=True).stdout
+        except Exception:
+            self.skipTest("origin/main əlçatan deyil")
+        main = pd.read_csv(io.BytesIO(raw), encoding="utf-8-sig")
+        ours = self.bundle.official_dataframe()
+        for col in ("Başlanğıc tarixi", "Son tarix", "Günün hissəsi", "Artıq istehlak, kVt·saat", "Sübut (qısa)"):
+            self.assertEqual([str(x) for x in main[col]], [str(x) for x in ours[col]], col)
+        self.assertEqual([str(x) for x in main["Ehtimal olunan səbəb"]],
+                         [str(x).replace(" (fərziyyə)", "") for x in ours["Ehtimal olunan səbəb"]])
+
+    def test_records_have_voltiz_schema(self):
+        for f in self.bundle.findings:
+            self.assertTrue(f.hourly_profile.get("hours"))
+            self.assertTrue(f.checklist)
+            self.assertTrue(f.system)
+            self.assertTrue(f.cause_text.endswith("(fərziyyə)"))
+        wk = self.bundle.findings[0]
+        self.assertIn("night_compare", wk.hourly_profile)
+
+    def test_voltiz_fallback(self):
+        with mock.patch.dict(os.environ, {"VOLTIZ_ENGINE": "voltiz"}):
+            b = forensics.run_forensics(self.bds, self.model)
+        self.assertEqual(b.engine, "voltiz")
+        self.assertEqual(len(b.findings), 7)
+        self.assertAlmostEqual(sum(f.waste_kwh for f in b.findings), 93646.4, delta=1.0)
+
+
+class TestParallelSearch(unittest.TestCase):
+    def test_parallel_equals_serial(self):
+        df = ingest.load_building_dataset(SAMPLE).df.copy()
+        df["reg"] = eg_baseline.regime_of(df)
+        sub = df[df.reg == "WH"]
+        keep = ~eg_baseline.atypical_occupancy(sub)
+        hours = sorted(sub.h.unique())
+        gh, gc = np.arange(6, 18, 2.0), np.arange(12, 27, 2.0)
+        par = engine._search_parallel(sub, hours, sub.kwh.values, keep, gh, gc)
+        ser = engine._ORIG_SEARCH(sub, hours, sub.kwh.values, keep, gh, gc)
+        self.assertEqual((par[1], par[2]), (ser[1], ser[2]))
+        self.assertAlmostEqual(float(par[0]), float(ser[0]), places=9)
+
+
+class TestEgCache(unittest.TestCase):
+    def test_miss_then_hit(self):
+        df = ingest.load_building_dataset(SAMPLE).df.copy()
+        df = df[df["date"] < "2025-07-01"].reset_index(drop=True)  # yarım il — tez
+        bds = ingest.BuildingDataset(df=df)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(engine, "EG_CACHE_DIR", Path(tmp)), \
+                mock.patch.dict(os.environ, {"VOLTIZ_MODEL_CACHE": "1"}):
+            a = engine.eg_rows(bds)
+            self.assertEqual(len(list(Path(tmp).glob("eg_*.json"))), 1)
+            with mock.patch.object(engine.eg_findings, "analyze", side_effect=AssertionError("keş istifadə olunmadı")):
+                b = engine.eg_rows(bds)
+        self.assertEqual(a, b)
+
+
+if __name__ == "__main__":
+    unittest.main()

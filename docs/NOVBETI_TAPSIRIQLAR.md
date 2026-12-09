@@ -129,7 +129,7 @@ testi keçirmək üçün həddi yumşaltmaq, yeni paket, `.env` / `main` / `data
    (b) əvvəl faktiki (qara 1.2px), sonra gözlənilən (#5F7A99 nöqtəli 1.6px); (c) faktiki > gözlənilən sahə terra 25% "Saatlıq israf";
    (d) № zolaqları; (e) "Bütün il"də gündəlik maks/min zərf, <31 gündə saatlıq.
 
-## T11 — P1: EnerjiGöz mühərriki Voltİz-in içində (Variant C)
+## T11 — P1: EnerjiGöz mühərriki Voltİz-in içində (Variant C) ✅
 1) `main`-dəki `enerjigoz/findings.py` + asılılıqları → `voltiz/engine_eg/` (kopya, başlıqda mənbə commit-i; main-ə toxunma). Yeni paket → DAYAN.
 2) `voltiz/engine.py` adapter: `VOLTIZ_ENGINE=enerjigoz` (defolt) | `voltiz`. Sxemə çevirmə; yeni tiplər üçün codeLabel/codeShort, Forensika mətni, 3D xəritə.
    M&V aktları Voltİz baza modeli ilə həmin epizodlar üzərində.

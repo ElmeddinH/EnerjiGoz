@@ -1,0 +1,218 @@
+"""Aşkarlama mühərriki seçimi və EnerjiGöz adapteri (T11 — P1 Variant C: bir mühərrik, bir rəqəm).
+
+VOLTIZ_ENGINE=enerjigoz (defolt) — tapıntılar `voltiz/engine_eg/` (main-dəki EnerjiGöz mühərrikinin dəyişdirilməmiş kopyası)
+                                    ilə tapılır: dövr, günün hissəsi, kVt·s, kod, səbəb, sübut, əminlik main ilə eynidir.
+VOLTIZ_ENGINE=voltiz              — Voltİz-in köhnə 6 detektorlu mühərriki (ehtiyat).
+
+Hər iki halda nəticə eyni `ForensicsBundle` sxemindədir (forensics.build_bundle): qrafiklər (gün ərzində profil, hava ilə əlaqə),
+M&V aktları və 3D Voltİz baza modeli ilə həmin epizodlar üzərində hesablanır.
+
+Sürət: EnerjiGöz baza modelinin grid axtarışı (`engine_eg.baseline._search`) Voltİz-in proses hovuzunda paralel hesablanır —
+hər (Th, Tc) nöqtəsinin itkisi eyni funksiyalarla (`_design`, `_bisquare`) hesablanır, ən yaxşı nöqtə orijinal sıra ilə seçilir.
+Kopyalanmış fayllar dəyişdirilmir; əvəzləmə yalnız modul atributudur. VOLTIZ_SERIAL=1 — ardıcıl (orijinal funksiya).
+Nəticə diskdə keşlənir (data/model_cache/eg_<açar>.json; açar = data + mühərrik kodu + bina parametrləri); VOLTIZ_MODEL_CACHE=0 söndürür.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+from concurrent.futures import FIRST_EXCEPTION, wait
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from . import baseline as vb
+from . import forensics
+from .engine_eg import SOURCE_COMMIT
+from .engine_eg import baseline as eg_baseline
+from .engine_eg import building as eg_building
+from .engine_eg import findings as eg_findings
+from .ingest import BuildingDataset
+
+_LOG = logging.getLogger("voltiz")
+ENGINES = ("enerjigoz", "voltiz")
+DEFAULT_ENGINE = "enerjigoz"
+EG_CACHE_FORMAT = 1
+_ROOT = Path(__file__).resolve().parent.parent
+EG_CACHE_DIR = _ROOT / "data" / "model_cache"
+
+# Voltİz avadanlıq açarları → EnerjiGöz qrupları (paylar yalnız fiziki izah mətnində istifadə olunur)
+_SHARE_MAP = {"chiller_vrf": "cooling", "ahu_vav": "ahu", "boiler_pumps": "heating",
+              "heaters_plugs": "plug", "lighting_it": "light", "server_ac": "server"}
+
+
+def engine_name(override: str | None = None) -> str:
+    name = (override or os.environ.get("VOLTIZ_ENGINE", "") or DEFAULT_ENGINE).strip().lower()
+    if name not in ENGINES:
+        _LOG.warning("engine: naməlum VOLTIZ_ENGINE=%r → %s", name, DEFAULT_ENGINE)
+        return DEFAULT_ENGINE
+    return name
+
+
+def engine_info() -> dict[str, Any]:
+    return {"active": engine_name(), "choices": list(ENGINES), "enerjigoz_source_commit": SOURCE_COMMIT[:7]}
+
+
+# --- paralel grid axtarışı -------------------------------------------------------------------------
+_ORIG_SEARCH = eg_baseline._search
+
+
+def _eg_scores(h: np.ndarray, occ: np.ndarray, temp: np.ndarray, y: np.ndarray, keep: np.ndarray,
+               hours: list, pairs: list[tuple[float, float]]) -> list[float]:
+    """İşçi: orijinal `_search`-in bir nöqtə üçün gövdəsi (eyni funksiyalar, eyni sıra)."""
+    sub = pd.DataFrame({"h": h, "occ": occ, "temp": temp})
+    out = []
+    for th, tc in pairs:
+        X = eg_baseline._design(sub, hours, th, tc)
+        beta, s = eg_baseline._bisquare(X, y, keep.astype(float), it=10)
+        r = (y - X @ beta)[keep]
+        out.append(np.mean(np.minimum(r ** 2, (4 * s) ** 2)))
+    return out
+
+
+def _search_parallel(sub, hours, y, keep, grid_h, grid_c, best=None):
+    pairs = [(th, tc) for th in grid_h for tc in grid_c if not tc <= th]
+    pool = None if (vb.serial_forced() or len(pairs) < 8) else vb._get_pool()
+    if pool is None:
+        return _ORIG_SEARCH(sub, hours, y, keep, grid_h, grid_c, best)
+    w = max(1, vb.POOL_STATS.get("workers") or 1)
+    size = -(-len(pairs) // w)
+    args = (sub.h.values, sub.occ.values, sub.temp.values, y, keep, hours)
+    try:
+        futs = [pool.submit(_eg_scores, *args, pairs[i:i + size]) for i in range(0, len(pairs), size)]
+        done, not_done = wait(futs, timeout=vb._POOL_TIMEOUT_S, return_when=FIRST_EXCEPTION)
+        for f in done:
+            if f.exception() is not None:
+                raise f.exception()
+        if not_done:
+            raise TimeoutError("EnerjiGöz grid axtarışı vaxtında bitmədi")
+        scores: list[float] = []
+        for f in futs:
+            scores.extend(f.result())
+        if len(scores) != len(pairs):
+            raise RuntimeError("işçi cavabının uzunluğu uyğun deyil")
+    except Exception as exc:  # hovuz pozulsa — ardıcıl (eyni nəticə)
+        vb._disable_pool(f"EnerjiGöz: {type(exc).__name__}: {exc}")
+        return _ORIG_SEARCH(sub, hours, y, keep, grid_h, grid_c, best)
+    for (th, tc), sc in zip(pairs, scores):  # orijinal sıra və müqayisə
+        if best is None or sc < best[0]:
+            best = (sc, th, tc)
+    return best
+
+
+eg_baseline._search = _search_parallel
+
+
+# --- keş ---------------------------------------------------------------------------------------------
+def _eg_code_sha() -> str:
+    h = hashlib.sha256()
+    for p in sorted((Path(__file__).parent / "engine_eg").glob("*.py")) + [Path(__file__)]:
+        h.update(p.name.encode())
+        h.update(p.read_bytes().replace(b"\r\n", b"\n"))
+    return h.hexdigest()
+
+
+def _cache_key(df: pd.DataFrame, bld: eg_building.Building) -> str:
+    parts = (f"format={EG_CACHE_FORMAT}", f"data={vb._data_sha256(df)}", f"code={_eg_code_sha()}", f"numpy={np.__version__}",
+             f"bld={bld.area_m2!r},{bld.floors},{bld.rooms_per_floor},{sorted(bld.shares.items())!r}")
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()
+
+
+def _rows_to_json(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out = []
+    for r in rows:
+        d = dict(r)
+        for k in ("start", "end", "alarm"):
+            d[k] = pd.Timestamp(d[k]).isoformat()
+        out.append(d)
+    return out
+
+
+def _rows_from_json(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out = []
+    for r in rows:
+        d = dict(r)
+        for k in ("start", "end", "alarm"):
+            d[k] = pd.Timestamp(d[k])
+        out.append(d)
+    return out
+
+
+# --- EnerjiGöz cədvəli → Voltİz namizədləri ------------------------------------------------------------
+def _eg_building(bds: BuildingDataset) -> eg_building.Building:
+    bld = eg_building.Building(area_m2=float(bds.area_m2), floors=int(bds.floors), rooms_per_floor=int(bds.rooms_per_floor))
+    shares = {_SHARE_MAP[k]: float(v) for k, v in (bds.equip_shares or {}).items() if k in _SHARE_MAP}
+    if len(shares) >= 4:
+        tot = sum(shares.values()) or 1.0
+        bld.shares = {g: v / tot for g, v in shares.items()}
+        bld.shares_source = bds.equip_source
+    return bld
+
+
+def eg_rows(bds: BuildingDataset) -> list[dict[str, Any]]:
+    """EnerjiGöz `findings.analyze` → sadə sətirlər (kod, dövr, hissə, saatlar, kVt·s, səbəb, sübut, əminlik, xəbərdarlıq günü)."""
+    df = bds.df[["ts", "date", "h", "kwh", "temp", "occ", "work"]].copy()
+    bld = _eg_building(bds)
+    key = None
+    if vb.model_cache_enabled():
+        key = _cache_key(df, bld)
+        p = EG_CACHE_DIR / f"eg_{key}.json"
+        if p.exists():
+            try:
+                return _rows_from_json(json.loads(p.read_text(encoding="utf-8"))["rows"])
+            except Exception as exc:  # pozulmuş keş — yenidən hesabla
+                _LOG.warning("engine: EnerjiGöz keşi oxunmadı (%s)", exc)
+    fd = eg_findings.analyze(df, bld=bld)
+    alarms = {}
+    for s in fd.savings.itertuples():
+        alarms[(pd.Timestamp(s.start), s.code)] = s.alarm
+    rows = []
+    for r in fd.table.itertuples():
+        hours = [int(x) for x in str(r.hours).split(",") if x != ""]
+        al = alarms.get((pd.Timestamp(r.start.date()), r.code))
+        rows.append({
+            "code": str(r.code),
+            "start": pd.Timestamp(r.start),
+            "end": pd.Timestamp(r.end),
+            "alarm": pd.Timestamp(al) if al is not None else pd.Timestamp(r.start),
+            "part": str(r.part),
+            "hours": hours,
+            "wd_in": bool(r.wd_in),
+            "nw_in": bool(r.nw_in),
+            "kwh": float(r.kwh),
+            "mean_kw": float(r.mean_kw),
+            "cause": str(r.cause),
+            "evidence": str(r.evidence),
+            "confidence": str(r.confidence),
+        })
+    if key is not None:
+        try:
+            EG_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            payload = {"format": EG_CACHE_FORMAT, "source_commit": SOURCE_COMMIT, "rows": _rows_to_json(rows)}
+            tmp = EG_CACHE_DIR / f"eg_{key}.tmp"
+            tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            if _rows_from_json(json.loads(tmp.read_text(encoding="utf-8"))["rows"]) == rows:  # geri oxunuş eynidirsə
+                tmp.replace(EG_CACHE_DIR / f"eg_{key}.json")
+            else:
+                tmp.unlink(missing_ok=True)
+        except Exception as exc:
+            _LOG.warning("engine: EnerjiGöz keşi yazılmadı (%s)", exc)
+    return rows
+
+
+def run_forensics_eg(bds: BuildingDataset, model: vb.BaselineModel) -> forensics.ForensicsBundle:
+    hourly, aux = forensics.prepare_hourly(bds, model)
+    rows = eg_rows(bds)
+    items = []
+    for r in rows:
+        if r["code"] not in forensics.FAULT_CATALOG:
+            raise KeyError(f"EnerjiGöz kodu Voltİz kataloqunda yoxdur: {r['code']}")
+        items.append(dict(r))
+    items = sorted(items[:forensics.OFFICIAL_MAX_ROWS], key=lambda x: (x["start"], 0 if x["part"] == "qeyri-iş günü" else 1))
+    bundle = forensics.build_bundle(items, hourly, aux, bds)
+    bundle.engine = "enerjigoz"
+    return bundle

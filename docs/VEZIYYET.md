@@ -1,7 +1,7 @@
 # Voltİz — vəziyyət, tarixçə və bilinən problemlər
 
 > Claude Code: sessiyanın əvvəlində bu faylı oxu. Problem düzələndə "Bilinən problemlər"də statusu yenilə; yeni qərar olanda "Qərarlar"a bir sətir əlavə et.
-> Son yenilənmə: 08.12.2026, 14:17
+> Son yenilənmə: 09.12.2026
 
 ## 1. Tarixçə (qısa)
 | Tarix | Harada | Nə edildi |
@@ -46,7 +46,7 @@
 ## 3. Bilinən problemlər
 | # | Problem | Təsir | Status |
 |---|---|---|---|
-| P1 | **İki mühərrik, iki rəqəm:** Voltİz 88 829 kVt·s (7.4%), `main`-dəki EnerjiGöz 93 964 kVt·s (7.8%) | Münsif fərqli rəqəm görsə etibar itir | QİSMƏN — T1-dən sonra Voltİz 93 646 kVt·s (7.8%): fərq 318 kVt·s (0.3%), səbəb bayramlar idi (Voltİz A-da iş günü sütununu oxumurdu). Rəsmi cədvəl hansı mühərrikdən — komanda qərarı. Kor test 08.12 (aşağıda, "P1 kor test"): EnerjiGöz tapmada üstün, Voltİz yanlış həyəcanda |
+| P1 | **İki mühərrik, iki rəqəm:** Voltİz 88 829 kVt·s (7.4%), `main`-dəki EnerjiGöz 93 964 kVt·s (7.8%) | Münsif fərqli rəqəm görsə etibar itir | HƏLL EDİLDİ (Variant C, 09.12 — T11): EnerjiGöz aşkarlama mühərriki `voltiz/engine_eg/`-də (main `fe414f6`-dən dəyişdirilmədən kopya), adapter `voltiz/engine.py`, `VOLTIZ_ENGINE=enerjigoz` defolt. A: 7 sətir, 93 964 kVt·s — rəsmi cədvəl main-in `outputs/Tapintilar_cedveli.csv`-i ilə 7 sütunda eyni. Kor test (`--engine enerjigoz`, main ilə eyni ssenarilər): 94.3% / 90.2% / 0.10 yanlış sətir. UI, rəsmi cədvəl, M&V, 3D, İnsident eyni tapıntılardan. Qrafiklər və M&V Voltİz baza modeli ilə (HESABAT T11). Ehtiyat: `VOLTIZ_ENGINE=voltiz` |
 | P2 | `.env`-də Telegram tokeni boşdur → `/api/telegram/sync` 400 verir, hero-da dövrənin 2-ci addımı ✓ deyil | Nümayişdə "məsula getdi" addımı zəif görünür | AÇIQ — istifadəçi tokeni yazmalıdır (Claude Code `.env`-i oxuya bilməz) |
 | P3 | Yeni datasetin ilk təhlili yavaş idi: A ≈25 san, B ≈46 san (`baseline.py` grid search-də 13 605 / 6 330 `lstsq`); təhlil zamanı server heç bir sorğuya cavab vermirdi | 11 dekabr canlı yükləmədə gözləmə | HƏLL EDİLDİ — ilk təhlil A 5.6 san, B 8.0 san (8 işçili proses hovuzu, açılışı 1.2–1.9 san daxil); təkrar açılışda model keşdən: A 0.8, B 0.3 san; default iş mühitləri server açılanda arxa fonda təhlil olunur; təhlil zamanı `/api/health` 3–8 ms-də cavab verir və mərhələni göstərir, UI açılış ekranında mərhələni yazır. Nəticə bit-bit eynidir (qızıl nüsxə + `tests/test_baseline_parallel.py`, `tests/test_model_cache.py`). Söndürmək: `VOLTIZ_SERIAL=1`, `VOLTIZ_MODEL_CACHE=0` |
 | P4 | №1 Həftəsonu rejimi: "tədbir hələ görülməyib", qənaət 0 | Ən çox görünən tapıntının sübutu yoxdur | AÇIQ — nümayişdə №4-dən istifadə et |
@@ -59,6 +59,7 @@
 | P11 | Windows-da internetsiz ilk quraşdırma (wheels) hələ sınanmayıb | Final günü risk | AÇIQ |
 | P12 | ~~B binasında~~ A və B binalarında (`demo_B_binasi.csv`) `work` sütunu hamısı False → bütün il bir NW rejimi kimi modelləşir. Səbəb (`ingest.py` ~186): CSV-də `İş günü` yazılıb, Python-da `"İ".lower()` → `"i̇"` (i + birləşən nöqtə U+0307), `"iş günü"` ilə uyğun gəlmir; 6192 iş saatı NW sayılır | B-nin tapıntıları və baza modeli yanlış rejimdədir | HƏLL EDİLDİ (T1) — `norm_text` dəyərləri və sütun adlarını normallaşdırır. A-da da səhv var idi: "İş / qeyri-iş günü" sütunu tapılmırdı, təqvim işlənirdi və 21 həftəiçi bayram iş günü sayılırdı (indi 5760 iş saatı). B-də 6192 iş saatı oxunur, model WH/WO/NW. Qızıl nüsxə yeniləndi (A 93 646, B 8 076 kVt·s); `tests/test_ingest_norm.py` |
 | P13 | **Dublikat tapıntı:** Obyekt-076 — bir gecə epizodu (11–26 iyun) həm NIGHT_AC, həm CYCLING kimi tapılırdı, israf ikiqat sayılırdı | Portfel cəmi ≈3 600 kVt·s çox | HƏLL EDİLDİ (T8) — `forensics._dedup_candidates`: fərqli kod, üst-üstə düşmə uzun epizodun >50%-i + saat kəsişməsi + gün tipi uyğun → böyük israflı qalır, digəri `related` ("Əlaqəli səbəb"), kVt·s bir dəfə. A/B qızıl nüsxəsi FƏRQ YOX (yalnız boş `related` açarı); testlər `TestDedup`, Obyekt-076 |
+| P14 | **Çoxgünlük bayramı kəsən sutka boyu yük (EnerjiGöz):** mühərrik iş və qeyri-iş günlərini ayrı ardıcıllıqlarda axtarır; yük Novruz (20–24.03) kimi bloku kəsəndə sətir bayramdan əvvəl bitir, bayram günlərinin payı ayrıca qeyri-iş sətri olur və ya itir | Canlı Sınaq Ssenari 2 köhnə pəncərədə (07–24.03) −31% verirdi (±30% keçmir); 10 pəncərədən 2-si (hər ikisi Novruzu kəsir) uğursuz, 8-i keçir (HESABAT T11) | AÇIQ — ssenari pəncərəsi 28.02–17.03-ə çəkildi (komanda qərarı: ssenari main-in "periodik boyler" tipinə uyğunlaşdırıldı); mühərrikə toxunulmadı (main ilə eynilik) |
 
 ### P1 kor test (08.12.2026, `scripts/kor_test.py`; ətraflı — HESABAT T9)
 

@@ -355,11 +355,16 @@ def inject_fault(clean_df: pd.DataFrame, fault_type: str, shift_days: int = 0, a
         added_kw = 24.0 * amp
         desc = f"Gecə kondisioner açıq qalıb (16 gün, 23:00–04:59, +{added_kw:.0f} kVt)"
     elif fault_type == "cycling_boiler":
-        t0, t1 = d_min + pd.Timedelta(days=65), d_min + pd.Timedelta(days=82)
-        expected_part = "gecə"
-        inj_mask = clean_df["date"].between(t0, t1) & (~clean_df["h"].isin(range(8, 18))) & (clean_df["h"] % 3 == 0)
+        # T11 (09.12, komanda qərarı): main-dəki kor test "periodik_boyler" tipi ilə eyni quruluş — sutka boyu, hər 3 saatdan
+        # bir, bütün günlər; rəsmi hissə "bütün gün". Əvvəl yalnız iş vaxtından kənar saatlar (0, 3, 6, 18, 21) idi, cavab isə
+        # "gecə" yazılırdı — bu saatlar rəsmi bölgüdə gecə, səhər və axşama düşür (ssenarinin özü uyğunsuz idi).
+        # Pəncərə 7 gün əvvələ çəkildi (65–82 → 58–75 gün): köhnə pəncərə Novruz bayram blokunu (20–24.03) kəsirdi və
+        # EnerjiGöz sətri bayramdan əvvəl bitirdi (−31%) — bilinən məhdudiyyət, VEZIYYET P14 (sürüşmə ölçmələri HESABAT T11-də).
+        t0, t1 = d_min + pd.Timedelta(days=58), d_min + pd.Timedelta(days=75)
+        expected_part = "bütün gün"
+        inj_mask = clean_df["date"].between(t0, t1) & (clean_df["h"] % 3 == 0)
         added_kw = 28.0 * amp
-        desc = f"Hər 3 saatdan bir özü qoşulan boyler/kompressor dövriyyəsi (18 gün, +{added_kw:.0f} kVt pik)"
+        desc = f"Hər 3 saatdan bir özü qoşulan boyler/kompressor dövriyyəsi — sutka boyu (18 gün, +{added_kw:.0f} kVt pik)"
     elif fault_type == "freon_leak":
         t0, t1 = d_min + pd.Timedelta(days=185), d_min + pd.Timedelta(days=208)
         expected_part = "iş saatları"

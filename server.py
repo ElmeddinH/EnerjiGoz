@@ -25,6 +25,7 @@ from starlette.staticfiles import StaticFiles
 import uvicorn
 
 from voltiz import baseline, bina_qur, exporter, forensics, ingest, mv_esco, portfel, storage, telegram_gateway, twin
+from voltiz import engine as voltiz_engine
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
@@ -688,6 +689,7 @@ async def api_health(request: Request) -> JSONResponse:
     return JSONResponse({
         "ok": True, "workspaces": ws_ids, "cached": sorted(WORKSPACE_CACHE.keys()),
         "analysis": analysis_snapshot(), "pool": dict(baseline.POOL_STATS),
+        "engine": voltiz_engine.engine_info(),  # T11: aktiv aşkarlama mühərriki (VOLTIZ_ENGINE)
     })
 
 

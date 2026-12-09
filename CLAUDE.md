@@ -71,11 +71,14 @@ Tokenlər `styles.css` başındakı `:root`-dadır. Qrafik rəngləri: faktiki `
 Köhnə UI ehtiyat nüsxəsi: `_backup_ui_v1/` (gitignore-dadır, yalnız lokal).
 
 ## Qaydalar (pozma)
-1. **Rəqəm əl ilə yazılmır** — UI-dakı hər rəqəm API-dən gəlir. 2025 datası üçün Voltİz nəticəsi: **7 tapıntı, 93 646 kVt·s (7.8%), ≈11 706 AZN**, qənaət 4 980–8 222 AZN/il, aktlar 5/5
-   (08.12 T1-dən sonra: datadakı 21 həftəiçi bayram artıq qeyri-iş günüdür; əvvəl 88 829 idi).
+1. **Rəqəm əl ilə yazılmır** — UI-dakı hər rəqəm API-dən gəlir. 2025 datası üçün nəticə (09.12, T11 — EnerjiGöz mühərriki Voltİz-in içində):
+   **7 tapıntı, 93 964 kVt·s (7.8%), ≈11 746 AZN**, qənaət 4 563–7 707 AZN/il, aktlar 5/5; B binası 3 tapıntı, 9 103 kVt·s.
+   (Əvvəlki Voltİz mühərriki: 93 646 kVt·s, ≈11 706 AZN, 4 980–8 222 AZN/il — `VOLTIZ_ENGINE=voltiz` ehtiyatdır.)
    M&V statusu: **"normallaşdı"** — tədbir qeydi yoxdur, sayğac normala qayıdıb; **"təsdiqləndi"** — yalnız İnsident-də tədbir tarixi + icraçı varsa.
    "Qənaət" sözü yalnız tədbirlə təsdiqlənmiş üçün (`verified_savings_*`); qalanı "özü normallaşan (ölçülüb)" (`normalized_*`).
-   `main`-dəki EnerjiGöz 93 964 kVt·s (7.8%) verir — fərq 318 kVt·s (0.3%). Rəsmi cədvəl hansı mühərrikdən — komanda qərarı.
+   **Bir mühərrik, bir rəqəm (P1 Variant C):** aşkarlama `voltiz/engine_eg/` (main-dəki EnerjiGöz-ün dəyişdirilməmiş kopyası) +
+   `voltiz/engine.py` adapteri; rəsmi cədvəl main-in `outputs/Tapintilar_cedveli.csv`-i ilə 7 sütunda eynidir (`tests/test_engine.py`).
+   Qrafiklər, M&V və 3D Voltİz baza modeli ilə həmin epizodlar üzərində. `VOLTIZ_ENGINE=enerjigoz` (defolt) | `voltiz`.
 2. **Hər dəyişiklikdən sonra** `python scripts/yoxla.py --tests` 0 xəta ilə keçməlidir.
 3. **Oflayn**: CDN, xarici şrift, xarici API yoxdur (test_07 `https://cdn.` və `fonts.googleapis` axtarır). Plotly `static/vendor/`-dadır.
 4. **Token heç vaxt koda/commit-ə düşmür** — yalnız `.env` (gitignore). test_07 token regex-i ilə yoxlayır; koda 8–11 rəqəmli + `:` ardıcıllığı yazma.

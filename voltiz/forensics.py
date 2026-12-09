@@ -145,6 +145,53 @@ FAULT_CATALOG: dict[str, dict[str, Any]] = {
             "Qeyri-iş günlərində səhər pre-conditioning rejimini bloklayın",
         ],
     },
+    # T11: EnerjiGöz mühərrikinin Voltİz-də əvvəl olmayan kodları (yoxlama bəndləri EnerjiGöz CHECK kataloqundan)
+    "NIGHT_HEAT": {
+        "title": "Elektrik qızdırıcıları / isitmə iş vaxtından sonra söndürülmür",
+        "owner": "Mərtəbə məsulları / növbətçi mühəndis",
+        "lag_days": 1,
+        "system": "heaters_plugs",
+        "guardrail": "İş vaxtından sonra rozetka xətlərinin avtomatik kəsilməsi (kontaktor taymeri) + isitmə cədvəlinin gecə rejimi.",
+        "checklist": [
+            "Gecə qoşulu qalan elektrik qızdırıcılarını mərtəbə gəzintisi ilə yoxlayın",
+            "İsitmə cədvəlinin gecə (setback) rejimini yoxlayın",
+        ],
+    },
+    "LOW_OCC": {
+        "title": "Binada adam az olub, amma istehlak iş günü səviyyəsində qalıb",
+        "owner": "BMS operatoru / inzibati-təsərrüfat şöbəsi",
+        "lag_days": 1,
+        "system": "lighting_it",
+        "guardrail": "Turniket datası ilə zona üzrə işıq və HVAC-ın avtomatik azaldılması.",
+        "checklist": [
+            "Turniket datası ilə mərtəbə/zona üzrə işıq və HVAC-ın avtomatik azaldılmasını yoxlayın",
+            "Boş mərtəbələrdə AHU və VRF cədvəlini yoxlayın",
+            "Məzuniyyət/tədbir günləri üçün BMS təqvimini yeniləyin",
+        ],
+    },
+    "UNEXPLAINED": {
+        "title": "İnsan sayı və temperaturla izah olunmayan artım (əl ilə qoşulmuş avadanlıq və ya idarəetmə xətası)",
+        "owner": "Baş elektrik mühəndisi",
+        "lag_days": 2,
+        "system": "lighting_it",
+        "guardrail": "Panel üzrə faza cərəyanı monitorinqi: hansı xəttin artdığı avtomatik göstərilir.",
+        "checklist": [
+            "Son həftələrdə qoşulan avadanlığı (server, qızdırıcı, emalatxana avadanlığı) müəyyən edin",
+            "BMS-də əl ilə ötürmə (override) rejimini yoxlayın",
+            "Panellər üzrə faza cərəyanlarını müqayisə edin — hansı xətt artıb",
+        ],
+    },
+    "SPIKE": {
+        "title": "Qısa müddətli sıçrayış (avadanlığın əl ilə işə salınması, sınaq rejimi və ya sayğac xətası)",
+        "owner": "Növbətçi mühəndis",
+        "lag_days": 0,
+        "system": "lighting_it",
+        "guardrail": "Saatlıq sıçrayış həyəcanı: həmin saatda işə salınan avadanlıq jurnalla tutuşdurulur.",
+        "checklist": [
+            "Həmin saatlarda işə salınan avadanlığı yoxlayın (sınaq, lift/nasos işə düşməsi)",
+            "Sayğac xətası ehtimalı — ikinci sayğacla tutuşdurun",
+        ],
+    },
 }
 
 
@@ -193,6 +240,7 @@ class ForensicsBundle:
     offhour_acf: list[dict[str, Any]]
     night_cusum: list[dict[str, Any]]
     weekend_stats: dict[str, Any]
+    engine: str = "voltiz"  # T11: tapıntıları hansı mühərrik verib (enerjigoz | voltiz)
 
     def official_dataframe(self) -> pd.DataFrame:
         """Təşkilatçının 7 sütunlu formatı; ≤ OFFICIAL_MAX_ROWS sətir (run_forensics də məhdudlaşdırır — burada qoruyucu)."""
@@ -372,10 +420,12 @@ def _weekend_setback_analysis(hourly: pd.DataFrame, model: BaselineModel) -> dic
 WEEKEND_NIGHT_HOURS = [20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6, 7]
 
 
-def weekend_night_compare(hourly: pd.DataFrame) -> dict[str, Any]:
+def weekend_night_compare(hourly: pd.DataFrame, start: pd.Timestamp | None = None, end: pd.Timestamp | None = None) -> dict[str, Any]:
     """T10-2: WEEKEND sübutu — qeyri-iş günü gecəsi vs iş günü gecəsi, eyni insan sayı və temperatur zolağında.
     Zolaq iki qrupun 10–90% kvantil aralıqlarının kəsişməsidir (datadan); insan sayı sütunu yoxdursa (hamısı 0) süzülmür.
-    Nəticəyə toxunmur — yalnız qrafik üçündür."""
+    Nəticəyə toxunmur — yalnız qrafik üçündür. start/end — tapıntının dövrü (bir neçə aylıq həftəsonu rejimi üçün)."""
+    if start is not None and end is not None:
+        hourly = hourly[hourly["date"].between(start, end)]
     night = hourly[hourly["h"].isin(WEEKEND_NIGHT_HOURS)]
     nw, wd = night[~night["work"]], night[night["work"]]
     if nw.empty or wd.empty:
@@ -505,7 +555,17 @@ def _dedup_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return filtered
 
 
-def run_forensics(bds: BuildingDataset, model: BaselineModel) -> ForensicsBundle:
+def run_forensics(bds: BuildingDataset, model: BaselineModel, engine: str | None = None) -> ForensicsBundle:
+    """Aşkarlama mühərriki (T11): VOLTIZ_ENGINE=enerjigoz (defolt) | voltiz. Hər ikisi eyni ForensicsBundle sxemini verir;
+    qrafiklər, M&V və 3D Voltİz baza modeli ilə hesablanır."""
+    from . import engine as _engine
+    if _engine.engine_name(engine) == "enerjigoz":
+        return _engine.run_forensics_eg(bds, model)
+    return _run_forensics_voltiz(bds, model)
+
+
+def prepare_hourly(bds: BuildingDataset, model: BaselineModel) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Voltİz baza modelinin saatlıq qalıqları + köməkçi diaqnostika (soyutma meyli, ACF, CUSUM, həftəsonu statistikası)."""
     hourly = bds.df.copy()
     hourly["reg"] = assign_regime(hourly)
     hourly["base"] = model.predict(hourly)
@@ -521,6 +581,15 @@ def run_forensics(bds: BuildingDataset, model: BaselineModel) -> ForensicsBundle
     offhour_acf = _compute_offhour_acf(hourly)
     night_cusum = _compute_night_cusum(hourly, model)
     wk_stats = _weekend_setback_analysis(hourly, model)
+    aux = {"cooling_drift": cooling_drift, "offhour_acf": offhour_acf, "night_cusum": night_cusum, "weekend_stats": wk_stats}
+    return hourly, aux
+
+
+def _run_forensics_voltiz(bds: BuildingDataset, model: BaselineModel) -> ForensicsBundle:
+    """Voltİz-in öz 6 detektorlu mühərriki (VOLTIZ_ENGINE=voltiz — ehtiyat)."""
+    hourly, aux = prepare_hourly(bds, model)
+    offhour_acf = aux["offhour_acf"]
+    wk_stats = aux["weekend_stats"]
 
     candidates: list[dict[str, Any]] = []
     wh_fit = model.regimes.get("WH")
@@ -816,7 +885,14 @@ def run_forensics(bds: BuildingDataset, model: BaselineModel) -> ForensicsBundle
 
     # Xronoloji sırala və <= 25 sətirlə məhdudlaşdır
     filtered = sorted(filtered[:OFFICIAL_MAX_ROWS], key=lambda x: (x["start"], 0 if x["part"] == "qeyri-iş günü" else 1))
+    return build_bundle(filtered, hourly, aux, bds)
 
+
+def build_bundle(filtered: list[dict[str, Any]], hourly: pd.DataFrame, aux: dict[str, Any], bds: BuildingDataset) -> ForensicsBundle:
+    """Namizəd siyahısı (sıralanmış, ≤25) → FindingRecord-lar + hökm. Namizəddə istəyə bağlı açarlar:
+    cause (hazır səbəb mətni, kataloq başlığı əvəzinə), checklist."""
+    cooling_drift, offhour_acf = aux["cooling_drift"], aux["offhour_acf"]
+    night_cusum, wk_stats = aux["night_cusum"], aux["weekend_stats"]
     if not filtered:
         return ForensicsBundle(
             verdict="Əhəmiyyətli enerji israfı aşkarlanmadı — bina normal fiziki baza küyü daxilində işləyir.",
@@ -835,7 +911,7 @@ def run_forensics(bds: BuildingDataset, model: BaselineModel) -> ForensicsBundle
         cat = FAULT_CATALOG[item["code"]]
         hp, ts_sc = _build_forensic_charts(hourly, item["start"], item["end"], item["wd_in"], item["nw_in"])
         if item["code"] == "WEEKEND":
-            hp["night_compare"] = weekend_night_compare(hourly)
+            hp["night_compare"] = weekend_night_compare(hourly, item["start"], item["end"])
         phys_eq = _physical_equivalent_text(item["code"], item["mean_kw"], bds)
         sev = "kritik" if item["kwh"] >= 4500 else ("yüksək" if item["kwh"] >= 1500 else "orta")
         records.append(FindingRecord(
@@ -855,14 +931,14 @@ def run_forensics(bds: BuildingDataset, model: BaselineModel) -> ForensicsBundle
             w_per_room=round(float(item["mean_kw"]) * 1000.0 / rooms_total, 1),
             confidence=item["confidence"],
             severity=sev,
-            cause_text=f"{cat['title']} (fərziyyə)",
+            cause_text=f"{item.get('cause') or cat['title']} (fərziyyə)",
             evidence_text=item["evidence"],
             physical_equiv=phys_eq,
             owner=cat["owner"],
             guardrail=cat["guardrail"],
             lag_days=int(cat["lag_days"]),
             system=cat["system"],
-            checklist=list(cat["checklist"]),
+            checklist=list(item.get("checklist") or cat["checklist"]),
             hourly_profile=hp,
             temp_scatter=ts_sc,
             related=list(item.get("related", [])),

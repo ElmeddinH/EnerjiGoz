@@ -14,13 +14,20 @@
     CHILLER_DEGRADE: { label: "Çillerin səmərəliliyi düşür", short: "Çiller zəifləyir" },
     COOL_SETPOINT: { label: "Soyutma həddən aşağı qurulub", short: "Aşağı soyutma həddi" },
     OVERHEAT: { label: "Həddən artıq isitmə", short: "Artıq isitmə" },
-    NIGHT_AC: { label: "Gecə kondisioner açıq qalır", short: "Gecə kondisioner" },
-    NIGHT_HEAT: { label: "Gecə isitmə açıq qalır", short: "Gecə isitmə" },
-    NIGHT_SCHED: { label: "Gecə iş qrafiki pozulub", short: "Gecə qrafiki" },
+    NIGHT_AC: { label: "İş vaxtından sonra kondisioner açıq qalır", short: "Gecə/axşam kondisioner" },
+    NIGHT_HEAT: { label: "İş vaxtından sonra isitmə açıq qalır", short: "Gecə/axşam isitmə" },
+    NIGHT_SCHED: { label: "İş vaxtından sonra işıq/AHU sönmür", short: "Gecə/axşam qrafiki" },
     CYCLING: { label: "Dövri qoşulan cihaz (boyler/kompressor)", short: "Dövri yük" },
     CONSTANT: { label: "Söndürülməyən daimi yük", short: "Daimi yük" },
     EARLY_START: { label: "Sistem səhər çox tez işə düşür", short: "Erkən start" },
+    // T11: EnerjiGöz mühərrikinin əlavə kodları
+    LOW_OCC: { label: "Adam az, sərfiyyat azalmır", short: "Az adam" },
+    UNEXPLAINED: { label: "İzahsız artım (insan sayı və hava ilə izah olunmur)", short: "İzahsız artım" },
+    SPIKE: { label: "Qısa müddətli sıçrayış", short: "Sıçrayış" },
   };
+  // WEEKEND il boyu ola bilər (hər həftəsonu) və ya bir neçə ay (EnerjiGöz mühərriki dövrü özü tapır)
+  const isAllYearWeekend = (f) => f.code === "WEEKEND" && daysSpan(f.start, f.end) >= 300;
+  const durationText = (f) => (isAllYearWeekend(f) ? "hər həftəsonu və bayram" : f.code === "WEEKEND" ? `${daysSpan(f.start, f.end)} gün (qeyri-iş günləri)` : `${daysSpan(f.start, f.end)} gün`);
   const codeLabel = (c) => (CODE_INFO[c] && CODE_INFO[c].label) || c;
   const codeShort = (c) => (CODE_INFO[c] && CODE_INFO[c].short) || c;
   const stripHyp = (t) => String(t || "").replace(/\s*\(fərziyyə\)\s*$/i, "");
@@ -595,7 +602,7 @@
         <tr class="clickable-row ${state.selectedFindingNo === f.no ? "selected-row" : ""}" data-fno="${f.no}">
           <td><span class="no-badge">${f.no}</span></td>
           <td><div class="prob-title">${esc(codeLabel(f.code))}</div><div class="prob-sub">${isRepeat(f, rows) ? "<b>təkrarlanıb</b> · " : ""}${esc(stripHyp(f.cause))}</div></td>
-          <td style="white-space:nowrap;"><div class="prob-title">${fmtDay(f.start)} – ${fmtDay(f.end)}</div><div class="prob-sub">${f.code === "WEEKEND" ? "hər həftəsonu və bayram" : daysSpan(f.start, f.end) + " gün"} · ${esc(f.part)}</div></td>
+          <td style="white-space:nowrap;"><div class="prob-title">${fmtDay(f.start)} – ${fmtDay(f.end)}</div><div class="prob-sub">${durationText(f)} · ${esc(f.part)}</div></td>
           <td style="min-width:170px;"><div class="share-row"><b>${fmtNum(f.waste_kwh)}</b><span class="prob-sub">${fmtNum(share, 1)}%</span></div><div class="share-bar"><span style="width:${((100 * (f.waste_kwh || 0)) / maxW).toFixed(1)}%"></span></div></td>
           <td style="font-weight:700;white-space:nowrap;">${fmtNum(f.waste_azn)} AZN</td>
           <td>${confPill(f.confidence)}</td>
@@ -1137,7 +1144,7 @@
             fmtDay(f.start),
             fmtDay(f.end),
             fmtNum(f.waste_kwh),
-            f.code === "WEEKEND" ? "hər həftəsonu və bayram" : `${daysSpan(f.start, f.end)} gün`,
+            durationText(f),
           ]),
           hovertemplate: "%{y}<br>%{customdata[0]} – %{customdata[1]} (%{customdata[3]})<br>%{customdata[2]} kVt·s<extra></extra>",
         },
@@ -1213,7 +1220,7 @@
       fdStats.innerHTML = `
         <div class="mini-stat waste"><span>Artıq sərfiyyat</span><b>${fmtNum(f.waste_kwh)} kVt·s</b></div>
         <div class="mini-stat waste"><span>Dəyəri</span><b>≈ ${fmtNum(f.waste_azn)} AZN</b></div>
-        <div class="mini-stat"><span>Müddət</span><b>${f.code === "WEEKEND" ? "Hər həftəsonu və bayram" : daysSpan(f.start, f.end) + " gün"}</b><small>${fmtDay(f.start)} – ${fmtDay(f.end)}</small></div>
+        <div class="mini-stat"><span>Müddət</span><b>${isAllYearWeekend(f) ? "Hər həftəsonu və bayram" : durationText(f)}</b><small>${fmtDay(f.start)} – ${fmtDay(f.end)}</small></div>
         <div class="mini-stat"><span>Orta artıq güc</span><b>+${fmtNum(f.mean_excess_kw, 1)} kVt</b></div>
         <div class="mini-stat"><span>Əminlik</span><b>${confPill(f.confidence)}</b></div>
         <div class="mini-stat"><span>Məsul</span><b class="owner">${esc(f.owner)}</b></div>`;
@@ -1677,6 +1684,10 @@
   // Tapıntı → 3D sistem(lər) xəritəsi: əksər tapıntı öz "system" sahəsinə; bəziləri bir neçə sistemə
   const FINDING_SYSTEMS = {
     SIMUL_HC: { systems: ["chiller_vrf", "boiler_pumps"], note: "isitmə və soyutma eyni anda" },
+    LOW_OCC: { systems: ["lighting_it", "ahu_vav"], note: "boş zonalarda işıq və AHU sönmür (fərziyyə)" },
+    UNEXPLAINED: { systems: ["lighting_it"], note: "avadanlıq məlum deyil — elektrik qalxanlarından başlayın" },
+    SPIKE: { systems: ["lighting_it"], note: "qısa sıçrayış — panel və sayğac yoxlaması" },
+    CONSTANT: { systems: ["lighting_it", "heaters_plugs"], note: "sutka boyu qoşulu qalan yük — panellər, rozetka xətləri" },
   };
   function findingSystems(f) {
     return (FINDING_SYSTEMS[f.code] && FINDING_SYSTEMS[f.code].systems) || (f.system ? [f.system] : []);
@@ -1703,7 +1714,7 @@
       ? nodes.map((e) => `${esc(EQUIP_NODE_LABEL[e.id] || e.id)}`).join(", ")
       : "mərtəbələr üzrə paylanmış";
     const extra = FINDING_SYSTEMS[f.code] ? ` · <b>${esc(FINDING_SYSTEMS[f.code].note)}</b>` : "";
-    const days = f.code === "WEEKEND" ? "hər həftəsonu və bayram" : `${daysSpan(f.start, f.end)} gün`;
+    const days = durationText(f);
     const todo = (f.checklist || [])[0];
     $("#twin3dFocusText").innerHTML = `<b>№${f.no} · ${esc(codeLabel(f.code))}</b>${extra} → ${where}<br>
       <span class="tf-nums">+${fmtNum(f.mean_excess_kw, 1)} kVt orta · ${days} · ${fmtNum(f.waste_kwh)} kVt·s · ≈ ${fmtNum(f.waste_azn)} AZN</span>

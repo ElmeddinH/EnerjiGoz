@@ -208,3 +208,42 @@ Açıq risklər / komanda qərarı (P1): rəsmi cədvəl hansı mühərrikdən? 
 | 6. Gantt | x oxu datanın dövrü ilə bitir (`date_end 23:59`) — "Yan 2026" işarəsi yoxdur |
 | 7. Saatlıq | Defolt — ən böyük (WEEKEND-dən başqa) tapıntının ilk 14 günü (A: №4, 23.06–07.07); rangeselector "1 həftə · 2 həftə · 1 ay · Bütün il"; çəkiliş sırası: israf sahəsi (terra 25%, "Saatlıq israf") → faktiki (qara 1.2px) → gözlənilən (#5F7A99 nöqtəli 1.6px); № zolaqları; ≥31 gün görünəndə gündəlik maks/min zərf, qısa aralıqda saatlıq; gün işarələri AZ ay adları ilə; rəqəmlər `hourly_series`-dən |
 | Yoxlama | qızıl nüsxə: yalnız mətn (EEF) + yeni açar (`night_compare`) → yeniləndi, FƏRQ YOX; 52/52; `yoxla` 0 xəta (1 xəbərdarlıq — P2 tokeni); headless Edge (CDP): Forensika №1, Saatlıq 14 gün və Bütün il, Pasport, İnsident; `styles.css?v=19`, `app.js?v=23` |
+
+## T11 — P1 Variant C: EnerjiGöz mühərriki Voltİz-in içində · 09.12.2026
+| Bənd | Nəticə |
+|---|---|
+| 1. Kopya | `voltiz/engine_eg/{baseline,building,detect,findings}.py` — main `fe414f6`-dən **dəyişdirilmədən** (`git show`), hər faylın 1-ci sətrində mənbə; yalnız numpy/pandas — yeni paket yoxdur. main-ə toxunulmayıb |
+| 2. Adapter | `voltiz/engine.py`: `VOLTIZ_ENGINE=enerjigoz` (defolt) \| `voltiz`; `forensics.run_forensics` seçir. EnerjiGöz cədvəli → Voltİz `FindingRecord` (kod, dövr, hissə, saatlar, kVt·s, səbəb + "(fərziyyə)", sübut, əminlik, xəbərdarlıq günü EnerjiGöz `savings`-dən). Yoxlama siyahısı, məsul, "nə etməli", 3D sistemi — Voltİz kataloqundan; yeni kodlar NIGHT_HEAT, LOW_OCC, UNEXPLAINED, SPIKE kataloqa, `CODE_INFO`-ya və `FINDING_SYSTEMS`-ə əlavə olundu. Qrafiklər (gün profili, hava, WEEKEND gecə müqayisəsi), M&V aktları və 3D Voltİz baza modeli ilə həmin epizodlar üzərində. `/api/health → engine` |
+| Sürət | EnerjiGöz baza modeli ardıcıl 69 san (A) idi. Grid axtarışı (`_search`, vaxtın ~75%-i `lstsq`) Voltİz-in proses hovuzunda paralel: hər nöqtə eyni funksiyalarla, ən yaxşı nöqtə orijinal sıra ilə seçilir (test: paralel = ardıcıl). A 14 san, B 6 san (keşsiz); nəticə diskdə keşlənir (`data/model_cache/eg_*.json`) |
+| 3. Kor test | `scripts/kor_test.py --engine enerjigoz` — təmiz bina main `tests/bench.py` ilə eyni üsul (EnerjiGöz baza modeli − həftəsonu fərqi), eyni seed/inyeksiya. **94.3% / 90.2% / 0.10** (şərt ≥92 / ≥88 / ≤0.15 ✓) |
+| 4. A binası | 7 sətir, **93 964 kVt·s** — main ilə 0% fərq; rəsmi cədvəlin 7 sütunu main-in `outputs/Tapintilar_cedveli.csv`-i ilə hərf-hərf eyni (səbəbə yalnız "(fərziyyə)" əlavə olunur) — `tests/test_engine.py` |
+| 5. Qızıl nüsxə | A və B yeni mühərrik nəticəsi ilə yeniləndi (icazə: 3 və 4 ödənib); CLAUDE.md qayda 1, VEZIYYET P1 → həll edildi |
+| 6. Portfel | `portfel_qur.py` yenidən: 205 san. 51/51 yerləşdirilmiş nasazlıq tapıldı; tapıntı sayı 51 → 79 (EnerjiGöz yükü hissələrə bölür: gecə/axşam/səhər); **13 sətir heç bir yerləşdirilmiş nasazlıqla üst-üstə düşmür** (əsasən 190–460 kVt·s "axşam", bir CONSTANT 1 104 kVt·s); 6 təmiz obyektdən 5-də 0, Obyekt-046-da 1 kiçik sətir (NIGHT_AC axşam, 221 kVt·s). Sintetik cəmi israf 500 874 → 529 481 kVt·s. DEMO_HAZIRLA: №3 SIMUL_HC və №4 CHILLER_DEGRADE nömrələri dəyişmədi |
+| 7. Yeni dataset | 8 variant (+h xəta) `test_yeni_dataset` keçir; `cli.py` keşsiz **24.8–28.4 san** (əvvəl 7–10 san); a/b/c/d → 93 964, e 93 795, f 94 187 (8 sətir), g 88 918 (14 sətir — iş günü təqvimdən), h → kod 2 |
+| Canlı Sınaq | Ssenari 2 "dövri boyler" EnerjiGöz ilə ±30% keçmirdi (yük gecə/axşam/səhər sətirlərinə bölünür, "gecə" sətri −72%). Komanda qərarı: ssenari main-in "periodik boyler" tipinə uyğunlaşdırıldı (sutka boyu hər 3 saat, hissə "bütün gün"). Köhnə pəncərə (07–24.03) Novruzu kəsir → −31%; pəncərə 7 gün əvvələ (28.02–17.03) çəkildi. Sürüşmə ölçməsi (10 pəncərə): −28 g +1.7%, −14 g −15.9%, −7 g −2.8%, 0 −31.0% ✗, +7 g −20.8%, +14 g −32.9% ✗, +28 g +2.3%, +60 g −1.0%, +120 g −13.4%, +200 g +0.7% — uğursuzların hər ikisi Novruzu kəsir (VEZIYYET P14). 4 ssenarinin hamısı keçir |
+| Yoxlama | qızıl nüsxə FƏRQ YOX (yeniləndikdən sonra); **61/61** (+9 `test_engine`); `yoxla` 0 xəta |
+
+Kor test — yan-yana:
+
+| Göstərici | Voltİz köhnə (08.12) | Voltİz + EnerjiGöz mühərriki (09.12) | main EnerjiGöz (07.12) |
+|---|---|---|---|
+| Tapma % | 61.3 | **94.3** | 94.0 |
+| kVt·s ±30% % | 52.6 | **90.2** | 90.0 |
+| Yanlış sətir / ssenari | 0.00 | **0.10** | 0.10 |
+| Anomaliyasız ssenarilərdə yanlış sətir (12) | 0.00 | **0.42** | 0.42 |
+| Səbəb təsnifatı % | 58.1 (86 tapılmış, uyğun kodu olan) | **68.9** (183 tapılmış, ciddi kod uyğunluğu) | ölçülməyib |
+| Zəif nasazlıq 0.5× / 1× / 2× | 2.5 / 37.5 / 50.0 | **7.5 / 82.5 / 97.5** | ölçülməyib |
+| 70 ssenari vaxtı | 222.9 san | 405.2 san (5.8 san/ssenari, keşsiz) | — |
+
+Tip üzrə (EnerjiGöz mühərriki): axşam işığı 17 — 100% / ±30% 100% / təsnifat 7/17; freon 33 — 79 / 73 / 14/26 (12-si COOL_SETPOINT); gecə kondisioneri 29 — 100 / 100 / 29/29; həftəsonu 20 — 95 / 85 / 19/19; izahsız artım 33 — 100 / 100 / 8/33 (temperatura görə SIMUL_HC/OVERHEAT/COOL_SETPOINT yazılır); periodik boyler 41 — 93 / 83 / 33/38; qızdırıcılar 12 — 100 / 100 / 11/12; sıçrayış 9 — 100 / 100 / 5/9. 94.3 vs 94.0: təmiz bina Voltİz ingest-i ilə oxunur (main `data.load`), fərq bir anomaliyadır.
+
+A və B əvvəl / sonra:
+
+| Göstərici | A əvvəl (Voltİz) | A sonra (EnerjiGöz) | B əvvəl | B sonra |
+|---|---|---|---|---|
+| Tapıntı sayı | 7 | 7 (kodlar eyni; №2 16→21.01, №7 04→12.11 başlayır) | 2 | 3 (+ NIGHT_SCHED gecə 06–24.10, 942 kVt·s) |
+| kVt·s | 93 646 | 93 964 | 8 076 | 9 103 |
+| % | 7.8 | 7.8 | 1.6 | 1.9 |
+| AZN | ≈11 706 | ≈11 746 | ≈1 009 | ≈1 138 |
+| Qənaət (ehtiyatlı–gözlənilən), AZN/il | 4 980–8 222 | 4 563–7 707 | 480–814 | 549–919 |
+| Aktlar | 7 epizod: 5 ölçülən — 3 normallaşdı, 2 tədbirlə təsdiq | eyni | 2: 2 normallaşdı | 3: 3 normallaşdı |

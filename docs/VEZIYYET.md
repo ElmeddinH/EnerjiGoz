@@ -23,6 +23,9 @@
 | 08.12 08:15 | Claude Code (VS Code) | T7 audit düzəlişləri: portfel əminlik ⓘ, "100 binaya" portfelin real orta israfı ilə (`portfolio_real`), ⓘ balonu overflow-u (34px), BES histoqramı, xəritə etiketi, "≈ −100% (normal həddə)"; headless Edge ilə 1366×768/1568×717 ekran yoxlaması. Testlər 37 → 38 |
 | 08.12 11:05 | Claude Code (VS Code) | T8: P13 dedup (eyni epizod → bir tapıntı + "əlaqəli səbəb"), sintetik küy A-nın qalıqlarından 7 günlük blok bootstrap (CV 2.6 → 10.5%, A 10.8%), "100 binaya" yenə fərziyyə (simulyatorda sahə, default 5%) + istinadlar, xəritədə şəhər ətrafında səpələmə, etiketlər (iş saatları xətası, avadanlıq bölgüsü R²). Testlər 38 → 43 |
 | 08.12 14:17 | Claude Code (VS Code) | T9: yeni dataset dayanıqlığı (8 variant; 15 dəq datası əvvəl səssizcə 4× az kVt·s verirdi — düzəldi), rəsmi cədvəl testi, kor test (EnerjiGöz metodikası) — Voltİz 61% tapma vs EnerjiGöz 94% → DAYANDI. Testlər 43 → 52 |
+| 08.12 14:45 | Claude Code (VS Code) | T10 (e11b452): brauzer auditi — pasport istinadları (NK №168 = EEİS Əsasnaməsi, şərti A–G, EEF kredit şərtləri, LBNL silindi), WEEKEND gecə müqayisəsi, Forensika sticky siyahı + `?bolme=forensics&tapinti=N`, Telegram düymələri deaktiv, Gantt oxu, Saatlıq qrafik (14 gün, rangeselector, israf sahəsi) |
+| 09.12 08:20 | Claude Code (VS Code) | T11 (5c3abde): P1 Variant C — EnerjiGöz aşkarlama mühərriki `voltiz/engine_eg/` + `voltiz/engine.py`; kor test 94.3 / 90.2 / 0.10; A 93 964 kVt·s = main; qızıl nüsxə və portfel yeniləndi; Canlı Sınaq Ssenari 2 komanda qərarı ilə dəyişdi (P14). Testlər 52 → 61 |
+| 09.12 09:00 | Claude Code (VS Code) | T12 (55ebb75): Canlı Sınaq-da kor test kartı (`/api/kor-test` ← `data/kor_test.json`). Testlər 61 → 63. `demo_hazirla.py` yenidən (A №3, №4 tədbirlə), server EnerjiGöz mühərriki ilə açıq |
 
 ## 2. Qərarlar
 - Voltİz EnerjiGöz-dən **ayrı** məhsuldur; `main` (Streamlit EnerjiGöz) ilə birləşdirilmir. Branch: `voltiz-enterprise`.
@@ -38,6 +41,9 @@
 - **Portfel əminliyi (T7)** bütün obyektlərdə eyni formuladır: tapıntıların etibarlılıq səviyyəsinin israfa görə çəkili ortası. Model CV formulaya daxil deyil; ⓘ-də ayrıca göstərilir (CV(RMSE), iş saatları). T8-dən sonra sintetik küy realdır (CV A-ya yaxın), əminlik yenə əsasən 1.00 — yerləşdirilmiş nasazlıqlar güclüdür.
 - **"100 binaya tətbiq etsək" (T8):** israf faizi **fərziyyədir** — simulyatorda "Orta israf %, fərziyyə" (default 5%; API-nin parametrsiz dəyəri 6% qızıl nüsxə üçün qalır, UI həmişə sahəni göndərir). Alt mətndə istinad: A binası (real) və demo portfel (sintetik) faizləri `/api/portfolio`-dan. T7-dəki portfel ortası (1.2%) silindi: sintetik obyektlərə qısa nasazlıqlar yerləşdirildiyi üçün o, real binanı təmsil etmir.
 - **Yeni dataset (T9):** CSV başlıq/ayırıcı/onluq vergül avtomatik; 15 dəq → saatlıq (kVt·s cəm); boşluq, insan sayı, iş günü yoxluğu — xəbərdarlıq və davam; temperatur və ya sərfiyyat yoxdursa — `DatasetError` (aydın mesaj, CLI kod 2, server 400). Rəsmi cədvəl ≤25 sətir (`OFFICIAL_MAX_ROWS`).
+- **Bir mühərrik, bir rəqəm (T11, Variant C):** aşkarlama — `voltiz/engine_eg/` (main `fe414f6`-in dəyişdirilməmiş kopyası, hər faylda mənbə sətri), adapter `voltiz/engine.py`; `VOLTIZ_ENGINE=enerjigoz` defolt, `voltiz` ehtiyatdır. Qrafiklər, M&V və 3D Voltİz baza modeli ilə həmin epizodlar üzərində qurulur. EnerjiGöz grid axtarışı Voltİz proses hovuzunda paralel (nəticə ardıcılla eyni, test), keş `data/model_cache/eg_*.json`.
+- **Canlı Sınaq Ssenari 2 (T11, komanda qərarı):** "dövri boyler" sutka boyu hər 3 saat, hissə "bütün gün", günlər 58–75 (28.02–17.03) — Novruzu kəsən pəncərə EnerjiGöz-də −31% verirdi (P14, 10 pəncərə yoxlanıb).
+- **Kor test kartı (T12):** UI yalnız `data/kor_test.json`-u göstərir (`kor_test.py --engine enerjigoz` tam qaçışı yazır); köhnə Voltİz rəqəmi (61.3%) UI-da göstərilmir.
 - `/twin` cavabı dəyişdirilmir (qızıl nüsxədədir); 3D üçün yeni məlumat ayrıca `/floor_load`-dadır.
 - Forensika → 3D vurğulama tapıntının `system` sahəsinə görədir; istisnalar `app.js → FINDING_SYSTEMS`-dədir (T4: `SIMUL_HC` → çiller + qazanxana, "isitmə və soyutma eyni anda"). Gün tipi tapıntının dövründən avtomatik seçilir; default görünüş Fasad, fokusda Daxili.
 - **P3 sürəti nəticəni dəyişmir — bit-bit eynidir.** Proses hovuzunda işçilər BLAS-ı 1 iş axını ilə işlədir, azaldılma əsas prosesdə orijinal sıra ilə gedir; model keşi JSON-dur (`float.hex`), yazmazdan əvvəl geri oxunuş yoxlanır. Yeni paket yoxdur (numba/polars yox), Cholesky yox.
@@ -61,20 +67,20 @@
 | P13 | **Dublikat tapıntı:** Obyekt-076 — bir gecə epizodu (11–26 iyun) həm NIGHT_AC, həm CYCLING kimi tapılırdı, israf ikiqat sayılırdı | Portfel cəmi ≈3 600 kVt·s çox | HƏLL EDİLDİ (T8) — `forensics._dedup_candidates`: fərqli kod, üst-üstə düşmə uzun epizodun >50%-i + saat kəsişməsi + gün tipi uyğun → böyük israflı qalır, digəri `related` ("Əlaqəli səbəb"), kVt·s bir dəfə. A/B qızıl nüsxəsi FƏRQ YOX (yalnız boş `related` açarı); testlər `TestDedup`, Obyekt-076 |
 | P14 | **Çoxgünlük bayramı kəsən sutka boyu yük (EnerjiGöz):** mühərrik iş və qeyri-iş günlərini ayrı ardıcıllıqlarda axtarır; yük Novruz (20–24.03) kimi bloku kəsəndə sətir bayramdan əvvəl bitir, bayram günlərinin payı ayrıca qeyri-iş sətri olur və ya itir | Canlı Sınaq Ssenari 2 köhnə pəncərədə (07–24.03) −31% verirdi (±30% keçmir); 10 pəncərədən 2-si (hər ikisi Novruzu kəsir) uğursuz, 8-i keçir (HESABAT T11) | AÇIQ — ssenari pəncərəsi 28.02–17.03-ə çəkildi (komanda qərarı: ssenari main-in "periodik boyler" tipinə uyğunlaşdırıldı); mühərrikə toxunulmadı (main ilə eynilik) |
 
-### P1 kor test (08.12.2026, `scripts/kor_test.py`; ətraflı — HESABAT T9)
+### P1 kor test (`scripts/kor_test.py [--engine enerjigoz]`; ətraflı — HESABAT T9, T11)
 
-| Göstərici | Voltİz (08.12, `scripts/kor_test.py`) | EnerjiGöz (main, 07.12) |
-|---|---|---|
-| Ssenari / həqiqi anomaliya | 70 / 194 | 70 / 194 |
-| Tapılma % | **61.3%** | 94.0% |
-| kVt·s ±30% daxilində % | **52.6%** | 90.0% |
-| Ssenari başına yanlış sətir | **0.00** | 0.10 |
-| Anomaliyasız ssenarilərdə yanlış sətir (12) | **0.00** | 0.42 |
-| Səbəb təsnifatı % (uyğun kodu olan tiplər, 86 tapılmış) | 58.1% | ölçülməyib |
-| Zəif nasazlıq tapma % (0.5× / 1× / 2× küy std, 40 hər biri) | 2.5% / 37.5% / 50.0% | ölçülməyib |
-| 70 ssenarinin ümumi vaxtı | 222.9 san (3.2 san/ssenari, keşsiz) | — |
+| Göstərici | Voltİz köhnə (08.12) | Voltİz + EnerjiGöz mühərriki (09.12, T11) | EnerjiGöz (main, 07.12) |
+|---|---|---|---|
+| Ssenari / həqiqi anomaliya | 70 / 194 | 70 / 194 | 70 / 194 |
+| Tapılma % | **61.3%** | **94.3%** | 94.0% |
+| kVt·s ±30% daxilində % | **52.6%** | **90.2%** | 90.0% |
+| Ssenari başına yanlış sətir | **0.00** | **0.10** | 0.10 |
+| Anomaliyasız ssenarilərdə yanlış sətir (12) | **0.00** | **0.42** | 0.42 |
+| Səbəb təsnifatı % (uyğun kodu olan tiplər, 86 tapılmış) | 58.1% | 68.9% (183 tapılmış) | ölçülməyib |
+| Zəif nasazlıq tapma % (0.5× / 1× / 2× küy std, 40 hər biri) | 2.5% / 37.5% / 50.0% | 7.5% / 82.5% / 97.5% | ölçülməyib |
+| 70 ssenarinin ümumi vaxtı | 222.9 san (3.2 san/ssenari, keşsiz) | 405.2 san (5.8 san/ssenari, keşsiz) | — |
 
-Səbəblər: CYCLING "gecə" etiketi (rəsmi qayda "bütün gün" — 15 tapıntı sayılmır), axşam və sıçrayış detektoru yoxdur, qismən-il həftəsonu rejimi. Düzəliş komanda qərarı ilə.
+Köhnə Voltİz-in səbəbləri: CYCLING "gecə" etiketi (rəsmi qayda "bütün gün" — 15 tapıntı sayılmır), axşam və sıçrayış detektoru yoxdur, qismən-il həftəsonu rejimi. T11-də Variant C ilə həll edildi.
 
 ## 4. Diaqnostika və jurnallar
 | Nə | Harada |

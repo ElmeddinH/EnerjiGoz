@@ -209,7 +209,7 @@ Açıq risklər / komanda qərarı (P1): rəsmi cədvəl hansı mühərrikdən? 
 | 7. Saatlıq | Defolt — ən böyük (WEEKEND-dən başqa) tapıntının ilk 14 günü (A: №4, 23.06–07.07); rangeselector "1 həftə · 2 həftə · 1 ay · Bütün il"; çəkiliş sırası: israf sahəsi (terra 25%, "Saatlıq israf") → faktiki (qara 1.2px) → gözlənilən (#5F7A99 nöqtəli 1.6px); № zolaqları; ≥31 gün görünəndə gündəlik maks/min zərf, qısa aralıqda saatlıq; gün işarələri AZ ay adları ilə; rəqəmlər `hourly_series`-dən |
 | Yoxlama | qızıl nüsxə: yalnız mətn (EEF) + yeni açar (`night_compare`) → yeniləndi, FƏRQ YOX; 52/52; `yoxla` 0 xəta (1 xəbərdarlıq — P2 tokeni); headless Edge (CDP): Forensika №1, Saatlıq 14 gün və Bütün il, Pasport, İnsident; `styles.css?v=19`, `app.js?v=23` |
 
-## T11 — P1 Variant C: EnerjiGöz mühərriki Voltİz-in içində · 09.12.2026
+## T11 — P1 Variant C: EnerjiGöz mühərriki Voltİz-in içində · 09.12.2026 · `5c3abde`
 | Bənd | Nəticə |
 |---|---|
 | 1. Kopya | `voltiz/engine_eg/{baseline,building,detect,findings}.py` — main `fe414f6`-dən **dəyişdirilmədən** (`git show`), hər faylın 1-ci sətrində mənbə; yalnız numpy/pandas — yeni paket yoxdur. main-ə toxunulmayıb |
@@ -248,9 +248,16 @@ A və B əvvəl / sonra:
 | Qənaət (ehtiyatlı–gözlənilən), AZN/il | 4 980–8 222 | 4 563–7 707 | 480–814 | 549–919 |
 | Aktlar | 7 epizod: 5 ölçülən — 3 normallaşdı, 2 tədbirlə təsdiq | eyni | 2: 2 normallaşdı | 3: 3 normallaşdı |
 
-## T12 — Kor test kartı · 09.12.2026
+## T12 — Kor test kartı · 09.12.2026 · `55ebb75`
 | Bənd | Nəticə |
 |---|---|
 | Kart | Canlı Sınaq bölməsinin başında `#korTestCard` (defolt `hidden`): tapma %, kVt·s ±30% %, yanlış sətir/ssenari + anomaliyasız ssenarilərdə, səbəb təsnifatı %, zəif nasazlıq 0.5× / 1× / 2×; hər birinə ⓘ izah. Alt mətn: "{N} təsadüfi ssenari, mühərrik cavabı bilmir · {M} yerləşdirilmiş nasazlıq" — N və M də fayldan |
 | Mənbə | `GET /api/kor-test` ← `data/kor_test.json` (yalnız `kor_test.py --engine enerjigoz` tam qaçışı — 70/12/20 — yazır). Fayl yoxdursa və ya `engine ≠ enerjigoz` → 404, kart gizli: köhnə 61.3% UI-da göstərilə bilməz (test) |
 | Yoxlama | qızıl nüsxə FƏRQ YOX; 63/63 (+2); `yoxla` 0 xəta; headless Edge: kart görünür, 94.3 / 90.2 / 0.10 / 68.9 / 7.5·82.5·97.5; `styles.css?v=20`, `app.js?v=25` |
+
+## Sonda — nümayiş bazası və yekun yoxlama · 09.12.2026
+| Addım | Nəticə |
+|---|---|
+| `demo_hazirla.py` | server bağlı; köhnə baza → `data/_arxiv/voltiz_20261209_090029.db`; A 7, B 3 tapıntı; №3 tədbir 06.05.2025 (Baş energetik), №4 tədbir 17.07.2025 (Soyutma servis podratçısı) → M&V "7 epizoddan 5-də sayğac normala qayıtdı · 2-i tədbirlə təsdiqli" |
+| Server | yenidən açıldı; `/api/health` ok, `engine.active = enerjigoz` (mənbə `fe414f6`) |
+| Uyğunluq (A) | Dashboard, Forensika, İnsident, M&V aktları və `cli.py` — eyni 7 tapıntı (kod, başlanğıc, son) |

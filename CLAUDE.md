@@ -13,7 +13,7 @@ Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.p
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
 .venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
-python -m unittest discover -s tests    # 193 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
+python -m unittest discover -s tests    # 195 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
 python scripts/qizil_nusxe.py --muqayise  # nəticə dəyişməyibmi? → "FƏRQ YOX"
 python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
 python scripts/portfel_qur.py    # Nazirlik DEMO portfeli → data/portfel/ (bir dəfə, ~75 san)
@@ -28,7 +28,7 @@ python scripts/dataset_yoxla.py yeni.xlsx   # ön yoxlama (~2 san): vərəq/süt
 TESLIM.bat yeni.xlsx                        # ön yoxlama + scripts/teslim.py → teslim/<tarix_saat>/ (tapintilar_KhanVision.xlsx: Tapıntılar, Qənaət, Xülasə, Metod, Dataset keyfiyyəti | .csv, qisa_hesabat.html, run_log.txt); 1 bina ≈20 san keşsiz
 NUMAYIS_BASLAT.bat teslim\<qovluq>          # T20: nümayiş serveri öz pəncərəsində (və ya yeni.xlsx), port 8091 (VOLTIZ_NUMAYIS_PORT), ayrı baza exports/numayis/, brauzeri açır; düymə → dayanır
 python scripts/tustu_testi.py yeni.xlsx --teslim teslim\<qovluq>   # bütün API-lər ayrı bazada (VOLTIZ_DB), port 8097; --port 8091 --keep --yalniz-oxu = nümayiş serveri
-PAKET.bat                                   # git archive HEAD → voltiz_menbe_kodu.zip + sirr skanı (tapsa DAYAN); README_TESLIM.md paketdədir
+PAKET.bat                                   # git archive HEAD → voltiz_menbe_kodu.zip + sirr skanı (tapsa DAYAN); README_TESLIM.md paketdədir; T29: CLAUDE.md, HESABAT, VEZIYYET, .claude/ paketdə YOXDUR (`paket.DEV_ONLY`)
 python scripts/teslim_yoxla.py teslim\<qovluq>   # T26: cavab faylı olmadan 11 ağlabatanlıq yoxlaması (vərəqlər, boş xana, dövr, AZN/CO2, Σ payı, orta ≤ maks, Qənaət CƏM, tip ↔ hissə, № ardıcıl, CSV BOM, run_log) → teslim_yoxla.md; exit 0 = XƏTA yox
 python scripts/mesq.py                      # 3 gizli-cavablı məşq dataseti: TESLIM + tüstü testi, tapma % → exports/mesq/xulase.md
 ```
@@ -131,5 +131,6 @@ T23: `VERSION` faylı (paket.py → zip; run_log .git yoxdursa ondan), təsnifat
 T21 (qırmızı komanda AG Məşq 1): BUG-1 tarix parseri + qoruyucu, BUG-2 üst-üstə düşən saatlar, BUG-3 başlıq norm_text, BUG-5 maks ≤ ölçülən artıq, UI-1 dövr etiketi. 166 test.
 T24: BUG-2b ortaq saatda cəm ≤ ölçülən artıq (`forensics.overlap_total`, `measured_excess` bir funksiya; D9 −16.4% pəncərə sonundandır, dedup-dan deyil), əminlik bir qatda (`forensics._apply_alternative_type`: UI = rəsmi cədvəl = Excel, D14 №2). 185 test.
 T27: fraqment qaydası `forensics._merge_fragments` (≥ 80% saat örtüyü + < 10% kVt·s → böyüyə, Σ eyni; d15 5 → 4, D14 9 → 9), `.gitignore` gelen/ gonder/, dataset_yoxla hazır əmrdə istifadəçinin yolu. Qırmızı komanda 13/13. 193 test. Tag `teslim-1012`.
+T29: dürüstlük — cli IPMVP cümləsi (normala qayıtdı ≠ təsdiqləndi), mv_esco yoxlanmamış EEF/Super ESCO iddiaları çıxdı (+ `status`, `capex_qeyd`; golden yalnız mətn), paketdən AI iş qeydləri çıxdı, sahəsiz bina XƏBƏRDARLIĞI tək binada da. 195 test.
 Qalır: `.env`-ə Telegram tokeni (dövrənin 2-ci addımı), №1 (həftəsonu) üçün tədbir/ölçmə, Python 3.12 quraşdırıcısı fleşkaya, real ekranda nümayiş məşqi; final sonrası P15/P16; qırmızı komandanın qalan datasetləri (hamisini_yoxla.ps1).
 Nümayiş axını: Hero → "İsraf haradan gəlir?" → №4 Çiller (3D fokus) → M&V "Tədbir işlədimi?" → Nazirlik Portfeli. Əvvəlcə `DEMO_HAZIRLA.bat` (server bağlı), sonra `VoltIz_BASLAT.bat`.

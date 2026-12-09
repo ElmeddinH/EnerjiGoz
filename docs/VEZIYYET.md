@@ -1,7 +1,7 @@
 # Voltİz — vəziyyət, tarixçə və bilinən problemlər
 
 > Claude Code: sessiyanın əvvəlində bu faylı oxu. Problem düzələndə "Bilinən problemlər"də statusu yenilə; yeni qərar olanda "Qərarlar"a bir sətir əlavə et.
-> Son yenilənmə: 10.12.2026 (T27)
+> Son yenilənmə: 10.12.2026 (T29)
 
 ## 1. Tarixçə (qısa)
 | Tarix | Harada | Nə edildi |
@@ -35,6 +35,7 @@
 | 10.12 00:00 | Claude Code (VS Code) | T22: (1) 865f8a1 `--tarix-formati auto|dmy|mdy|iso` (TESLIM.bat, cli.py, dataset_yoxla.py; mühit `VOLTIZ_TARIX_FORMATI`), XƏTA mesajı hazır əmr verir; A auto = iso. (2) 345c3aa README_TESLIM: tarix formatı, port məşğul, məhdudiyyətlər. (3) 2edc55c zip sınağı: PAKET → boş qovluq → təmiz venv → TESLIM A → golden FƏRQ YOX, çıxış repo ilə bayt-bayt eyni; README-yə 2 addım. (4) sirr skanı (bütün branch-lar): təmiz. (5) 70bdeee təsnifat: tip `engine_eg/findings.py` `_cause`-da seçilir, ümumi qayda tapılmadı (D14 №2 saatlıq qalıqda dövr yoxdur; №5 yalnız temperatur zonası) → tip dəyişmir, eksportda «aşağı» + alternativ. 173 test |
 | 10.12 00:30 | Claude Code (VS Code) | T24: (1) 335334c BUG-2b — ortaq saatda yekun = max(p_big, min(p_big + p_small, M)), M = `forensics.measured_excess` (BUG-5 ölçüsü, teslim/twin də ondan); kiçik yalnız M > p_big saatda pay saxlayır, cəmi 0 → əlaqəli səbəb; `related`-də `kept_kwh` + `excluded`. **D9 dəyişmir (−16.4%)**: CYCLING 3 156 ≥ pəncərədəki ΣM 3 146, M > p_big saatı 0 — kəsir pəncərə sonundan (03.20–03.23, 720 kVt·s), mühərrik. (2) 52e5726 əminlik bir qatda: `forensics._apply_alternative_type` (CONSTANT ↔ CYCLING, ACF 0.15 ± 0.075 → «aşağı» + Sübut-da alternativ); D14 №2 UI = Excel «aşağı». Golden FƏRQ YOX, qırmızı komanda d1/d9/d11/d12/d14 həcm xətası dəyişməz, UI↔Excel (API) A/D9/D14 uyğun. 185 test |
 | 10.12 01:45 | Claude Code (VS Code) | T27: (1) 95bc4e6 fraqment — böyüyün saatları içində (≥ 80%) və < 10% kVt·s kiçik sətir böyüyə birləşir (`forensics._merge_fragments`, Σ eyni; d15 5 → 4, D14 9 → 9 — şərt ödənmir); (2) 41c9b97 .gitignore gelen/ gonder/; (3) 9b42b4e dataset_yoxla hazır əmrdə istifadəçinin yolu. 13/13, golden FƏRQ YOX, 193 test, tag teslim-1012 |
+| 10.12 02:30 | Claude Code (VS Code) | T29 dürüstlük: (1) e6e5180 cli IPMVP cümləsi; (2) 4cf5c53 mv_esco yoxlanmamış iddialar (golden yalnız 6 mətn sahəsi); (3) 64f992c paketdən CLAUDE.md/HESABAT/VEZIYYET/.claude çıxdı; (4) 930d47a sahəsiz bina XƏBƏRDARLIĞI. 195 test, golden FƏRQ YOX, kor test eyni; static/ və tag toxunulmayıb |
 
 ## 2. Qərarlar
 - Voltİz EnerjiGöz-dən **ayrı** məhsuldur; `main` (Streamlit EnerjiGöz) ilə birləşdirilmir. Branch: `voltiz-enterprise`.

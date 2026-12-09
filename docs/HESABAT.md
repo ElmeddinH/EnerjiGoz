@@ -676,3 +676,13 @@ OVERHEAT-ı qaytarmaq ikiqat sayma olardı. −16.4% mühərrikin epizodu 4 gün
 | Kor test (`--engine enerjigoz`) | 94.3% / 90.2% / 0.10 — eyni (xam `eg_rows`, qat təsir etmir) |
 | Testlər | 193, `yoxla.py --tests` 0 xəta |
 
+## T29 — dürüstlük düzəlişləri (10.12) · rəqəm və aşkarlama dəyişmir · static/ toxunulmayıb · tag dəyişmir
+| # | Commit | Nə |
+|---|---|---|
+| 1 | e6e5180 | `cli.py`: «N aktdan M-i təsdiqləndi» (M = normallaşdı + təsdiqləndi — yanlış) → «IPMVP Seçim C: 5 ölçülə bilən epizoddan 5-də sayğac normala qayıtdı, 0-ı tədbirlə təsdiqləndi» (şəkilçi sait ahəngi ilə). TESLIM çıxışlarında (Metod, run_log, qisa_hesabat) bu səhv yox idi |
+| 2 | 4cf5c53 | `mv_esco`: EEF şərtləri (2024, idarəçi, 15 il, 5%, 10 mln AZN) və «(iyun 2026)» çıxarıldı → «güzəştli maliyyələşmə imkanı (şərtlər yoxlanmalıdır)», «Dünya Bankı Super ESCO modeli təklif mərhələsindədir (status yoxlanmalıdır)»; passport `status`: «dizayn prinsipi, sertifikat deyil»; `capex_qeyd`: «nümunə investisiya, fərziyyə» (4000 dəyişmir). Golden: yalnız 6 mətn sahəsi (A, B × capex_qeyd, passport.status, eef recommendation), rəqəm fərqi 0 — yeniləndi |
+| 3 | 64f992c | PAKET: `paket.DEV_ONLY` — .claude/, .vscode/, CLAUDE.md, docs/HESABAT.md, docs/VEZIYYET.md, docs/KONTEKST.md, GIT_BAGLA.bat, VSCode_AC.bat zip-ə düşmür (pathspec + skanda qoruyucu); README.md, README_TESLIM.md qalır; README_TESLIM §7 AI agent sətri. Test `TestPaketTerkibi` |
+| 4 | 930d47a | precheck: sahə yoxdursa «Sahə tapılmadı — 18 600 m² (A binası) götürüldü …» + «Brifinqdə sahə varsa … sahe_m2 yaz»; əvvəl yalnız bir neçə binada çıxırdı, indi tək binada da. A, d15 OK |
+
+Yoxlama: `yoxla.py --tests` 0 xəta, 195 test; golden FƏRQ YOX; kor test 94.3 / 90.2 / 0.10 eyni.
+

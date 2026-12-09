@@ -411,3 +411,25 @@ Səbəb: `engine_eg/detect.py:122` `wd_night_kw` = bütün iş günü gecələri
 | Sonra | 45.6 kVt | 39.3 kVt | 6.3 | 6.34 — eyni |
 
 Test (`test_engine`): mətndəki iki ortanın fərqi = `night_compare.mean_diff_kw` (±0.1); rəsmi cədvəl main ilə hərf-hərf eyni, yalnız WEEKEND sübutunda iki orta və "həftə-həftə cütlənmiş" əlavəsi icazəlidir. Qızıl nüsxə: A forensics — yalnız WEEKEND sübut mətni (2 yer) və `night_compare`-də 2 yeni açar; kVt·s, tarixlər, dashboard/incidents/mv/twin FƏRQ YOX. B-də WEEKEND yoxdur.
+
+### T14-3 — P1: təkrarda israfın saatlıq paylanması — ölçüldü, paylanma DƏYİŞMƏDİ (səbəb aşağıda), UI qeydi əlavə olundu
+Diaqnoz (A, 23.06–06.07, 146 israf saatı): paylanma artıq bərabər deyildi — `finding_waste_series` tapıntının kVt·s-ini epizodun saatlarına max(faktiki − model, 0)-a mütənasib paylayır. İsrafın fərqi keçməsinin səbəbi tapıntının kVt·s-i ilə Voltİz baza modelinin həmin saatlardakı ölçülən artığının fərqidir:
+
+| Tapıntı | Tapıntının kVt·s-i (mühərrik) | Σ max(faktiki − model, 0) epizodun saatlarında | Nisbət | Pəncərədə israf > fərq + 0.5 kVt |
+|---|---|---|---|---|
+| №1 Həftəsonu (WEEKEND) | 20 340 | 4 486 | 4.5× | 53 saat (bütün №1 saatları; məs. 28.06 05:00: fərq +0.94, israf 4.27) |
+| №4 Çiller | 22 557 | 22 519 | 1.002× | 0 |
+
+№1-in kVt·s-i mühərrikin həftə-həftə cütlənmiş fərqindən gəlir (qeyri-iş rejiminin modeli ilə iş günü gecəsi modelinin fərqi), Voltİz baza modelinin qeyri-iş rejimi isə həmin yükün çoxunu "normal" sayır. Cəm 4.5 dəfə böyük olduğundan heç bir saatlıq paylanma israfı ölçülən fərqin altına sala bilməz.
+
+Spesifikasiyadakı variant ölçüldü: hər tapıntının günlük payı bərabər, gün içində max(faktiki − model, 0)-a mütənasib, çəkilər 0-dırsa bərabər:
+
+| | İsraf saatı | israf > fərq + 0.5 kVt | israf > fərq + 0.1 kVt | 28.06 05:00 israf | Σ |
+|---|---|---|---|---|---|
+| İndiki (epizod üzrə mütənasib) | 146 | **53** | 134 | 4.27 | 93 964.4 |
+| Gün-gün (spesifikasiya) | 146 | 123 | 125 | 7.08 | 93 964.4 |
+
+Gün-gün bölgü №4-ün günlər arasındakı mütənasibliyini pozur (artığı az olan günə də eyni pay düşür), ona görə vəziyyət pisləşir. Qərar: paylanma dəyişdirilmədi (twin qızıl nüsxəsi FƏRQ YOX, invariant 93 964.4 qorunur). UI: təkrarın status sətrində israf ölçülən fərqi keçəndə (israf > max(fərq, 0) × 1.01 + 0.1 kVt — yalnız göstərmə üçün yuvarlaqlaşdırma dözümü, test həddi deyil) kəhrəba "epizod üzrə paylanma" nişanı və izah çıxır. №1-in kVt·s-inin Voltİz modeli ilə uzlaşması — final sonrası (P1 ailəsi; VEZIYYET-ə bax).
+
+### T14-4 — P2: hadisə lentində "başladı/son gün" yalnız pəncərənin içində
+`replay.events[].kind`: `start`/`end` yalnız tapıntının start/end tarixi pəncərənin [start, start+days) içindədirsə; əks halda `first_seen`/`last_seen` → UI "pəncərədə ilk görünmə"/"pəncərədə son görünmə" (qırıq xətli kənar). A, 23.06–06.07: əvvəl "№4 … son gün" (04.07), sonra "№4 … pəncərədə son görünmə" (№4 16.07-də bitir); №4 "başladı" 23.06 08:00 (pəncərədədir); №1 (01.01–31.12) "pəncərədə ilk/son görünmə". Test: `test_05` (№4 ilk = start, son = last_seen, `end` yoxdur; hər start/end tarixi pəncərədə).

@@ -2117,7 +2117,11 @@
       <span>Faktiki <b>${fmtNum(d.actual_kw[i], 0)} kVt</b> ${provChips(d.prov.actual_kw)}</span>
       <span>Gözlənilən <b>${fmtNum(d.model_kw[i], 0)} kVt</b> ${provChips(d.prov.model_kw)}</span>
       <span>Fərq <b>${ex >= 0 ? "+" : ""}${fmtNum(ex, 0)} kVt</b> ${provChips(d.prov.excess_kw)}</span>
-      <span>Tapıntılara aid israf <b>${fmtNum(d.waste_kw[i], 1)} kVt</b> ${provChips(d.prov.waste_kw)}</span>
+      <span>Tapıntılara aid israf <b>${fmtNum(d.waste_kw[i], 1)} kVt</b> ${provChips(d.prov.waste_kw)}${
+        // T14-3: israf bu saatın ölçülən fərqindən böyükdürsə — tapıntının kVt·s-i epizodun saatlarına paylanıb, bu saatın ölçüsü deyil
+        d.waste_kw[i] > Math.max(ex, 0) * 1.01 + 0.1
+          ? ` <span class="pill pill-amber" title="Tapıntının kVt·s-i (mühərrikin hesabı) epizodun bütün saatlarına ölçülən artığa mütənasib paylanıb; bu saatda paylanan pay ölçülən fərqdən böyükdür">epizod üzrə paylanma</span>`
+          : ""}</span>
       <span>Aktiv: ${act.length ? act.map((n) => `<a href="?bolme=forensics&tapinti=${n}" class="js-open-finding" data-fno="${n}">№${n}</a>`).join(", ") : "—"}</span>`;
     // 3D
     const ctl = state.twin3d;

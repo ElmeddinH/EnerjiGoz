@@ -247,3 +247,10 @@ A və B əvvəl / sonra:
 | AZN | ≈11 706 | ≈11 746 | ≈1 009 | ≈1 138 |
 | Qənaət (ehtiyatlı–gözlənilən), AZN/il | 4 980–8 222 | 4 563–7 707 | 480–814 | 549–919 |
 | Aktlar | 7 epizod: 5 ölçülən — 3 normallaşdı, 2 tədbirlə təsdiq | eyni | 2: 2 normallaşdı | 3: 3 normallaşdı |
+
+## T12 — Kor test kartı · 09.12.2026
+| Bənd | Nəticə |
+|---|---|
+| Kart | Canlı Sınaq bölməsinin başında `#korTestCard` (defolt `hidden`): tapma %, kVt·s ±30% %, yanlış sətir/ssenari + anomaliyasız ssenarilərdə, səbəb təsnifatı %, zəif nasazlıq 0.5× / 1× / 2×; hər birinə ⓘ izah. Alt mətn: "{N} təsadüfi ssenari, mühərrik cavabı bilmir · {M} yerləşdirilmiş nasazlıq" — N və M də fayldan |
+| Mənbə | `GET /api/kor-test` ← `data/kor_test.json` (yalnız `kor_test.py --engine enerjigoz` tam qaçışı — 70/12/20 — yazır). Fayl yoxdursa və ya `engine ≠ enerjigoz` → 404, kart gizli: köhnə 61.3% UI-da göstərilə bilməz (test) |
+| Yoxlama | qızıl nüsxə FƏRQ YOX; 63/63 (+2); `yoxla` 0 xəta; headless Edge: kart görünür, 94.3 / 90.2 / 0.10 / 68.9 / 7.5·82.5·97.5; `styles.css?v=20`, `app.js?v=25` |

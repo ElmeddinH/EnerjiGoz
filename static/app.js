@@ -40,6 +40,11 @@
     bes: "BES — binanın enerji sinfi (A ən yaxşı, G ən pis). 1 m²-yə düşən illik sərfiyyata görə təyin olunur.",
     pfconf: "Əminlik bütün obyektlərdə eyni formula ilə hesablanır: hər tapıntının etibarlılıq səviyyəsi (yüksək / orta / aşağı) onun israfına görə çəkilib orta götürülür.",
     normal: "Normallaşdı — epizod bitəndən sonra sayğac normala qayıdıb (ölçülüb), amma kimin hansı tədbiri gördüyü qeydə alınmayıb. Tədbirlə təsdiq — İnsident bölməsində tədbir tarixi və icraçı yazılıb, ölçmə həmin tarixdən aparılıb.",
+    kt_found: "Yerləşdirilmiş nasazlığın dövrü ilə kəsişən, ondan ≤2 dəfə uzun və günün hissəsi düz olan sətir varsa — tapılıb (rəsmi qayda).",
+    kt_kwh: "Tapılan kVt·s yerləşdirilmiş həqiqi həcmdən ən çox 30% fərqlənirsə — düz sayılır.",
+    kt_fp: "Heç bir həqiqi nasazlıqla üst-üstə düşməyən sətir — yanlış həyəcan.",
+    kt_class: "Tapılan sətrin səbəb kodu yerləşdirilən nasazlıq tipinə uyğundurmu (məs. gecə kondisioneri → «gecə kondisioner»).",
+    kt_weak: "Nasazlığın gücü həmin saatların normal küyünün 0.5, 1 və 2 qatı olanda neçə faizi tapılır.",
     scen: "Ehtiyatlı: tədbir gec görülür və 70% effekt verir. Gözlənilən: standart reaksiya, problem tam aradan qalxır. Maksimum: bütün israf sıfırlanır.",
   };
   const tip = (key) => `<span class="tip" tabindex="0" data-tip="${esc(GLOSSARY[key] || key)}">i</span>`;
@@ -522,6 +527,7 @@
       renderMvView();
       renderPassportView();
       renderOfficialPreview();
+      renderKorTestCard();
     } catch (err) {
       showToast(`Təhlil xətası: ${err.message}`, true);
     }
@@ -2689,6 +2695,29 @@
   }
 
   // ---------------- 7. CANLI SINAQ & RƏSMİ HAKATON CƏDVƏLİ ----------------
+
+  // T12: kor test kartı — bütün rəqəmlər /api/kor-test-dən (data/kor_test.json); fayl yoxdursa kart gizli qalır
+  async function renderKorTestCard() {
+    const card = $("#korTestCard");
+    if (!card) return;
+    let k;
+    try {
+      const r = await fetch("/api/kor-test");
+      if (!r.ok) { card.hidden = true; return; }
+      k = await r.json();
+    } catch (_e) { card.hidden = true; return; }
+    const pct = (v) => (v === null || v === undefined ? "—" : `${fmtNum(v, 1)}%`);
+    const w = k.weak_recall_pct || {};
+    const lv = Object.keys(w).sort((a, b) => Number(a) - Number(b));
+    $("#korTestSub").textContent = `${fmtNum(k.scenarios)} təsadüfi ssenari, mühərrik cavabı bilmir · ${fmtNum(k.anomalies)} yerləşdirilmiş nasazlıq · rəsmi qiymətləndirmə qaydaları`;
+    $("#korTestTiles").innerHTML = `
+      <div class="kpi-tile save"><div class="kpi-label">Tapılıb ${tip("kt_found")}</div><div class="kpi-val green">${pct(k.recall_pct)}</div><div class="kpi-sub">${fmtNum(k.anomalies)} nasazlıqdan</div></div>
+      <div class="kpi-tile save"><div class="kpi-label">kVt·s ±30% ${tip("kt_kwh")}</div><div class="kpi-val green">${pct(k.kwh30_pct)}</div><div class="kpi-sub">həcm düz ölçülüb</div></div>
+      <div class="kpi-tile waste"><div class="kpi-label">Yanlış sətir ${tip("kt_fp")}</div><div class="kpi-val">${fmtNum(k.fp_per_scenario, 2)}</div><div class="kpi-sub">ssenari başına · anomaliyasız ${fmtNum(k.zero_scenarios)} ssenaridə ${fmtNum(k.fp_zero, 2)}</div></div>
+      <div class="kpi-tile info"><div class="kpi-label">Səbəb düz ${tip("kt_class")}</div><div class="kpi-val">${pct(k.class_pct)}</div><div class="kpi-sub">${fmtNum(k.class_n)} tapılmış nasazlıqda</div></div>
+      <div class="kpi-tile info"><div class="kpi-label">Zəif nasazlıq ${tip("kt_weak")}</div><div class="kpi-val kt-weak">${lv.map((x) => pct(w[x])).join(" · ")}</div><div class="kpi-sub">${lv.map((x) => `${fmtNum(Number(x), 1)}×`).join(" / ")} küy gücündə</div></div>`;
+    card.hidden = false;
+  }
 
   function renderOfficialPreview() {
     if (!state.forensics) return;

@@ -125,5 +125,41 @@ class TestEgCache(unittest.TestCase):
         self.assertEqual(a, b)
 
 
+class TestKorTestCard(unittest.TestCase):
+    """T12: kart yalnız data/kor_test.json EnerjiGöz mühərrikinin nəticəsidirsə görünür (köhnə 61.3% göstərilmir)."""
+
+    def _call(self, root: Path):
+        import asyncio
+        import json as _json
+        import server
+        from starlette.requests import Request
+        req = Request({"type": "http", "method": "GET", "path_params": {}, "headers": [], "query_string": b""})
+        with mock.patch.object(server, "ROOT", root):
+            r = asyncio.run(server.api_kor_test(req))
+        return r.status_code, _json.loads(r.body)
+
+    def test_missing_old_and_new(self):
+        import json as _json
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "data").mkdir()
+            self.assertEqual(self._call(root)[0], 404)
+            (root / "data" / "kor_test.json").write_text(_json.dumps({"engine": "voltiz", "recall_pct": 61.3}), encoding="utf-8")
+            self.assertEqual(self._call(root)[0], 404)
+            (root / "data" / "kor_test.json").write_text(_json.dumps({"engine": "enerjigoz", "recall_pct": 94.3, "scenarios": 70}), encoding="utf-8")
+            code, body = self._call(root)
+            self.assertEqual(code, 200)
+            self.assertEqual(body["recall_pct"], 94.3)
+            self.assertEqual(body["scenarios"], 70)
+
+    def test_ui_has_no_hardcoded_result(self):
+        js = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
+        html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+        for txt in ("61.3", "94.3", "90.2"):
+            self.assertNotIn(txt, js)
+            self.assertNotIn(txt, html)
+        self.assertIn('id="korTestCard" hidden', html)
+
+
 if __name__ == "__main__":
     unittest.main()

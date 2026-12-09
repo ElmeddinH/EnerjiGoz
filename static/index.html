@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Voltİz Enterprise — Analitik Enerji İş Masası &amp; IPMVP M&amp;V</title>
-  <link rel="stylesheet" href="/static/styles.css?v=19" />
+  <link rel="stylesheet" href="/static/styles.css?v=20" />
   <script src="/static/vendor/plotly.min.js"></script>
   <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js","three/addons/":"/static/vendor/three/addons/"}}</script>
 </head>
@@ -494,6 +494,16 @@
         <!-- 7. CANLI SINAQ & RƏSMİ HAKATON İXRACI -->
         <section class="view-section" id="view-stresstest">
           <div class="page-head"><span class="eyebrow">Sınaq · İxrac</span><h1 class="page-title">Canlı Sınaq və Rəsmi İxrac</h1><p class="page-sub">Süni nasazlıq inyeksiyası və 7 sütunlu rəsmi təhvil cədvəli</p></div>
+          <div class="panel" id="korTestCard" hidden>
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Kor test: mühərrik cavabı bilmədən nə qədər tapır?</h2>
+                <p class="panel-subtitle" id="korTestSub">—</p>
+              </div>
+            </div>
+            <div class="kpi-grid kt-grid" id="korTestTiles"></div>
+          </div>
+
           <div class="panel">
             <div class="panel-header">
               <div>
@@ -630,6 +640,6 @@
     <div class="boot-status" id="bootStatus">Fiziki baza modeli qurulur…</div>
     <div class="boot-foot">ENERGY &amp; AI HACKATHON 2026 · ON-PREM</div>
   </div>
-  <script src="/static/app.js?v=24"></script>
+  <script src="/static/app.js?v=25"></script>
 </body>
 </html>

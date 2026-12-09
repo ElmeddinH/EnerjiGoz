@@ -1,0 +1,40 @@
+{
+ "scenarios": 70,
+ "anomalies": 194,
+ "recall_pct": 94.3,
+ "kwh30_pct": 90.2,
+ "fp_per_scenario": 0.1,
+ "fp_zero": 0.42,
+ "zero_scenarios": 12,
+ "class_pct": 68.9,
+ "class_n": 183,
+ "found_without_code": 0,
+ "weak_recall_pct": {
+  "0.5": 7.5,
+  "1.0": 82.5,
+  "2.0": 97.5
+ },
+ "weak_n": {
+  "0.5": 40,
+  "1.0": 40,
+  "2.0": 40
+ },
+ "secs_70": 405.2,
+ "secs_zero": 23.6,
+ "enerjigoz": {
+  "recall_pct": 94.0,
+  "kwh30_pct": 90.0,
+  "fp_per_scenario": 0.1,
+  "fp_zero": 0.42,
+  "scenarios": 70,
+  "anomalies": 194,
+  "source": "main: outputs/bench_summary.csv (07.12.2026)"
+ },
+ "date": "2026-12-09 08:20",
+ "engine": "enerjigoz",
+ "weak_levels": [
+  "0.5",
+  "1.0",
+  "2.0"
+ ]
+}

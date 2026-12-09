@@ -140,7 +140,7 @@ testi keçirmək üçün həddi yumşaltmaq, yeni paket, `.env` / `main` / `data
 7) T9 8 variant yeni mühərriklə; cli.py ≤60 san.
 Ehtiyat: 9.12 14:00-a qədər şərtlər ödənməsə — `VOLTIZ_ENGINE=voltiz`, rəsmi cədvəl main-dən; VEZIYYET-ə yaz, DAYAN.
 
-## T12 — Kor test kartı (yalnız T11 uğurlu olsa)
+## T12 — Kor test kartı (yalnız T11 uğurlu olsa) ✅
 Canlı Sınaq-da kart: tapma %, ±30% %, yanlış sətir/ssenari, anomaliyasız ssenarilərdə yanlış sətir, təsnifat %, zəif 0.5×/1×/2× — `data/kor_test.json`-dan;
 fayl yoxdursa kart gizli. Alt mətn "70 təsadüfi ssenari, mühərrik cavabı bilmir". 61.3% UI-da göstərilməsin.
 

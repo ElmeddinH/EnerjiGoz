@@ -550,6 +550,21 @@ def _load_portfel() -> dict[str, Any] | None:
     return _PORTFEL_CACHE["data"]
 
 
+async def api_kor_test(request: Request) -> JSONResponse:
+    """T12: kor test kartı — `data/kor_test.json` (scripts/kor_test.py --engine enerjigoz tam qaçışı yazır).
+    Fayl yoxdursa və ya başqa mühərrikin nəticəsidirsə — 404 (UI kartı gizlədir; köhnə Voltİz nəticəsi göstərilmir)."""
+    p = ROOT / "data" / "kor_test.json"
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return JSONResponse({"error": "Kor test nəticəsi yoxdur"}, status_code=404)
+    if data.get("engine") != "enerjigoz":
+        return JSONResponse({"error": "Kor test nəticəsi aktiv mühərrikə aid deyil"}, status_code=404)
+    keys = ("scenarios", "anomalies", "recall_pct", "kwh30_pct", "fp_per_scenario", "fp_zero", "zero_scenarios",
+            "class_pct", "class_n", "weak_recall_pct", "weak_n", "date", "engine")
+    return JSONResponse({k: data.get(k) for k in keys})
+
+
 async def api_portfolio(request: Request) -> JSONResponse:
     """DEMO portfel: əvvəlcədən hesablanmış nəticələr (hər obyekt Voltİz mühərriki ilə təhlil olunub)."""
     data = _load_portfel()
@@ -701,6 +716,7 @@ async def _unhandled_error(request: Request, exc: Exception) -> JSONResponse:
 routes = [
     Route("/", index_page, methods=["GET"]),
     Route("/api/health", api_health, methods=["GET"]),
+    Route("/api/kor-test", api_kor_test, methods=["GET"]),
     Route("/api/client-log", api_client_log, methods=["POST"]),
     Route("/api/workspaces", api_list_workspaces, methods=["GET"]),
     Route("/api/workspaces/upload", api_upload_workspace, methods=["POST"]),

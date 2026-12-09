@@ -516,3 +516,4 @@ input[type=file]::file-selector-button {
 .twin3d-focus button { border: none; background: var(--forest-900); color: var(--lime); width: 22px; height: 22px; border-radius: 50%;
   cursor: pointer; font-size: 14px; line-height: 1; flex: none; }
 .icon-btn:disabled { opacity: .45; cursor: not-allowed; }
+.kt-weak { font-size: 19px; }

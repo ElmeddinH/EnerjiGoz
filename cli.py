@@ -31,9 +31,17 @@ def main() -> None:
         sys.exit(2)
     for w in bds.data_warnings:
         print(f"XƏBƏRDARLIQ: {w['text']}")
+    stages = {"oxuma": time.time() - t0}  # T15-1: mərhələ vaxtları (final məşqi üçün)
+    t = time.time()
     model = baseline.fit_baseline(bds.df)
+    stages["baza_modeli"] = time.time() - t
+    t = time.time()
     bundle = forensics.run_forensics(bds, model)
+    stages["askarlama"] = time.time() - t
+    t = time.time()
     mv_data = mv_esco.compute_mv_and_passport(bds, model, bundle)
+    stages["mv"] = time.time() - t
+    t = time.time()
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -45,6 +53,7 @@ def main() -> None:
     off_xlsx.write_bytes(exporter.build_official_hackathon_xlsx(bundle))
     bundle.official_dataframe().to_csv(off_csv, index=False, encoding="utf-8-sig")
     full_xlsx.write_bytes(exporter.build_full_enterprise_xlsx(bds, model, bundle, mv_data))
+    stages["ixrac"] = time.time() - t
 
     wh_v = model.validation.get("WH", model.validation["overall"])
     print("=" * 92)
@@ -60,6 +69,7 @@ def main() -> None:
     print(f"IPMVP Seçim C Aktları: {mv_data['acts_summary']['measurable']} ölçülə bilən aktdan {mv_data['acts_summary']['confirmed']}-i təsdiqləndi.")
     print(f"BES Enerji Pasportu: Cari sinif [{mv_data['passport']['current_grade']}] ({mv_data['passport']['current_eui']} kVt·s/m²) → Optimallaşmış [{mv_data['passport']['optimized_grade']}] ({mv_data['passport']['optimized_eui']} kVt·s/m²)")
     print(f"İxrac tamamlandı ({time.time() - t0:.1f} san): {off_xlsx.resolve()}")
+    print("Mərhələ vaxtları: " + " · ".join(f"{k} {v:.1f} san" for k, v in stages.items()))
     print("=" * 92)
 
 

@@ -30,6 +30,16 @@ TESLIM.bat yeni.xlsx
 və ya `.venv\Scripts\python scripts\teslim.py yeni.xlsx`. Əvvəlcə ön yoxlama işləyir (`scripts\dataset_yoxla.py`); dataset XƏTA verərsə, təhvil başlamır və nə etmək lazım olduğu yazılır.
 `.xlsx` və `.csv` qəbul olunur. Başlıq sətri, ayırıcı (`;` `,` tab), onluq vergül, az/en sütun adları, Vt·s/kVt·s, 15 dəqiqəlik interval və bir neçə bina (vərəq, «Bina» sütunu) avtomatik tanınır.
 
+**Tarix formatı (`--tarix-formati`).** Defolt `auto`: tək tarix-vaxt sütununda `GG.AA.İİİİ` (gün birinci) və `İİİİ-AA-GG` (ISO)
+avtomatik tanınır, Excel tarix tipi olduğu kimi oxunur. Ön yoxlama «Tarix formatı qeyri-müəyyən» XƏTA-sı verərsə (gün və ay yerləri
+qarışıb, məs. `01/13/2025` kimi ay birinci), formatı əl ilə verin — XƏTA mesajı hazır əmri göstərir:
+```bat
+TESLIM.bat yeni.xlsx --tarix-formati mdy      &rem AA/GG/İİİİ (ay birinci)
+TESLIM.bat yeni.xlsx --tarix-formati dmy      &rem GG.AA.İİİİ (gün birinci)
+TESLIM.bat yeni.xlsx --tarix-formati iso      &rem İİİİ-AA-GG
+```
+Eyni flag `cli.py` və `scripts\dataset_yoxla.py`-da da var. Seçilmiş formata uyğun gəlməyən sətirlər oxunmur və ön yoxlamada sayılır.
+
 Nəticə `teslim\<tarix_saat>\` qovluğuna yazılır:
 
 | Fayl | Nə var |
@@ -53,7 +63,12 @@ VoltIz_BASLAT.bat            &rem → http://127.0.0.1:8090
 Yeni datasetin yüklənməsi: iş masasında «Yeni dataset» düyməsi.
 
 Nümayiş serveri (ayrı pəncərə, port 8091, ayrı baza — `data\voltiz.db`-yə toxunmur, brauzeri özü açır): `NUMAYIS_BASLAT.bat teslim\<tarix_saat>` və ya `NUMAYIS_BASLAT.bat yeni.xlsx`.
-Pəncərədə istənilən düymə serveri dayandırır; port məşğuldursa, köhnə serverin PID-ini göstərib dayanır.
+Pəncərədə istənilən düymə serveri dayandırır. **Port məşğuldursa** skript köhnə serverin PID-ini göstərib dayanır. Onda ya köhnə
+pəncərəni bağlayın (və ya `taskkill /PID <PID> /T /F`), ya da başqa portda açın:
+```bat
+set VOLTIZ_NUMAYIS_PORT=8092
+NUMAYIS_BASLAT.bat teslim\<tarix_saat>
+```
 
 ## 5. Testlər və yoxlamalar
 ```bat
@@ -64,7 +79,18 @@ Pəncərədə istənilən düymə serveri dayandırır; port məşğuldursa, kö
 .venv\Scripts\python scripts\mesq.py                         &rem gizli cavablı 3 məşq dataseti: təhvil + tüstü testi
 ```
 
-## 6. Qeydlər
+## 6. Məhdudiyyətlər
+- **Minimum aşkarlanan həcm.** Mühərrik nasazlığı saatlıq qalıqların küyü ilə müqayisə edir; həddlər dəyişdirilmir. Kor testdə
+  (`scripts\kor_test.py`, `data\kor_test.json`) əlavə yük həmin saatların normal küyünün (std) 0.5 qatı olanda 7.5%, 1 qatı olanda
+  82.5%, 2 qatı olanda 97.5% hallarda tapılır. Küyün yarısından kiçik, xüsusən kiçik binada uzun və zəif nasazlıq (məs. tədricən freon
+  sızması) qaçırıla bilər.
+- **Səbəb fərziyyədir.** «Ehtimal olunan səbəb» və «Tip» saatlıq profil, temperatur asılılığı və gün tipindən çıxarılır; avadanlıq
+  ölçülmür. Hər tapıntı operator (BMS / baş energetik) tərəfindən sahədə təsdiqlənməlidir; «Kimə» və «İlk addım» bunun üçündür.
+- **Bir saat bir dəfə sayılır.** İki tapıntı eyni saatı tutarsa, saat kVt·s-i böyük tapıntıda qalır; «Analitik qeyd»də yazılır.
+- Mühərrik saatlıq data tələb edir (saatdan qısa interval saatlığa yığılır, uzun interval XƏTA verir); xarici temperatur mütləqdir.
+- 3D əkiz və avadanlıq bölgüsü simulyasiyadır; Nazirlik portfelindəki obyektlər (A və B-dən başqa) sintetik DEMO-dur.
+
+## 7. Qeydlər
 - Aşkarlama mühərriki `voltiz/engine_eg/`-dədir (EnerjiGöz, dəyişdirilməmiş kopya); `voltiz/engine.py` onu Voltİz-ə bağlayır.
 - Ehtimal olunan səbəb fərziyyədir və sahədə yoxlanmalıdır. 3D əkiz və avadanlıq bölgüsü simulyasiyadır, ölçmə deyil.
 - Telegram bildirişi istəyə bağlıdır və yalnız lokal `.env` faylındakı tokenlə işləyir. `.env` paketə daxil deyil.

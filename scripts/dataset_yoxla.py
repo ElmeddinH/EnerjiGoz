@@ -37,8 +37,15 @@ def main() -> int:
     if rep.get("status") == precheck.ERR:
         print("NƏTİCƏ: XƏTA — təhvil başlamamalıdır. Yuxarıdakı «Nə etməli» sütununa bax.", file=sys.stderr)
         return 2
-    print(f"NƏTİCƏ: {rep['status']} — TESLIM.bat {Path(a.dataset).name} ilə davam etmək olar.")
+    print(f"NƏTİCƏ: {rep['status']} — {teslim_emri(a.dataset)} ilə davam etmək olar.")
     return 0
+
+
+def teslim_emri(dataset: str) -> str:
+    """T27: hazır əmrdə istifadəçinin verdiyi yol olduğu kimi (məs. «TESLIM.bat gelen\\x.xlsx»), yalnız fayl adı yox.
+    TESLIM.bat yolu tam yola çevirib ötürür — orijinal arqument VOLTIZ_DS_ARG-dadır. Boşluq varsa dırnaqda."""
+    arg = os.environ.get("VOLTIZ_DS_ARG") or dataset
+    return f'TESLIM.bat "{arg}"' if " " in arg else f"TESLIM.bat {arg}"
 
 
 if __name__ == "__main__":

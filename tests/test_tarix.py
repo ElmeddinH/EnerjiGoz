@@ -204,5 +204,18 @@ class TestOverride(unittest.TestCase):
         pd.testing.assert_frame_equal(a, b)
 
 
+class TestTeslimEmri(unittest.TestCase):
+    """T27: dataset_yoxla-nın hazır əmri istifadəçinin verdiyi yolu saxlayır (yalnız fayl adı yox)."""
+
+    def test_yol_olduğu_kimi(self) -> None:
+        mod = _load_dataset_yoxla()
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("VOLTIZ_DS_ARG", None)
+            self.assertEqual(mod.teslim_emri(r"gelen\x.xlsx"), r"TESLIM.bat gelen\x.xlsx")
+            self.assertEqual(mod.teslim_emri(r"C:\a b\x.xlsx"), r'TESLIM.bat "C:\a b\x.xlsx"')
+        with mock.patch.dict(os.environ, {"VOLTIZ_DS_ARG": r"gelen\x.xlsx"}):  # TESLIM.bat tam yol ötürür, orijinal env-də
+            self.assertEqual(mod.teslim_emri(r"C:\repo\gelen\x.xlsx"), r"TESLIM.bat gelen\x.xlsx")
+
+
 if __name__ == "__main__":
     unittest.main()

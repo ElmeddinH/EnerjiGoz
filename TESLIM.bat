@@ -8,6 +8,7 @@ if "%~1"=="" (
   exit /b 1
 )
 set "DS=%~f1"
+set "VOLTIZ_DS_ARG=%~1"
 cd /d "%~dp0"
 ".venv\Scripts\python.exe" scripts\dataset_yoxla.py "%DS%" %2 %3 %4 %5 %6
 if errorlevel 2 (

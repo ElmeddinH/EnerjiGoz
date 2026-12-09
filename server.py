@@ -24,7 +24,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 import uvicorn
 
-from voltiz import baseline, bina_qur, exporter, forensics, ingest, mv_esco, portfel, storage, telegram_gateway, twin
+from voltiz import baseline, bina_qur, exporter, forensics, ingest, komanda, mv_esco, portfel, storage, telegram_gateway, twin
 from voltiz import engine as voltiz_engine
 
 ROOT = Path(__file__).resolve().parent
@@ -149,12 +149,13 @@ def _get_analyzed_workspace(ws_id: str) -> dict[str, Any]:
             _set_stage(ws_id, "running", "İsraf axtarılır")
             bundle = forensics.run_forensics(bds, model)
             _set_stage(ws_id, "running", "Avadanlıq simulyasiyası")
-            twin_data = twin.simulate_equipment_and_twin(bds, model, bundle)
+            series = twin.build_series(bds, model, bundle)
+            twin_data = twin.simulate_equipment_and_twin(bds, model, bundle, series=series)
             STORE.sync_incidents(ws_id, bundle)
         except Exception as exc:
             _set_stage(ws_id, "error", error=f"{type(exc).__name__}: {exc}")
             raise
-        ctx = {"meta": ws_meta, "bds": bds, "model": model, "bundle": bundle, "twin": twin_data}
+        ctx = {"meta": ws_meta, "bds": bds, "model": model, "bundle": bundle, "twin": twin_data, "series": series}
         WORKSPACE_CACHE[ws_id] = ctx
         secs = time.perf_counter() - t0
         _set_stage(ws_id, "ready", seconds=round(secs, 2), model_cache=cache_info["cache"])
@@ -461,6 +462,51 @@ async def api_floor_load(request: Request) -> JSONResponse:
     return JSONResponse(twin.compute_floor_load(ctx["twin"], ctx["twin"]["building_meta"]["floors"]))
 
 
+async def api_replay(request: Request) -> JSONResponse:
+    """T13-2: "Canlı təkrar" — ?start=YYYY-MM-DD&days=N (N ≤ 31). Kompakt saatlıq massivlər."""
+    ws_id = request.path_params["ws_id"]
+    q = request.query_params
+    try:
+        days = int(q.get("days", "14"))
+    except ValueError:
+        return JSONResponse({"error": "days tam ədəd olmalıdır"}, status_code=400)
+    if days < 1 or days > twin.REPLAY_MAX_DAYS:
+        return JSONResponse({"error": f"days 1–{twin.REPLAY_MAX_DAYS} aralığında olmalıdır"}, status_code=400)
+    try:
+        ctx = await _analyzed(ws_id)
+    except KeyError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    try:
+        data = twin.replay(ctx["series"], ctx["twin"]["building_meta"]["floors"], q.get("start"), days)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse(data)
+
+
+async def api_tovsiye(request: Request) -> JSONResponse:
+    """T13-3: işçi üçün tövsiyə kartları (data/tovsiye/katalog.json → yoxdursa Voltİz kataloqu) + M&V qənaət diapazonu."""
+    ws_id = request.path_params["ws_id"]
+    try:
+        ctx = await _analyzed(ws_id)
+    except KeyError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    mv_data = mv_esco.compute_mv_and_passport(ctx["bds"], ctx["model"], ctx["bundle"], interventions=STORE.interventions_map(ws_id))
+    out = komanda.recommendation_cards(ctx["bundle"].findings, mv_data, DATA_DIR)
+    out["telegram_configured"] = bool(telegram_gateway.load_bot_token(ROOT))
+    return JSONResponse(out)
+
+
+async def api_komanda(request: Request) -> JSONResponse:
+    """T13-4: komanda fayllarının statusu, norma müqayisəsi, sensor planı, what-if diapazonları."""
+    ws_id = request.path_params["ws_id"]
+    try:
+        ctx = await _analyzed(ws_id)
+    except KeyError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    codes = [f.code for f in ctx["bundle"].findings]
+    return JSONResponse(komanda.team_files(DATA_DIR, ctx["twin"], codes))
+
+
 async def api_incidents(request: Request) -> JSONResponse:
     ws_id = request.path_params["ws_id"]
     try:
@@ -726,6 +772,9 @@ routes = [
     Route("/api/workspaces/{ws_id}/model.glb", api_model_glb, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/bina.json", api_bina_json, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/floor_load", api_floor_load, methods=["GET"]),
+    Route("/api/workspaces/{ws_id}/replay", api_replay, methods=["GET"]),
+    Route("/api/workspaces/{ws_id}/tovsiye", api_tovsiye, methods=["GET"]),
+    Route("/api/workspaces/{ws_id}/komanda", api_komanda, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/incidents", api_incidents, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/incidents/{finding_no:int}/action", api_incident_action, methods=["POST"]),
     Route("/api/workspaces/{ws_id}/mv", api_mv_whatif, methods=["GET", "POST"]),

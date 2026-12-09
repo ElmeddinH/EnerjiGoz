@@ -146,3 +146,12 @@ fayl yoxdursa kart gizli. Alt mətn "70 təsadüfi ssenari, mühərrik cavabı b
 
 ## SONDA
 DEMO_HAZIRLA.bat → server restart → VEZIYYET + CLAUDE.md + HESABAT → push → YEKUN HESABAT (format promptdadır).
+
+## T13 — Mentor tapşırığı (Nurlan müəllim, 08.12): "Ümumi simulyasiya + 3D-də nəticələr şəffaf"
+Rəqəm icazəsi: dashboard/forensics/incidents/mv qızıl nüsxəsi FƏRQ YOX; yalnız twin-də yeni açar və `voxels[].anomaly_index` yeni metodla. 20:30 checkpoint, 22:00 code freeze.
+- T13-1 Şəffaflıq qatı: anomaly_index sabitləri silinir → tapıntılardan sistem üzrə saatlıq israf → `compute_floor_load` qaydaları ilə node-lara → indeks = israf ÷ gözlənilən; invariant ±0.5%. Hər dəyərə mənşə (olculub | model | pay | ferziyye | norma). 3D klik → "Bu rəqəm necə alındı?" + `?bolme=forensics&tapinti=N`. Otaq səviyyəsi yox.
+- T13-2 Canlı təkrar: `GET /replay?start&days≤31` (< 2 san), ▶/⏸, sürət, sürgü, pulsasiya, hadisə lenti, silinməz banner, Sensor planı kartı.
+- T13-3 Tövsiyə kartı: `data/tovsiye/katalog.json` (şablon — mövcud mətnlər, menbe boş), qənaət M&V-dən, Telegram (token yoxdursa deaktiv).
+- T13-4 Komanda faylları: `data/norma/cihaz_normalari.csv`, `data/norma/sensorlar.csv`, `data/kalibrasiya/ferziyye.json` — oxuyucu + validasiya; `docs/KOMANDA_FAYLLARI.md`.
+- T13-5 (yalnız 1–4 bitibsə): what-if (setpoint +1 °C → model proqnozu ΔkVt·s, "ölçülməyib") + ASHRAE G14 kartı.
+- Testlər: `tests/test_twin_seffaf.py`. HESABAT 7 bənd.

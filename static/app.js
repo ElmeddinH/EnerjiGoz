@@ -520,6 +520,24 @@
         })
         .catch(() => {});
 
+      exitReplayData();
+      state.tovsiye = null;
+      state.komanda = null;
+      apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/tovsiye`)
+        .then((tv) => {
+          if (state.wsId !== wsId) return;
+          state.tovsiye = tv;
+          if (state.forensics) renderForensicsDetail();
+        })
+        .catch(() => {});
+      apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/komanda`)
+        .then((km) => {
+          if (state.wsId !== wsId) return;
+          state.komanda = km;
+          renderSensorPlan();
+        })
+        .catch(() => {});
+
       renderWorkbench();
       renderForensicsView();
       renderTwinView();
@@ -1237,6 +1255,7 @@
       <div class="fact-row"><span class="fact-tag">Miqyas</span><span>${esc(f.physical_equiv)}</span></div>
       <div class="fact-row"><span class="fact-tag fix">Nə etməli</span><span>${esc(f.guardrail)}</span></div>
     `;
+    renderTovsiye(f);
 
     // Yoxlama siyahısı (SQLite ilə sinxron)
     const incRec = ((state.incidents && state.incidents.incidents) || []).find((i) => i.finding_no === f.no);
@@ -1523,6 +1542,12 @@
     if (!t) return;
     $("#twinDisclaimerText").textContent = t.disclaimer;
     setTwinMetaSub();
+    renderProvLegend();
+    const rs = $("#replayStart");
+    if (rs && !rs.value) {
+      const st = replayDefaultStart();
+      if (st) rs.value = st;
+    }
 
     const tbody = $("#twinEquipTable tbody");
     tbody.innerHTML = (t.equipment_table || [])
@@ -1584,7 +1609,7 @@
     const enc = encodeURIComponent(wsId);
     const p = (async () => {
       try {
-        const mod = await import("/static/twin3d.js?v=9");
+        const mod = await import("/static/twin3d.js?v=10");
         if (state.twin3d) {
           state.twin3d.dispose();
           state.twin3d = null;
@@ -1593,7 +1618,7 @@
         host.hidden = false;
         host.dataset.loaded = "false";
         $("#chartTwin3d").style.display = "none";
-        const ctl = mod.createTwin3D(host, { onHover: twin3dHover });
+        const ctl = mod.createTwin3D(host, { onHover: twin3dHover, onPick: twin3dPick });
         const bina = await apiFetch(`/api/workspaces/${enc}/bina.json`);
         await ctl.load(`/api/workspaces/${enc}/model.glb`, bina);
         if (state.wsId !== wsId) {
@@ -1634,6 +1659,11 @@
       legend.innerHTML = "<b>Simulyasiya yükü hazırlanır…</b>";
       return;
     }
+    if (state.replay && state.replay.on && state.replay.data) {
+      renderReplayFrame();
+      return;
+    }
+    ctl.setPulse(null);
     const prof = fl.profiles[slug];
     const h = TWIN_HOUR;
     if (state.twinFocusSystems && sys !== "all" && !state.twinFocusSystems.includes(sys)) {
@@ -1742,8 +1772,13 @@
       { k: "Zirzəmi", kw: eqKw((e) => e.id.endsWith("__zirzemi")) },
       { k: "Server", kw: server },
     ];
+    renderWhereGroups(groups, `${String(h).padStart(2, "0")}:00`);
+  }
+  function renderWhereGroups(groups, when) {
+    const box = $("#twin3dWhere");
+    if (!box) return;
     const tot = groups.reduce((a, g) => a + g.kw, 0) || 1;
-    box.innerHTML = `<b>İndi enerji haradadır?</b> <small>${String(h).padStart(2, "0")}:00 · ${fmtNum(tot, 0)} kVt</small>` +
+    box.innerHTML = `<b>İndi enerji haradadır?</b> <small>${when} · ${fmtNum(tot, 0)} kVt</small>` +
       groups.map((g) => `<div class="tw-row"><span>${g.k}</span><div class="tw-bar"><i style="width:${((100 * g.kw) / tot).toFixed(1)}%"></i></div><b>${fmtNum((100 * g.kw) / tot, 0)}%</b></div>`).join("") +
       `<small>Simulyasiya · bölgü fərziyyədir</small>`;
   }
@@ -1785,6 +1820,19 @@
     }
     const h = TWIN_HOUR;
     let html = "";
+    const rp = state.replay;
+    if (rp && rp.on && rp.data) {
+      const d = rp.data;
+      const i = rp.i;
+      const id = info.kind === "floor" ? `mertebe_${String(info.floor).padStart(2, "0")}` : info.id;
+      const src = info.kind === "floor" ? d.floors.find((f) => f.id === id) : d.equipment.find((e) => e.id === id);
+      if (!src) return;
+      tip.innerHTML = `${esc(nodeTitle(id))} · <b>${fmtNum(src.kw[i], 1)} kVt</b> (${fmtHourTs(d.t[i])})<br>israf: ${fmtNum(src.waste_kw[i], 1)} kVt<br><small>Simulyasiya · kliklə — necə alındı?</small>`;
+      tip.hidden = false;
+      tip.style.left = `${x + 14}px`;
+      tip.style.top = `${y + 14}px`;
+      return;
+    }
     if (info.kind === "floor") {
       const f = prof.floors.find((r) => r.floor === info.floor);
       if (!f) return;
@@ -1801,6 +1849,366 @@
     tip.hidden = false;
     tip.style.left = `${x + 14}px`;
     tip.style.top = `${y + 14}px`;
+  }
+
+  // ---- T13: şəffaflıq qatı, canlı təkrar, tövsiyə kartı. Bütün rəqəmlər API-dən; burada yalnız mətn şablonları. ----
+  const PROV_ORDER = ["olculub", "model", "pay", "ferziyye", "norma", "giris"];
+  function provChips(list) {
+    const P = (state.twin && state.twin.provenance) || {};
+    return (list || []).map((k) => `<span class="prov prov-${k}" title="${esc((P[k] && P[k].text) || k)}">${esc((P[k] && P[k].label) || k)}</span>`).join("");
+  }
+  function renderProvLegend() {
+    const box = $("#twinProvLegend");
+    if (!box) return;
+    const P = (state.twin && state.twin.provenance) || {};
+    box.innerHTML = `<b>Rəqəm haradan gəlir?</b> ` +
+      PROV_ORDER.filter((k) => P[k]).map((k) => `<span class="prov-item">${provChips([k])}<small>${esc(P[k].text)}</small></span>`).join("") +
+      `<small class="prov-note">Hər rəqəmin yanında zəncir: ən sağdakı nişan ən zəif halqadır. Otaq səviyyəsi göstərilmir — bunun üçün sensor lazımdır.</small>`;
+  }
+  const SYS_SHORT = { chiller_vrf: "Çiller", boiler_pumps: "Qazanxana", ahu_vav: "AHU", lighting_it: "İşıq/İT", server_ac: "Server", heaters_plugs: "Qızdırıcılar" };
+  const NODE_PLACE = { chiller_vrf__dam: "Dam", ahu_vav__dam: "Dam", boiler_pumps__zirzemi: "Zirzəmi", ahu_vav__mertebeler: "Mərtəbələr", lighting_it__qalxanlar: "Mərtəbələr", server_ac__mertebe_01: "1-ci mərtəbə" };
+  function nodeTitle(id) {
+    if (!id) return "Bütün mərtəbələr";
+    if (id.startsWith("mertebe_")) return `Mərtəbə ${Number(id.slice(8))}`;
+    return EQUIP_NODE_LABEL[id] || id;
+  }
+  function fmtHourTs(t) {
+    // "2025-06-23 14" → "23.06 14:00"
+    return `${t.slice(8, 10)}.${t.slice(5, 7)} ${t.slice(11, 13)}:00`;
+  }
+  function openFindingInForensics(no) {
+    if (!state.forensics || !(state.forensics.findings || []).some((f) => f.no === no)) return;
+    stopReplay();
+    state.selectedFindingNo = no;
+    switchView("forensics");
+    renderForensicsView();
+  }
+  function findingLink(no) {
+    return `<a href="?bolme=forensics&tapinti=${no}" class="js-open-finding" data-fno="${no}">Forensika-da aç →</a>`;
+  }
+  document.addEventListener("click", (ev) => {
+    const a = ev.target.closest && ev.target.closest(".js-open-finding");
+    if (!a) return;
+    ev.preventDefault();
+    openFindingInForensics(Number(a.dataset.fno));
+  });
+
+  // "Bu rəqəm necə alındı?" — mərtəbə və ya avadanlıq node-u (waste_map, /twin)
+  function renderTwinExplain(info) {
+    const body = $("#twinExplainBody");
+    if (!body) return;
+    const wm = state.twin && state.twin.waste_map;
+    if (!info || !wm) {
+      body.innerHTML = `<span class="muted">Boş yerə klikləndi. Daxili görünüşdə mərtəbəyə və ya avadanlığa klikləyin.</span>`;
+      return;
+    }
+    const id = info.kind === "floor" ? `mertebe_${String(info.floor).padStart(2, "0")}` : info.id;
+    const nd = (wm.nodes || []).find((n) => n.id === id);
+    if (!nd) {
+      body.innerHTML = `<span class="muted">${esc(nodeTitle(id))}: bu hissə üçün hesablanmış rəqəm yoxdur.</span>`;
+      return;
+    }
+    state.twinExplainId = id;
+    const eqTab = new Map(((state.twin && state.twin.equipment_table) || []).map((r) => [r.system_key, r]));
+    const rules = wm.rules || {};
+    const pct = (x) => `${fmtNum(100 * x, x < 0.1 ? 1 : 0)}%`;
+    const contrib = (nd.contributions || []).map((c) => {
+      const split = c.system_share < 1 ? ` × ${pct(c.system_share)} ${provChips(["ferziyye"])} <small>soyutma və isitmə yarı-yarı</small>` : ` ${provChips(["ferziyye"])} <small>səbəb kataloqu</small>`;
+      return `<li><div class="ch-step"><b>№${c.no} · ${esc(codeLabel(c.code))}</b>: ${fmtNum(c.finding_kwh)} kVt·s ${provChips(["olculub"])} <small>faktiki − baza modeli, tapıntının saatlarında</small></div>
+        <div class="ch-step">→ sistem: ${esc(sysLabel(c.system))}${split}</div>
+        <div class="ch-step">→ bu hissəyə ${pct(c.node_share)} ${provChips(["ferziyye"])} <small>bina.json: ${esc(rules[c.system] || "—")}</small></div>
+        <div class="ch-step ch-res">= <b>${fmtNum(c.kwh)} kVt·s</b> ${provChips(c.prov.kwh)} · ${findingLink(c.no)}</div></li>`;
+    }).join("");
+    const expParts = (nd.expected_parts || []).map((p) => {
+      const r = eqTab.get(p.system);
+      return `<li>${esc(sysLabel(p.system))}: ${fmtNum(p.system_kwh)} kVt·s ${provChips(p.prov.system_kwh)} <small>baza modeli × alt-sayğac payı${r ? ` ${fmtNum(r.share_pct, 1)}%` : ""}</small> → ${pct(p.node_share)} ${provChips(["ferziyye"])} = ${fmtNum(p.kwh)} kVt·s</li>`;
+    }).join("");
+    let now = "";
+    const rp = state.replay;
+    if (rp && rp.on && rp.data) {
+      const i = rp.i;
+      const src = id.startsWith("mertebe_") ? rp.data.floors.find((f) => f.id === id) : rp.data.equipment.find((e) => e.id === id);
+      if (src) now = `<div class="ex-now">Bu saat (${fmtHourTs(rp.data.t[i])}): yük <b>${fmtNum(src.kw[i], 1)} kVt</b>, o cümlədən tapıntılara aid israf <b>${fmtNum(src.waste_kw[i], 1)} kVt</b> ${provChips(["model", "pay", "olculub", "ferziyye"])}</div>`;
+    }
+    const sys = nd.system;
+    const norms = sys ? ((state.komanda && state.komanda.norms) || []).filter((n) => n.sistem_key === sys) : [];
+    const normHtml = !sys ? "" : norms.length
+      ? norms.map((n) => `<div class="ex-norm">${esc(n.gosterici)}: Simulyasiya ${n.sim_value === null ? "hesablanmır" : `<b>${fmtNum(n.sim_value, 1)}</b> ${provChips(n.prov.sim_value)}`} · Norma <b>${fmtNum(n.norma_deyeri, 1)} ${esc(n.vahid)}</b> ${provChips(["norma"])} <small>(${esc(n.menbe)})</small>${n.diff_pct === null ? "" : ` · Fərq: <b>${n.diff_pct > 0 ? "+" : ""}${fmtNum(n.diff_pct, 1)}%</b>`}</div>`).join("")
+      : `<div class="ex-norm muted">Norma: komanda faylı gözlənilir (data/norma/cihaz_normalari.csv)</div>`;
+    body.innerHTML = `
+      <div class="ex-head"><b>${esc(nodeTitle(id))}</b>${nd.in_sum ? "" : ` <small>(mərtəbələrdəki payların cəmi — ayrıca sayılmır)</small>`}</div>
+      <div class="ex-kpis">
+        <div><span>Gözlənilən, il</span><b>${fmtNum(nd.expected_kwh)} kVt·s</b>${provChips(nd.prov.expected_kwh)}</div>
+        <div><span>İsraf, il</span><b>${fmtNum(nd.waste_kwh)} kVt·s</b>${provChips(nd.prov.waste_kwh)}</div>
+        <div><span>İsraf indeksi</span><b>${fmtNum(nd.index_pct, 1)}%</b><small>israf ÷ gözlənilən</small></div>
+      </div>
+      ${now}
+      <div class="ex-sec">İsraf zənciri</div>
+      ${contrib ? `<ol class="ex-chain">${contrib}</ol>` : `<div class="muted">Bu hissəyə düşən tapıntı yoxdur — indeks 0 (uydurulmur).</div>`}
+      <div class="ex-sec">Gözlənilən istehlak</div>
+      <ul class="ex-exp">${expParts || "<li>—</li>"}</ul>
+      ${normHtml}
+      <div class="ex-room">Otaq səviyyəsi göstərilmir — bunun üçün otaq/zona sensorları lazımdır (aşağıda Sensor planı).</div>`;
+  }
+  function twin3dPick(info) {
+    renderTwinExplain(info);
+  }
+
+  // ---- Canlı təkrar (T13-2): /replay?start&days ----
+  state.replay = { on: false, playing: false, data: null, i: 0, acc: 0, last: 0, raf: 0, start: null, loading: false };
+  function replayDefaultStart() {
+    const d = state.dashboard;
+    if (!d || !d.hourly_series) return null;
+    return hourlyDefaultRange(d)[0].slice(0, 10);
+  }
+  async function loadReplay(start) {
+    const rp = state.replay;
+    if (!state.wsId || rp.loading) return null;
+    rp.loading = true;
+    try {
+      const data = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/replay?start=${encodeURIComponent(start)}&days=14`);
+      rp.data = data;
+      rp.start = start;
+      rp.i = 0;
+      rp.acc = 0;
+      rp.shownEvents = 0;
+      const sl = $("#replaySlider");
+      sl.max = String(data.hours - 1);
+      sl.value = "0";
+      return data;
+    } finally {
+      rp.loading = false;
+    }
+  }
+  // Yeni iş mühiti: təkrar datası atılır, pəncərə yenidən ən böyük tapıntıdan
+  function exitReplayData() {
+    stopReplay();
+    const rp = state.replay;
+    rp.on = false;
+    rp.data = null;
+    rp.start = null;
+    rp.i = 0;
+    state.twinExplainId = null;
+    const rs = $("#replayStart");
+    if (rs) rs.value = "";
+    const ex = $("#replayExit");
+    if (ex) ex.hidden = true;
+    const nw = $("#replayNow");
+    if (nw) nw.innerHTML = "";
+    const fd = $("#replayFeed");
+    if (fd) fd.innerHTML = `<div class="muted">▶ düyməsini basın — hadisələr burada görünəcək.</div>`;
+    const eb = $("#twinExplainBody");
+    if (eb) eb.innerHTML = "Hələ heç nə seçilməyib.";
+    if (state.twin3d) state.twin3d.setPulse(null);
+  }
+  function stopReplay() {
+    const rp = state.replay;
+    rp.playing = false;
+    if (rp.raf) cancelAnimationFrame(rp.raf);
+    rp.raf = 0;
+    const b = $("#replayPlay");
+    if (b) b.textContent = "▶ Canlı təkrar";
+  }
+  function exitReplay() {
+    stopReplay();
+    const rp = state.replay;
+    rp.on = false;
+    $("#replayExit").hidden = true;
+    $("#replayNow").innerHTML = "";
+    if (state.twin3d) state.twin3d.setPulse(null);
+    renderTwin3d();
+  }
+  async function toggleReplay() {
+    const rp = state.replay;
+    if (rp.playing) {
+      stopReplay();
+      return;
+    }
+    const start = $("#replayStart").value || replayDefaultStart();
+    if (!start) return;
+    try {
+      if (!rp.data || rp.start !== start) await loadReplay(start);
+    } catch (err) {
+      showToast(err.message, true);
+      return;
+    }
+    if (rp.i >= rp.data.hours - 1) {
+      rp.i = 0;
+      rp.shownEvents = 0;
+    }
+    rp.on = true;
+    rp.playing = true;
+    rp.last = performance.now();
+    $("#replayExit").hidden = false;
+    $("#replayPlay").textContent = "⏸ Dayandır";
+    const step = (now) => {
+      if (!rp.playing) return;
+      const speed = Number($("#replaySpeed").value) || 24; // saat / san
+      rp.acc += ((now - rp.last) / 1000) * speed;
+      rp.last = now;
+      if (rp.acc >= 1) {
+        const adv = Math.floor(rp.acc);
+        rp.acc -= adv;
+        rp.i = Math.min(rp.data.hours - 1, rp.i + adv);
+        $("#replaySlider").value = String(rp.i);
+        renderReplayFrame();
+        if (rp.i >= rp.data.hours - 1) {
+          stopReplay();
+          return;
+        }
+      }
+      rp.raf = requestAnimationFrame(step);
+    };
+    renderReplayFrame();
+    rp.raf = requestAnimationFrame(step);
+  }
+  async function seekReplay(i) {
+    const rp = state.replay;
+    if (!rp.data) {
+      const start = $("#replayStart").value || replayDefaultStart();
+      if (!start) return;
+      await loadReplay(start);
+    }
+    rp.on = true;
+    rp.i = Math.max(0, Math.min(rp.data.hours - 1, i));
+    $("#replayExit").hidden = false;
+    renderReplayFrame();
+  }
+
+  function renderReplayFrame() {
+    const rp = state.replay;
+    const d = rp.data;
+    if (!d || !rp.on) return;
+    const i = rp.i;
+    $("#replayTime").textContent = `${d.t[i].slice(8, 10)}.${d.t[i].slice(5, 7)}.${d.t[i].slice(0, 4)} ${d.t[i].slice(11, 13)}:00 · ${i + 1}/${d.hours} saat`;
+    const act = d.active[i] || [];
+    const ex = d.excess_kw[i];
+    $("#replayNow").innerHTML = `
+      <span>Faktiki <b>${fmtNum(d.actual_kw[i], 0)} kVt</b> ${provChips(d.prov.actual_kw)}</span>
+      <span>Gözlənilən <b>${fmtNum(d.model_kw[i], 0)} kVt</b> ${provChips(d.prov.model_kw)}</span>
+      <span>Fərq <b>${ex >= 0 ? "+" : ""}${fmtNum(ex, 0)} kVt</b> ${provChips(d.prov.excess_kw)}</span>
+      <span>Tapıntılara aid israf <b>${fmtNum(d.waste_kw[i], 1)} kVt</b> ${provChips(d.prov.waste_kw)}</span>
+      <span>Aktiv: ${act.length ? act.map((n) => `<a href="?bolme=forensics&tapinti=${n}" class="js-open-finding" data-fno="${n}">№${n}</a>`).join(", ") : "—"}</span>`;
+    // 3D
+    const ctl = state.twin3d;
+    if (ctl) {
+      ctl.setFilter($("#twinSysFilter").value || "all");
+      ctl.setLoads({
+        floors: d.floors.map((f) => ({ floor: f.floor, kw: f.kw[i] })),
+        peak: d.floor_peak_kw,
+        equipment: d.equipment.map((e) => ({ id: e.id, system: e.system, kw: e.kw[i] })),
+      });
+      ctl.setLabels(d.equipment.map((e) => ({
+        id: e.id,
+        system: e.system,
+        text: `${EQUIP_NODE_LABEL[e.id] || e.id} · ${fmtNum(e.kw[i], 1)} kVt${e.waste_kw[i] > 0.05 ? ` (israf ${fmtNum(e.waste_kw[i], 1)})` : ""}`,
+        cls: e.waste_kw[i] > 0.05 ? "focus" : "",
+      })));
+      const sysOn = new Set();
+      act.forEach((no) => {
+        const f = d.findings.find((x) => x.no === no);
+        if (f) f.systems.forEach((s) => sysOn.add(s));
+      });
+      ctl.setPulse(Array.from(sysOn));
+      const dam = d.equipment.filter((e) => e.in_sum && e.id.endsWith("__dam")).reduce((a, e) => a + e.kw[i], 0);
+      const zir = d.equipment.filter((e) => e.in_sum && e.id.endsWith("__zirzemi")).reduce((a, e) => a + e.kw[i], 0);
+      const srv = (d.equipment.find((e) => e.id === "server_ac__mertebe_01") || { kw: [] }).kw[i] || 0;
+      const fl = d.floors.reduce((a, f) => a + f.kw[i], 0);
+      renderWhereGroups([{ k: "Dam", kw: dam }, { k: "Mərtəbələr", kw: fl - srv }, { k: "Zirzəmi", kw: zir }, { k: "Server", kw: srv }], fmtHourTs(d.t[i]));
+      $("#twin3dLegend").innerHTML = `
+        <b>Canlı təkrar · ${fmtHourTs(d.t[i])}</b> — mərtəbə rəngi: gözlənilən yük + tapıntılara aid israf
+        <div class="scale"></div><div class="scale-row"><span>0 kVt</span><span>${fmtNum(d.floor_peak_kw, 1)} kVt (pəncərədə mərtəbə maksimumu)</span></div>
+        <div class="note">Terrakota parıltı — həmin saatda aktiv tapıntının sistemi. ${provChips(d.prov["floors.kw"])}</div>`;
+    }
+    renderReplayFeed();
+    if (state.twinExplainId) renderTwinExplain(state.twinExplainId.startsWith("mertebe_") ? { kind: "floor", floor: Number(state.twinExplainId.slice(8)) } : { kind: "equipment", id: state.twinExplainId });
+  }
+
+  function renderReplayFeed() {
+    const rp = state.replay;
+    const d = rp.data;
+    const box = $("#replayFeed");
+    if (!d || !box) return;
+    const cards = new Map(((state.tovsiye && state.tovsiye.cards) || []).map((c) => [c.no, c]));
+    const evs = d.events.filter((e) => e.i <= rp.i);
+    if (evs.length === rp.shownEvents && box.dataset.ws === state.wsId) return;
+    rp.shownEvents = evs.length;
+    box.dataset.ws = state.wsId;
+    const KIND = { start: "başladı", peak: "günün zirvəsi", end: "son gün" };
+    box.innerHTML = evs.length
+      ? evs.slice(-40).reverse().map((e) => {
+          const c = cards.get(e.no);
+          const todo = c && c.ne_etmeli && c.ne_etmeli[0];
+          const pctTxt = e.pct_vs_expected === null ? "" : `: gözləniləndən <b>+${fmtNum(e.pct_vs_expected, 0)}%</b> ${provChips(e.prov.pct_vs_expected)}`;
+          return `<div class="feed-row kind-${e.kind}" data-fno="${e.no}">
+            <span class="feed-t">${fmtHourTs(d.t[e.i])}</span>
+            <span>${esc(NODE_PLACE[e.node] || "Bütün mərtəbələr")} · ${esc(SYS_SHORT[e.system] || sysLabel(e.system))}${pctTxt} · <a href="?bolme=forensics&tapinti=${e.no}" class="js-open-finding" data-fno="${e.no}">№${e.no}</a> ${KIND[e.kind] || ""}
+            ${todo ? `<br><small class="feed-todo">Tövsiyə: ${esc(todo)}</small>` : ""}</span></div>`;
+        }).join("")
+      : `<div class="muted">Bu ana qədər hadisə yoxdur.</div>`;
+  }
+
+  // Sensor planı + komanda faylları (/komanda)
+  const TEAM_FILE_LABEL = { cihaz_normalari: "Cihaz normaları", sensorlar: "Sensor planı", ferziyye: "What-if diapazonları", katalog: "Tövsiyə kataloqu" };
+  const TEAM_STATUS = { oxundu: ["pill-green", "oxundu"], gozlenilir: ["pill-gray", "komanda faylı gözlənilir"], sablon: ["pill-amber", "şablon — mənbə gözlənilir"], xeta: ["pill-red", "qüsurlu — xəbərdarlığa bax"] };
+  function renderSensorPlan() {
+    const k = state.komanda;
+    const body = $("#sensorPlanBody");
+    const st = $("#teamFilesStatus");
+    if (!body || !st) return;
+    if (!k) {
+      body.innerHTML = `<span class="muted">Komanda faylları oxunmadı.</span>`;
+      st.innerHTML = "";
+      return;
+    }
+    const sens = k.sensors || [];
+    body.innerHTML = sens.length
+      ? `<table class="data-table"><thead><tr><th>İsraf</th><th>Sensor</th><th>Nəyi ölçür</th><th>Harada</th><th>Təxmini qiymət</th><th>Mənbə</th></tr></thead><tbody>${sens.map((s) => `<tr><td>${esc(codeLabel(s.israf_kodu))}</td><td>${esc(s.sensor)}</td><td>${esc(s.olcdu)}</td><td>${esc(s.yerlesme)}</td><td>${s.texmini_qiymet_azn === null ? "—" : `${fmtNum(s.texmini_qiymet_azn)} AZN ${provChips(["norma"])}`}</td><td><small>${esc(s.menbe)}</small></td></tr>`).join("")}</tbody></table>`
+      : `<div class="muted">Komanda faylı gözlənilir: <code>data/norma/sensorlar.csv</code> — Voltİz sensor siyahısı uydurmur.</div>`;
+    st.innerHTML = Object.entries(k.files || {}).map(([key, f]) => {
+      const [cls, txt] = TEAM_STATUS[f.status] || ["pill-gray", f.status];
+      const warn = (f.warnings || []).length ? `<div class="tf-warn">${f.warnings.slice(0, 4).map(esc).join("<br>")}</div>` : "";
+      return `<div class="tf-row"><span>${esc(TEAM_FILE_LABEL[key] || key)}</span><code>${esc(f.file)}</code><span class="pill ${cls}">${esc(txt)}${f.status === "oxundu" ? ` · ${f.rows} sətir` : ""}</span>${warn}</div>`;
+    }).join("") + `<small class="muted">Sxem: docs/KOMANDA_FAYLLARI.md · fayl yoxdursa heç nə uydurulmur</small>`;
+  }
+
+  // Tövsiyə kartı (T13-3): /tovsiye
+  function renderTovsiye(f) {
+    const box = $("#fdTovsiye");
+    if (!box) return;
+    const tv = state.tovsiye;
+    const c = tv && (tv.cards || []).find((x) => x.no === f.no);
+    if (!c) {
+      box.innerHTML = `<div class="muted">Tövsiyə kartı yüklənir…</div>`;
+      return;
+    }
+    const src = (k) => `<small class="tv-src">${esc(c.source[k])}</small>`;
+    const sv = c.saving;
+    const tgOn = !!tv.telegram_configured;
+    box.innerHTML = `<div class="tv-card">
+      <div class="tv-row"><span class="tv-k">Kimə</span><span><b>${esc(c.kime)}</b> ${src("kime")}</span></div>
+      <div class="tv-row"><span class="tv-k">Nə etməli</span><span><ol>${(c.ne_etmeli || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ol>${src("ne_etmeli")}</span></div>
+      <div class="tv-row"><span class="tv-k">Nə vaxt</span><span>${esc(c.ne_vaxt || "—")} ${src("ne_vaxt")}</span></div>
+      <div class="tv-row"><span class="tv-k">Necə yoxlanır</span><span>${esc(c.nece_yoxlanir)} ${src("nece_yoxlanir")}</span></div>
+      <div class="tv-row"><span class="tv-k">Tədbir görülsə</span><span>${sv ? `gözlənilən qənaət (proqnoz): <b>${fmtNum(sv.cons_kwh)}–${fmtNum(sv.base_kwh)} kVt·s</b> · ≈ ${fmtNum(sv.cons_azn)}–${fmtNum(sv.base_azn)} AZN ${provChips(["olculub", "model"])} <small>M&V ssenariləri: ehtiyatlı–gözlənilən; ölçülmüş qənaət deyil</small>` : "—"}</span></div>
+      <div class="tv-foot"><button class="btn btn-sm btn-tg-card" data-fno="${c.no}" ${tgOn ? "" : 'disabled title="Telegram qoşulmayıb (administrator tokeni təyin etməlidir)"'}>Telegram-a göndər</button>
+      ${c.menbe ? `<small>Mənbə: ${esc(c.menbe)}</small>` : `<small class="muted">Kataloq mənbəsi: komanda faylı gözlənilir (data/tovsiye/katalog.json → menbe)</small>`}</div>
+    </div>`;
+    const btn = box.querySelector(".btn-tg-card");
+    if (btn && tgOn) {
+      btn.addEventListener("click", async () => {
+        try {
+          const res = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/incidents/${c.no}/action`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "dispatch_telegram" }),
+          });
+          showToast(`Tapıntı №${c.no} Telegram ilə ${res.telegram_result.sent_count} abunəçiyə göndərildi.`);
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      });
+    }
   }
 
   function renderTwin3d() {
@@ -1838,7 +2246,7 @@
         z: active.map((v) => v.z),
         text: active.map(
           (v) =>
-            `Mərtəbə ${v.floor} — ${v.wing}<br>${v.rooms} otaq · Dominant: ${v.dominant_label}<br>Güc sıxlığı: ${v.sim_power_w_m2} Vt/m² · Anomaliya indeksi: ${v.anomaly_index}`
+            `Mərtəbə ${v.floor} — ${v.wing}<br>${v.rooms} otaq · Dominant: ${v.dominant_label}<br>Güc sıxlığı: ${v.sim_power_w_m2} Vt/m² (fərziyyə)<br>İsraf indeksi: ${v.anomaly_index}% (mərtəbə: israf ÷ gözlənilən)`
         ),
         hovertemplate: "%{text}<extra></extra>",
         marker: {
@@ -1846,14 +2254,14 @@
           symbol: "square",
           color: active.map((v) => v.anomaly_index),
           cmin: 0,
-          cmax: 100,
+          cmax: Math.max(1, ...voxels.map((v) => v.anomaly_index)),
           colorscale: [
             [0.0, "#2E7D4F"],
             [0.35, "#9CCB6A"],
             [0.65, "#E3B341"],
             [1.0, "#C0512F"],
           ],
-          colorbar: { title: "İsraf İndeksi", thickness: 12 },
+          colorbar: { title: "İsraf ÷ gözlənilən, %", thickness: 12 },
           opacity: 0.94,
           line: { color: "#12261A", width: 1 },
         },
@@ -1897,7 +2305,7 @@
             y: floors.map((f) => `Mərtəbə ${f}`),
             z: zMat,
             zmin: 0,
-            zmax: 100,
+            zmax: Math.max(1, ...voxels.map((v) => v.anomaly_index)),
             colorscale: [[0, "#F4F8F1"], [0.5, "#E8B04A"], [1, "#A63A1F"]],
           },
         ],
@@ -2857,6 +3265,24 @@
       switchView("incidents");
       const row = document.getElementById(`inc-row-${state.selectedFindingNo}`);
       if (row) row.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+
+    // T13-2: canlı təkrar
+    $("#replayPlay").addEventListener("click", toggleReplay);
+    $("#replayExit").addEventListener("click", exitReplay);
+    $("#replaySlider").addEventListener("input", (e) => {
+      stopReplay();
+      seekReplay(Number(e.target.value)).catch((err) => showToast(err.message, true));
+    });
+    $("#replayStart").addEventListener("change", () => {
+      stopReplay();
+      const st = $("#replayStart").value;
+      if (!st) return;
+      loadReplay(st)
+        .then(() => {
+          if (state.replay.on) renderReplayFrame();
+        })
+        .catch((err) => showToast(err.message, true));
     });
 
     // 3D Əkiz filtrləri

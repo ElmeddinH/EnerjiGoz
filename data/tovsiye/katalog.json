@@ -1,0 +1,165 @@
+{
+  "_izah": "Şablon (T13-3): mətnlər Voltİz kataloqundan (forensics.FAULT_CATALOG) köçürülüb, yeni rəqəm yoxdur. 'menbe' doldurulana qədər UI 'şablon (mənbə gözlənilir)' yazır. Sxem: docs/KOMANDA_FAYLLARI.md",
+  "CHILLER_DEGRADE": {
+    "kime": "Soyutma sistemi servis podratçısı",
+    "ne_etmeli": [
+      "Xarici kondensator batareyalarının toz/çirk tutulmasını yoxlayın və yuyun",
+      "Soyuducu konturda freon təzyiqini və superheat/subcooling dəyərlərini ölçün",
+      "Kompressor fazaları üzrə cərəyan balansını kleşşi-ampermetrlə yoxlayın",
+      "Çiller çıxış/giriş su temperatur fərqini (ΔT) yoxlayın"
+    ],
+    "ne_vaxt": "",
+    "nece_yoxlanir": "",
+    "menbe": ""
+  },
+  "COOL_SETPOINT": {
+    "kime": "BMS operatoru",
+    "ne_etmeli": [
+      "BMS-də mərkəzi soyutma setpointini 24 °C standartına qaytarın",
+      "Mərtəbə VRF divar pultlarında yerli 18–20 °C override rejimlərini sıfırlayın",
+      "Soyutma mövsümünün sonu (payız keçidi) üçün xarici temperatur blokunu aktivləşdirin"
+    ],
+    "ne_vaxt": "",
+    "nece_yoxlanir": "",
+    "menbe": ""
+  },
+  "SIMUL_HC": {
+    "kime": "Baş energetik / BMS operatoru",
+    "ne_etmeli": [
+      "AHU qurğularında qızdırıcı və soyuducu su klapanlarının eyni anda açıq (sızma) olmadığını yoxlayın",
+      "Xarici temperatur 12–22 °C ölü zonasında qazanxana dövrəsini və ya çilleri dayandırın",
+      "Günəş düşən və kölgə fasad zonalarında VRF rejim toqquşmasını yoxlayın"
+    ],
+    "ne_vaxt": "",
+    "nece_yoxlanir": "",
+    "menbe": ""
+  },
+  "HEATER": {
+    "kime": "Qazanxana operatoru + mərtəbə məsulları",
+    "ne_etmeli": [
+      "Qazanxananın çıxış su temperaturunu və dövriyyə nasoslarının təzyiqini yoxlayın",
+      "Şimal fasad və yuxarı mərtəbə radiatorlarında hava tıxacını (purging) təmizləyin",
+      "Mərtəbə paylayıcı şitlərdə rozetka xətlərinin səhər 08:00–10:00 cərəyan pikini ölçün"
+    ],
+    "ne_vaxt": "",
+    "nece_yoxlanir": "",
+    "menbe": ""
+  },
+  "OVERHEAT": {
+    "kime": "Qazanxana operatoru",
+    "ne_etmeli": [
+      "Qazanxana hava kompensasiya əyrisini (outdoor reset curve) yoxlayın",
+      "Otaq/zona termostatlarının ≤21 °C həddində olduğunu təsdiqləyin",
+      "Mülayim günlərdə (>11 °C) gündüz isitmə kəsimini aktivləşdirin"
+    ],
+    "ne_vaxt": "",
+    "nece_yoxlanir": "",
+    "menbe": ""
+  },
+  "WEEKEND": {
+    "kime": "BMS operatoru",
+    "ne_etmeli": [
+      "BMS illik təqvimində şənbə-bazar və rəsmi bayram günlərini yoxlayın",
+      "Qeyri-iş günlərində AHU ventilyatorlarının, dəhliz işıqlarının və dövriyyə nasoslarının statusunu yoxlayın",
+      "Mühafizə postundan kənar mərtəbələrdə boş-bina rejimini aktivləşdirin"
+    ],
+    "ne_vaxt": "",
+    "nece_yoxlanir": "",
+    "menbe": ""
+  },
+  "NIGHT_AC": {
+    "kime": "BMS operatoru / növbətçi mühəndis",
+    "ne_etmeli": [
+      "İş saatından sonra açıq qalan VRF/split kondisioner zonalarını mərtəbə üzrə yoxlayın",
+      "BMS gecə söndürmə taymerinin (after-hours sweep) aktiv olduğunu təsdiqləyin",
+      "Server otağı dəqiq kondisionerləri xaricindəki soyutma xətlərini ayırın"
+    ],
+    "ne_vaxt": "",
+    "nece_yoxlanir": "",
+    "menbe": ""
+  },
+  "NIGHT_SCHED": {
+    "kime": "BMS operatoru",
+    "ne_etmeli": [
+      "Qazanxana dövriyyə nasoslarının və AHU-ların gecə cədvəlini yoxlayın",
+      "Gecə növbətçi gəzintisində yanılı qalan işıq və avadanlıq xətlərini qeyd edin"
+    ],
+    "ne_vaxt": "",
+    "nece_yoxlanir": "",
+    "menbe": ""
+  },
+  "CYCLING": {
+    "kime": "Elektrik-mexanik mühəndisi",
+    "ne_etmeli": [
+      "Mətbəx boylerləri, su qızdırıcıları və isti su dispenserlərinin gecə termostat dövriyyəsini yoxlayın",
+      "Hava/su təzyiq kompressorunda sızma səbəbindən periodik işə düşməni yoxlayın",
+      "İş vaxtından kənar avtomatik söndürmə taymeri quraşdırın"
+    ],
+    "ne_vaxt": "",
+    "nece_yoxlanir": "",
+    "menbe": ""
+  },
+  "CONSTANT": {
+    "kime": "Baş elektrik mühəndisi",
+    "ne_etmeli": [
+      "Baş və mərtəbə elektrik panellərində yerə sızma cərəyanını, УЗО/RCD-ni və torpaqlanmanı yoxlayın",
+      "İşləməyən, lakin şəbəkədə boşda qoşulu qalan nasos/kompressor/qızdırıcı xətlərini kleşşi-ampermetrlə ölçün",
+      "Son günlərdə icazəsiz qoşulmuş 24/7 yükü (server, qızdırıcı, boyler) müəyyən edin"
+    ],
+    "ne_vaxt": "",
+    "nece_yoxlanir": "",
+    "menbe": ""
+  },
+  "EARLY_START": {
+    "kime": "BMS operatoru",
+    "ne_etmeli": [
+      "BMS-də AHU, çiller və qazanxananın səhər start saatını 05:00-dan optimal start rejiminə keçirin",
+      "Qeyri-iş günlərində səhər pre-conditioning rejimini bloklayın"
+    ],
+    "ne_vaxt": "",
+    "nece_yoxlanir": "",
+    "menbe": ""
+  },
+  "NIGHT_HEAT": {
+    "kime": "Mərtəbə məsulları / növbətçi mühəndis",
+    "ne_etmeli": [
+      "Gecə qoşulu qalan elektrik qızdırıcılarını mərtəbə gəzintisi ilə yoxlayın",
+      "İsitmə cədvəlinin gecə (setback) rejimini yoxlayın"
+    ],
+    "ne_vaxt": "",
+    "nece_yoxlanir": "",
+    "menbe": ""
+  },
+  "LOW_OCC": {
+    "kime": "BMS operatoru / inzibati-təsərrüfat şöbəsi",
+    "ne_etmeli": [
+      "Turniket datası ilə mərtəbə/zona üzrə işıq və HVAC-ın avtomatik azaldılmasını yoxlayın",
+      "Boş mərtəbələrdə AHU və VRF cədvəlini yoxlayın",
+      "Məzuniyyət/tədbir günləri üçün BMS təqvimini yeniləyin"
+    ],
+    "ne_vaxt": "",
+    "nece_yoxlanir": "",
+    "menbe": ""
+  },
+  "UNEXPLAINED": {
+    "kime": "Baş elektrik mühəndisi",
+    "ne_etmeli": [
+      "Son həftələrdə qoşulan avadanlığı (server, qızdırıcı, emalatxana avadanlığı) müəyyən edin",
+      "BMS-də əl ilə ötürmə (override) rejimini yoxlayın",
+      "Panellər üzrə faza cərəyanlarını müqayisə edin — hansı xətt artıb"
+    ],
+    "ne_vaxt": "",
+    "nece_yoxlanir": "",
+    "menbe": ""
+  },
+  "SPIKE": {
+    "kime": "Növbətçi mühəndis",
+    "ne_etmeli": [
+      "Həmin saatlarda işə salınan avadanlığı yoxlayın (sınaq, lift/nasos işə düşməsi)",
+      "Sayğac xətası ehtimalı — ikinci sayğacla tutuşdurun"
+    ],
+    "ne_vaxt": "",
+    "nece_yoxlanir": "",
+    "menbe": ""
+  }
+}

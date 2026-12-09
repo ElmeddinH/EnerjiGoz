@@ -11,6 +11,7 @@ const LOAD_STOPS = [
 ];
 const IDLE_ZONE = new THREE.Color("#D5DED1");
 const HILITE = new THREE.Color("#CDF26B");
+const PULSE = new THREE.Color("#B8502F"); // T13-2: canlı təkrarda aktiv tapıntının sistemi
 const SHELL = new Set(["fasad", "dam", "nuve", "zirzemi"]);
 const XRAY_OPACITY = { fasad: 0.13, dam: 0.12, nuve: 0.3, zirzemi: 0.45 };
 
@@ -74,6 +75,7 @@ export function createTwin3D(host, opts = {}) {
   let xray = true;
   let filterSys = "all";
   let focusSys = null; // Set — tapıntının sistemləri (SIMUL_HC: soyutma + isitmə)
+  let pulseSys = null; // Set — canlı təkrarda həmin saatda aktiv tapıntıların sistemləri (kamera hərəkət etmir)
   let span = 50;
   const bubbles = new Map(); // avadanlıq id → yük qabarcığı (ölçü və rəng saatın yükünə mütənasib)
   let labels = [];
@@ -349,6 +351,15 @@ export function createTwin3D(host, opts = {}) {
     if (key !== lastHoverKey || info) opts.onHover(info, ev.clientX, ev.clientY);
     lastHoverKey = key;
   });
+  // T13-1: klik (sürükləmə deyil) → "Bu rəqəm necə alındı?"
+  let downAt = null;
+  canvas.addEventListener("pointerdown", (ev) => { downAt = [ev.clientX, ev.clientY]; });
+  canvas.addEventListener("pointerup", (ev) => {
+    if (!downAt || !opts.onPick) return;
+    const moved = Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]);
+    downAt = null;
+    if (moved < 6) opts.onPick(pick(ev));
+  });
   canvas.addEventListener("pointerleave", () => {
     lastHoverKey = "";
     if (opts.onHover) opts.onHover(null);
@@ -372,6 +383,13 @@ export function createTwin3D(host, opts = {}) {
         n.meshes.forEach((m) => m.material.emissive.copy(HILITE).multiplyScalar(k));
       }
     }
+    if (pulseSys && pulseSys.size) {
+      const k = 0.25 + 0.3 * (0.5 + 0.5 * Math.sin(now / 180));
+      for (const n of nodes.values()) {
+        if (!pulseSys.has(n.extras.system) || (focusSys && focusSys.has(n.extras.system))) continue;
+        n.meshes.forEach((m) => m.material.emissive.copy(PULSE).multiplyScalar(k));
+      }
+    }
     const pulse = 1 + 0.05 * Math.sin(now / 420);
     for (const b of bubbles.values()) {
       b.scale.setScalar((b.userData.r || 1) * pulse);
@@ -390,6 +408,9 @@ export function createTwin3D(host, opts = {}) {
     focusSystem,
     clearFocus() {
       focusSys = null;
+    },
+    setPulse(list) {
+      pulseSys = list && list.length ? new Set(list) : null;
     },
     setXray,
     setSimple,

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Voltİz Enterprise — Analitik Enerji İş Masası &amp; IPMVP M&amp;V</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20" />
+  <link rel="stylesheet" href="/static/styles.css?v=21" />
   <script src="/static/vendor/plotly.min.js"></script>
   <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js","three/addons/":"/static/vendor/three/addons/"}}</script>
 </head>
@@ -225,6 +225,10 @@
                 <div class="chart-cap"><b>Sahədə yoxlama siyahısı</b><span>Mühəndis yerində yoxlayıb işarələyir · avtomatik yadda saxlanılır</span></div>
                 <div id="fdChecklistBox"></div>
               </div>
+              <div style="margin-top:10px;">
+                <div class="chart-cap"><b>İşçi üçün tövsiyə kartı</b><span>Kimə, nə etməli, nə vaxt, necə yoxlanır · qənaət — M&V proqnozu</span></div>
+                <div id="fdTovsiye"></div>
+              </div>
             </div>
           </div>
 
@@ -306,6 +310,41 @@
               <div class="twin3d-loading" id="twin3dLoading">3D bina qurulur…</div>
             </div>
             <div id="chartTwin3d" style="width:100%;height:430px;"></div>
+            <div class="prov-legend" id="twinProvLegend"></div>
+            <div class="replay-banner" id="replayBanner"><b>SİMULYASİYA</b> — 2025 sayğac datasını saat-saat təkrar oynadır. Mərtəbə/avadanlıq bölgüsü fərziyyədir; real vaxtda otaq səviyyəsi üçün sensorlar lazımdır.</div>
+            <div class="replay-bar" id="replayBar">
+              <button class="btn btn-sm btn-primary" id="replayPlay" title="Canlı təkrar: seçilmiş pəncərəni saat-saat oynadır">▶ Canlı təkrar</button>
+              <select id="replaySpeed" class="ws-select" title="Sürət">
+                <option value="24">1 gün / san</option>
+                <option value="168">1 həftə / san</option>
+              </select>
+              <input type="date" id="replayStart" class="ws-select" title="Pəncərənin ilk günü (14 gün oynanır)">
+              <input type="range" id="replaySlider" min="0" max="0" value="0" step="1" aria-label="Vaxt sürgüsü">
+              <span class="replay-time" id="replayTime">—</span>
+              <button class="btn btn-sm" id="replayExit" hidden title="3D-ni tipik gün profilinə qaytar">Tipik günə qayıt</button>
+            </div>
+            <div class="replay-now" id="replayNow"></div>
+            <div class="twin-under">
+              <div class="twin-feed-box">
+                <div class="chart-cap"><b>Hadisə lenti</b><span>Təkrar zamanı tapıntı başlayanda, gündəlik zirvədə və son gündə · kliklə — Forensika</span></div>
+                <div class="replay-feed" id="replayFeed"><div class="muted">▶ düyməsini basın — hadisələr burada görünəcək.</div></div>
+              </div>
+              <div class="twin-explain" id="twinExplain">
+                <div class="chart-cap"><b>Bu rəqəm necə alındı?</b><span>3D-də mərtəbəyə (Daxili görünüş) və ya avadanlığa klikləyin</span></div>
+                <div id="twinExplainBody" class="muted">Hələ heç nə seçilməyib.</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" id="sensorPlanCard">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Sensor planı və komanda faylları</h2>
+                <p class="panel-subtitle">Otaq/zona səviyyəsində real vaxt üçün hansı ölçmə lazımdır · məlumat komandanın fayllarından gəlir, Voltİz uydurmur</p>
+              </div>
+            </div>
+            <div id="sensorPlanBody" class="muted">Yüklənir…</div>
+            <div id="teamFilesStatus" class="team-files"></div>
           </div>
 
           <div class="grid-2">
@@ -328,7 +367,7 @@
               <div class="table-wrap">
                 <table class="data-table" id="twinEquipTable">
                   <thead>
-                    <tr><th>Avadanlıq qrupu</th><th>İllik, kVt·s</th><th>Pay, %</th><th>Aid edilən israf, kVt·s</th></tr>
+                    <tr><th>Avadanlıq qrupu</th><th>İllik, kVt·s <span class="prov prov-olculub" title="ölçülüb: baş sayğac (faktiki)">ölçülüb</span><span class="prov prov-pay" title="pay: illik alt-sayğac payı">pay</span></th><th>Pay, % <span class="prov prov-pay" title="pay: illik alt-sayğac payı">pay</span></th><th>Aid edilən israf, kVt·s <span class="prov prov-olculub" title="ölçülüb: faktiki − baza modeli">ölçülüb</span><span class="prov prov-ferziyye" title="fərziyyə: səbəb → sistem (kataloq)">fərziyyə</span></th></tr>
                   </thead>
                   <tbody></tbody>
                 </table>
@@ -640,6 +679,6 @@
     <div class="boot-status" id="bootStatus">Fiziki baza modeli qurulur…</div>
     <div class="boot-foot">ENERGY &amp; AI HACKATHON 2026 · ON-PREM</div>
   </div>
-  <script src="/static/app.js?v=25"></script>
+  <script src="/static/app.js?v=26"></script>
 </body>
 </html>

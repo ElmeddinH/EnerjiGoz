@@ -122,6 +122,36 @@ def orta_maks_kw(hourly: pd.DataFrame, f: Any) -> tuple[float, float]:
     return orta, max(orta, maks)
 
 
+# T22-5: tip mühərrikdə seçilir (engine_eg/findings.py `_cause`, dəyişdirilmir). Qonşu tip yaxındırsa — yalnız eksportda
+# Əminlik «aşağı» + İzah-da «alternativ: …». Tip, kVt·s, rəsmi cədvəl dəyişmir.
+CYCLING_ACF = 0.15        # engine_eg/findings.py `_cause`: bütün gün + dövr ≥ 2 saat + ACF > 0.15 → CYCLING, əks halda CONSTANT
+CYCLING_ACF_NEAR = 0.075  # |ACF − 0.15| < bu → iki tip yaxındır (hədd yarısı qədər)
+BOX_CV = 0.10             # SIMUL_HC (yalnız temperatur zonası ilə seçilir): gündən-günə və saatdan-saata CV < 0.10 olan «qutu» artıq
+                          # havadan asılı deyil → UNEXPLAINED da yaxındır
+
+
+def alternativ_tip(hourly: pd.DataFrame, f: Any) -> str | None:
+    """Mühərrikin seçdiyi tipə yaxın ikinci namizəd (kod) və ya None. Ümumi qaydalar, Voltİz baza modelinin qalığı ilə:
+    CONSTANT ↔ CYCLING: mühərrikin öz periodiklik ölçüsü (`_periodicity`, gecikmə 2/3/4/6 saat) həddə yaxındır;
+    SIMUL_HC → UNEXPLAINED: artıq gündən-günə və saat üzrə demək olar sabitdir (CV < 0.10)."""
+    try:
+        if f.code in ("CONSTANT", "CYCLING"):
+            _, acf = eg_findings._periodicity(hourly, pd.Timestamp(f.start), pd.Timestamp(f.end))
+            if abs(acf - CYCLING_ACF) < CYCLING_ACF_NEAR:
+                return "CYCLING" if f.code == "CONSTANT" else "CONSTANT"
+        elif f.code == "SIMUL_HC":
+            m = twin.finding_mask(hourly, f)
+            w = hourly.loc[m, ["date", "h", "res"]]
+            daily = w.groupby("date")["res"].sum()
+            prof = w.groupby("h")["res"].mean()
+            if len(daily) >= 5 and daily.mean() > 0 and prof.mean() > 0 \
+                    and daily.std() / daily.mean() < BOX_CV and prof.std() / prof.mean() < BOX_CV:
+                return "UNEXPLAINED"
+    except Exception:  # köməkçi qeyddir — alınmasa, sətir dəyişmir
+        return None
+    return None
+
+
 class TeslimError(RuntimeError):
     """İstifadəçiyə göstərilən aydın Azərbaycanca xəta (dataset ön yoxlamadan keçmədi və s.)."""
 
@@ -175,11 +205,16 @@ def finding_rows(res: dict[str, Any], kat: dict[str, Any]) -> list[dict[str, Any
         azn = round(kwh_off * TARIFF, 2)
         izah = izah_cumlesi({"no": f.no, "code": f.code, "start": f.start, "end": f.end,
                              "part": f"{part}, saat {saat_araligi(f.hours_list)}", "waste_kwh": kwh_off, "waste_azn": azn})
+        alt = alternativ_tip(b.hourly, f)
+        conf = f.confidence or DASH
+        if alt:  # T22-5: tip dəyişmir, yalnız eksport qeydi
+            conf = "aşağı"
+            izah = f"{izah} Tip qəti deyil — alternativ: {CODE_LABEL.get(alt, alt)}."
         rows.append({
             "№": f.no, "Başlanğıc": f.start.strftime("%Y-%m-%d"), "Son": f.end.strftime("%Y-%m-%d"), "Günün hissəsi": part,
             "Artıq kVt·s": kwh_off, "Orta / maks artıq kVt": f"{orta:.1f} / {maks:.1f}", "Forma": forma(f.code),
             "Ehtimal olunan səbəb": f.cause_text or CODE_LABEL.get(f.code, f.code), "Tip": CODE_LABEL.get(f.code, f.code),
-            "İzah": izah, "Əminlik": f.confidence or DASH, "AZN": azn, "CO2 t": round(kwh_off * CO2_KG_PER_KWH / 1000.0, 3),
+            "İzah": izah, "Əminlik": conf, "AZN": azn, "CO2 t": round(kwh_off * CO2_KG_PER_KWH / 1000.0, 3),
             "Bina": name, "Sübut": f.evidence_text or DASH, "Kimə": os_["kime"] or DASH,
             "İlk addım": (os_["ne_etmeli"] or [DASH])[0], "Analitik qeyd": forensics.overlap_note(f) or DASH,
             "_code": f.code, "_kwh": float(f.waste_kwh), "_f": f, "_res": res,
@@ -290,7 +325,10 @@ def method_rows(results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[st
                                                                          + (f"; kəsmə həddi ≈ {_n(cut['hedd_kwh'])} kVt·s" if cut.get("hedd_kwh") else "")
                                                                          if cut["kesildi"] else f"kəsilmə yoxdur ({cut['cemi']} tapıntı)")],
         ["Əminlik", f"Mühərrikin öz qiyməti: «yüksək» — epizodun yığılmış sübutu S ≥ {2 * eg_findings.S_MIN:g} və ya günlük z ≥ {2 * eg_findings.Z_DAY:g}, "
-                        "əks halda «orta» (engine_eg/findings.py). >25 sətirdə sıralama: yüksək → orta → aşağı, sonra kVt·s"],
+                        "əks halda «orta» (engine_eg/findings.py). «aşağı» — tip qəti deyil, qonşu tip yaxındır (İzah-da «alternativ»): "
+                        f"daimi yük ↔ dövri yük, əgər mühərrikin periodiklik ölçüsü (ACF) {CYCLING_ACF:g} həddinə {CYCLING_ACF_NEAR:g}-dən yaxındır; "
+                        f"eyni anda isitmə-soyutma → izahsız artım, əgər artıq gündən-günə və saat üzrə sabitdir (CV < {BOX_CV:g}). "
+                        "Tip, kVt·s və rəsmi cədvəl dəyişmir. >25 sətirdə sıralama: yüksək → orta → aşağı, sonra kVt·s"],
         ["Ön yoxlama", f"Status {rep.get('status')}; sütun xəritəsi: {rep.get('xerite', {}).get('menbe', '—')}; giriş: "
                        + ("orijinal fayl (cli.py ilə eyni yol)" if rep.get("birbasa") else "kanonik CSV (_giris/) — sütun adları/vahid/bina filtri normallaşdırıldı")],
         ["Səbəb", "Fərziyyədir (sübut sütununa bax); 3D əkiz və avadanlıq bölgüsü simulyasiyadır"],

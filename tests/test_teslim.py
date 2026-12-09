@@ -349,6 +349,13 @@ class TestTeslimA(unittest.TestCase):
         met = pd.read_excel(self.out / teslim.XLSX_NAME, sheet_name="Metod")
         self.assertTrue(met.astype(str).apply(lambda c: c.str.contains("sayğac_saat − baza_saat")).any().any())
 
+    def test_alternativ_tip_A_da_yoxdur(self) -> None:
+        """T22-5: A-da tip və əminlik mühərrikinkidir (alternativ qeydi yoxdur)."""
+        tab = pd.read_excel(self.out / teslim.XLSX_NAME, sheet_name="Tapıntılar")
+        b = self.res["results"][0]["bundle"]
+        self.assertEqual(list(tab["Əminlik"]), [f.confidence for f in b.findings])
+        self.assertFalse(tab["İzah"].str.contains("alternativ").any())
+
     def test_qoruyucu_qenaet_bos(self) -> None:
         """Tapıntı > 0, ssenari yoxdur → çökmə yox, xəbərdarlıq qaytarılır."""
         res = dict(self.res["results"][0])
@@ -381,6 +388,39 @@ class TestTeslimA(unittest.TestCase):
         log = (self.out / "run_log.txt").read_text(encoding="utf-8")
         for k in ("git_commit:", "versiya:", "muddet_san:", "python: 3.", "dataset_sha1:"):
             self.assertIn(k, log)
+
+
+class TestAlternativTip(unittest.TestCase):
+    """T22-5: tip dəyişmir; qonşu tip yaxındırsa yalnız eksportda «aşağı» + alternativ."""
+
+    @staticmethod
+    def _h(res) -> pd.DataFrame:
+        ts = pd.date_range("2025-10-01", periods=len(res), freq="h")
+        return pd.DataFrame({"ts": ts, "date": ts.normalize(), "h": ts.hour, "work": ts.day_of_week < 5, "res": res})
+
+    @staticmethod
+    def _f(code, hours=tuple(range(8, 18)), nw=False):
+        return type("F", (), {"code": code, "start": pd.Timestamp("2025-10-02"), "end": pd.Timestamp("2025-10-20"),
+                              "hours_list": list(hours), "wd_in": True, "nw_in": nw, "related": []})()
+
+    def test_simul_hc_qutu(self) -> None:
+        rng = np.random.default_rng(1)
+        box = self._h(48.0 + rng.normal(0, 0.5, 24 * 25))
+        self.assertEqual(teslim.alternativ_tip(box, self._f("SIMUL_HC")), "UNEXPLAINED")
+        days = np.repeat(rng.uniform(10, 90, 25), 24)  # gündən-günə dəyişir (hava ilə)
+        self.assertIsNone(teslim.alternativ_tip(self._h(days), self._f("SIMUL_HC")))
+
+    def test_constant_cycling_hedde_yaxin(self) -> None:
+        h = self._h(np.full(24 * 25, 12.0))
+        f = self._f("CONSTANT", hours=range(24), nw=True)
+        for acf, exp in ((0.10, "CYCLING"), (0.01, None), (0.30, "CYCLING")):
+            with mock.patch.object(teslim.eg_findings, "_periodicity", return_value=(2, acf)):
+                got = teslim.alternativ_tip(h, f)
+            self.assertEqual(got, exp if acf < 0.225 else None, acf)
+        with mock.patch.object(teslim.eg_findings, "_periodicity", return_value=(2, 0.16)):
+            self.assertEqual(teslim.alternativ_tip(h, self._f("CYCLING", hours=range(24), nw=True)), "CONSTANT")
+        with mock.patch.object(teslim.eg_findings, "_periodicity", return_value=(2, 1.7)):
+            self.assertIsNone(teslim.alternativ_tip(h, self._f("CYCLING", hours=range(24), nw=True)))
 
 
 class TestCombine(unittest.TestCase):

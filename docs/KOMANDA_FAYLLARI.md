@@ -13,7 +13,7 @@ Repoda yalnız **başlıqlı boş şablonlar** var. Aşağıdakı nümunələrd�
 |---|---|---|
 | `data/norma/cihaz_normalari.csv` | Avadanlıq qrupunun normativ göstəricisi | 3D → avadanlığa klik → "Bu rəqəm necə alındı?": `Simulyasiya: X · Norma: Y (mənbə) · Fərq: Z%` (nişan **norma**) |
 | `data/norma/sensorlar.csv` | Otaq/zona səviyyəsi üçün sensor planı | 3D → "Sensor planı və komanda faylları" (yalnız bu binanın tapıntı kodları) |
-| `data/kalibrasiya/ferziyye.json` | What-if diapazonları (setpoint, iş qrafiki) | 3D → komanda faylları statusu; T13-5 what-if kartı |
+| `data/kalibrasiya/ferziyye.json` | What-if diapazonları (balans nöqtəsi, iş qrafiki) | 3D → komanda faylları statusu; T13-5 what-if kartı |
 | `data/tovsiye/katalog.json` | İşçi üçün tövsiyə mətni | Forensika → "İşçi üçün tövsiyə kartı"; 3D hadisə lentində "Tövsiyə" |
 
 ## 1. `data/norma/cihaz_normalari.csv`
@@ -61,6 +61,7 @@ CHILLER_DEGRADE,<sensor>,<nəyi ölçür>,<harada>,<qiymət>,<təklif / kataloq>
   "is_qrafiki_saat":    {"min": <−saat>, "max": <+saat>}
 }
 ```
+T16-3: `*_setpoint_c` açar adları uyğunluq üçün qalır, amma mənası modelin **xarici temperatur üzrə balans nöqtəsinin** (Tc/Th) sürüşməsidir — termostat setpointi deyil; termostatın təsiri üçün daxili temperatur sensoru lazımdır.
 Hər açar opsionaldır; `{"min", "max"}` olmalıdır (min ≤ max), yoxsa açar nəzərə alınmır. `menbe` boşdursa heç bir diapazon istifadə olunmur.
 JSON oxunmursa status "qüsurlu", server çökmür.
 

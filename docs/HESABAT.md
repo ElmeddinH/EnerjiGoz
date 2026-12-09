@@ -520,3 +520,6 @@ A, əvvəl ən böyük 5 saat → sonra:
 
 A, sonra ən böyük 5: qış iş günü 23:00 +8.8%, yay 20:00 +7.7%, qış 22:00 +7.4%, qış 21:00 +7.0% (n=61 hər biri), yay 23:00 −3.9%. |meyl| > 5%: 14 → 4 saat (yalnız axşam — P15 real meyli). A qeyri-iş günü: 24 saatın hamısı göstərilmir (n=0 — №1 Həftəsonu bütün il qeyri-iş saatlarını əhatə edir). B: əvvəl maks −4.9% (qış 17:00) → sonra maks +2.4% (yay 08:00); > 5% heç biri.
 Nəticə: yay günündəki "−10.9%" israfın izi idi, model meyli deyil — indi panel yay 14:00 üçün tapıntısız saatlarda meyli göstərir.
+
+### T16-3 — What-if: "setpoint" → "balans nöqtəsi (xarici temperatur)" (Nüsrətin düzəlişi)
+9 °C / 22.5 °C termostat setpointi deyil, modelin xarici temperatur üzrə balans nöqtələridir. Kart başlığı "What-if: balans nöqtəsi dəyişsə?"; sətirlər "Soyutma balans nöqtəsi +1.0 °C (xarici temperatur)"; izah sətri (fərziyyə nişanı ilə, API `thermostat_note`): "Otaq termostatının təsirini ölçmək üçün daxili temperatur sensoru lazımdır; burada balans nöqtəsinin sürüşməsi termostat dəyişikliyinin təqribi kimi götürülür (fərziyyə)." Rəqəmlər dəyişməyib (A: soyutma +1 °C → −25 187 kVt·s). `ferziyye.json` açar adları (`*_setpoint_c`) uyğunluq üçün qalır, mənası `docs/KOMANDA_FAYLLARI.md`-də izah olundu.

@@ -610,9 +610,11 @@ G14_HOURLY = {"cvrmse_pct_max": 30.0, "nmbe_pct_abs_max": 10.0}  # baseline.py-d
 
 
 def whatif(model: BaselineModel, hourly: pd.DataFrame, tariff_azn: float, ranges: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Setpoint dəyişikliyi → baza modelinin illik proqnozu nə qədər dəyişir (ΔkVt·s).
+    """Balans nöqtəsinin sürüşməsi → baza modelinin illik proqnozu nə qədər dəyişir (ΔkVt·s).
 
-    Fərziyyə: binanın balans nöqtəsi setpoint ilə 1:1 sürüşür (soyutma +1 °C → Tc +1 °C; isitmə −1 °C → Th −1 °C).
+    T16-3: Th/Tc (məs. 9 °C / 22.5 °C) termostat setpointi DEYİL — modelin xarici temperatur üzrə balans nöqtələridir.
+    Fərziyyə: termostat dəyişikliyi balans nöqtəsini təqribən 1:1 sürüşdürür (soyutma +1 °C → Tc +1 °C; isitmə −1 °C → Th −1 °C).
+    Açarlar (soyutma_setpoint_c, isitme_setpoint_c) ferziyye.json sxemi ilə uyğunluq üçün qalır.
     Əmsallar (β) eyni qalır — yeni fit yoxdur. Nəticə model proqnozudur, ölçülməyib.
     """
     import dataclasses
@@ -625,7 +627,7 @@ def whatif(model: BaselineModel, hourly: pd.DataFrame, tariff_azn: float, ranges
 
     ranges = ranges or {}
     out = []
-    for key, label, kw in (("soyutma_setpoint_c", "Soyutma setpointi", "dtc"), ("isitme_setpoint_c", "İsitmə setpointi", "dth")):
+    for key, label, kw in (("soyutma_setpoint_c", "Soyutma balans nöqtəsi", "dtc"), ("isitme_setpoint_c", "İsitmə balans nöqtəsi", "dth")):
         steps = set(WHATIF_STEPS)
         rg = ranges.get(key)
         if rg:
@@ -639,7 +641,9 @@ def whatif(model: BaselineModel, hourly: pd.DataFrame, tariff_azn: float, ranges
     return {
         "base_kwh": round(base, 0),
         "rows": out,
-        "note": "Model proqnozu, ölçülməyib. Fərziyyə: balans nöqtəsi setpoint ilə 1:1 sürüşür; əmsallar dəyişmir (yeni fit yoxdur).",
+        "note": "Model proqnozu, ölçülməyib. Balans nöqtəsi — xarici temperatur həddi, termostat setpointi deyil; əmsallar dəyişmir (yeni fit yoxdur).",
+        "thermostat_note": ("Otaq termostatının təsirini ölçmək üçün daxili temperatur sensoru lazımdır; burada balans nöqtəsinin "
+                            "sürüşməsi termostat dəyişikliyinin təqribi kimi götürülür (fərziyyə)."),
         "schedule_note": "İş qrafiki (±saat) üçün proqnoz verilmir: baza modelində iş saatları rejim sərhədidir, onu sürüşdürmək yeni fit tələb edir.",
         "coefficients": {k: {"Th_c": round(r.th, 2), "Tc_c": round(r.tc, 2)} for k, r in model.regimes.items()},
         "g14": {"limits": G14_HOURLY, "regimes": model.validation, "prov": ["model"]},

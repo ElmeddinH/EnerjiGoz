@@ -2257,10 +2257,11 @@
       g.innerHTML = "";
       return;
     }
-    const rows = w.rows.map((r) => `<tr><td>${esc(r.label)} ${r.delta_c > 0 ? "+" : "−"}${fmtNum(Math.abs(r.delta_c), 1)} °C${r.from_team_file ? ` ${provChips(["norma"])}` : ""}</td>
+    const rows = w.rows.map((r) => `<tr><td>${esc(r.label)} ${r.delta_c > 0 ? "+" : "−"}${fmtNum(Math.abs(r.delta_c), 1)} °C <small class="muted">(xarici temperatur)</small>${r.from_team_file ? ` ${provChips(["norma"])}` : ""}</td>
       <td style="font-weight:700;color:${r.delta_kwh < 0 ? "#2E7D4F" : "#B8502F"}">${r.delta_kwh > 0 ? "+" : "−"}${fmtNum(Math.abs(r.delta_kwh))} kVt·s/il</td>
       <td>${r.delta_azn > 0 ? "+" : "−"}${fmtNum(Math.abs(r.delta_azn))} AZN/il</td><td>${r.delta_pct > 0 ? "+" : "−"}${fmtNum(Math.abs(r.delta_pct), 2)}%</td><td>${provChips(r.prov.delta_kwh)}</td></tr>`).join("");
     box.innerHTML = `<div class="whatif-badge">MODEL PROQNOZU — ÖLÇÜLMƏYİB</div>
+      ${w.thermostat_note ? `<p class="whatif-thermo"><span class="prov prov-ferziyye">fərziyyə</span> ${esc(w.thermostat_note)}</p>` : ""}
       <table class="data-table"><thead><tr><th>Dəyişiklik</th><th>İllik istehlak dəyişir</th><th>Dəyəri</th><th>Faiz</th><th>Mənşə</th></tr></thead><tbody>${rows}</tbody></table>
       <p class="muted" style="font-size:12px;margin:8px 0 0">${esc(w.note)} Baza: ${fmtNum(w.base_kwh)} kVt·s/il ${provChips(w.prov.base_kwh)}. ${esc(w.schedule_note)}
       ${state.komanda && state.komanda.ferziyye && Object.keys(state.komanda.ferziyye).length ? "" : " Komandanın diapazon faylı gözlənilir (data/kalibrasiya/ferziyye.json)."}</p>`;

@@ -11,6 +11,37 @@
     modeBarButtons: [["zoom2d", "resetScale2d", "toImage"]],
     toImageButtonOptions: { format: "png", filename: "voltiz_qrafik", scale: 2 },
   };
+  // T28b: Plotly 4 sətir şəklində "title" qəbul etmir (ox başlıqları görünmürdü) → { text }; başlıqlı oxda automargin
+  function plotNormTitles(layout, inScene) {
+    if (!layout || typeof layout !== "object") return;
+    if (typeof layout.title === "string") layout.title = { text: layout.title };
+    Object.keys(layout).forEach((k) => {
+      const v = layout[k];
+      if (!v || typeof v !== "object") return;
+      if (/^scene\d*$/.test(k)) plotNormTitles(v, true);
+      else if (/^[xyz]axis\d*$/.test(k)) {
+        if (typeof v.title === "string") v.title = { text: v.title };
+        if (!inScene && v.title && v.title.text && v.automargin === undefined) v.automargin = true;
+      }
+    });
+  }
+  function plotNormTrace(t) {
+    if (!t || typeof t !== "object") return;
+    [t.colorbar, t.marker && t.marker.colorbar].forEach((cb) => {
+      if (cb && typeof cb.title === "string") cb.title = { text: cb.title };
+    });
+  }
+  if (window.Plotly && !window.Plotly.__t28b) {
+    ["react", "newPlot"].forEach((fn) => {
+      const orig = window.Plotly[fn];
+      window.Plotly[fn] = function (gd, data, layout, cfg) {
+        if (Array.isArray(data)) data.forEach(plotNormTrace);
+        plotNormTitles(layout, false);
+        return orig.call(this, gd, data, layout, cfg);
+      };
+    });
+    window.Plotly.__t28b = true;
+  }
   const BASE_FONT = { family: '"Segoe UI Variable Text","Segoe UI",system-ui,Arial,sans-serif', color: "#12261A" };
 
   // Kodları insan dilinə çevirən lüğət (münsif və operator üçün)
@@ -53,7 +84,7 @@
     kt_fp: "Heç bir həqiqi nasazlıqla üst-üstə düşməyən sətir — yanlış həyəcan.",
     kt_class: "Tapılan sətrin səbəb kodu yerləşdirilən nasazlıq tipinə uyğundurmu (məs. gecə kondisioneri → «gecə kondisioner»).",
     kt_weak: "Nasazlığın gücü həmin saatların normal küyünün 0.5, 1 və 2 qatı olanda neçə faizi tapılır.",
-    scen: "Ehtiyatlı: tədbir gec görülür və 70% effekt verir. Gözlənilən: standart reaksiya, problem tam aradan qalxır. Maksimum: bütün israf sıfırlanır.",
+    scen: "Ehtiyatlı: tədbir gec görülür və 70% effekt verir. Gözlənilən: standart reaksiya, problem tam aradan qalxır. Yuxarı hədd: bütün epizodlar hər il təkrarlansa və hamısı aradan qaldırılsa.",
   };
   const tip = (key) => `<span class="tip" tabindex="0" data-tip="${esc(GLOSSARY[key] || key)}">i</span>`;
 
@@ -702,8 +733,8 @@
       {
         view: "incidents",
         done: assigned > 0,
-        title: "Məsula təyin edildi",
-        sub: assigned > 0 ? `${fmtNum(assigned)} insident məsula təyin edilib` : "Gözləyir",
+        title: "Məsul müəyyən edildi",
+        sub: assigned > 0 ? `${fmtNum(assigned)} insident üçün məsul müəyyən edilib (kataloqdan)` : "Gözləyir",
       },
       {
         view: "mv",
@@ -972,7 +1003,7 @@
             hovertemplate: "Faktiki: %{y:,.0f} kVt·s<extra></extra>",
           },
         ],
-        tsLayout("kVt·saat / həftə"),
+        tsLayout("kVt·s / həftə"),
         PLOT_CFG
       );
     } else if (state.tsMode === "daily") {
@@ -1009,7 +1040,7 @@
       window.Plotly.react(
         el,
         traces,
-        tsLayout("kVt·saat / gün"),
+        tsLayout("kVt·s / gün"),
         PLOT_CFG
       );
     } else if (state.tsMode === "hourly") {
@@ -1109,7 +1140,7 @@
         separators: ". ",
         margin: { l: 62, r: 14, t: 26, b: 34 },
         legend: { orientation: "h", y: -0.14, x: 0 },
-        yaxis: { title: "kVt·saat / ay", gridcolor: "#E3EAE0" },
+        yaxis: { title: "kVt·s / ay", gridcolor: "#E3EAE0" },
         annotations: mNames.map((m, i) => {
           const tot = (mb.normal_kwh[i] || 0) + (mb.waste_kwh[i] || 0);
           const pct = tot ? (100 * (mb.waste_kwh[i] || 0)) / tot : 0;
@@ -1223,7 +1254,7 @@
         font: BASE_FONT,
         separators: ". ",
         margin: { l: lblMargin(pLabels), r: 96, t: 6, b: 40 },
-        xaxis: { title: "Artıq kVt·saat", gridcolor: "#EDF2EA", rangemode: "tozero" },
+        xaxis: { title: "Artıq, kVt·s", gridcolor: "#EDF2EA", rangemode: "tozero" },
         yaxis: { automargin: true, tickfont: { size: 11.5 }, ticksuffix: "  " },
         paper_bgcolor: "#FFFFFF",
         plot_bgcolor: "#FFFFFF",
@@ -2843,11 +2874,13 @@
       portfolio_waste_pct: Number($("#wiWastePct").value || 5),
       capex_azn: Number($("#wiCapex").value || 4000),
     };
-    return apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/mv`, {
+    const res = await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/mv`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
+    res._capex_sent = payload.capex_azn; // T28b: geri ödəmə qeydi üçün (sorğuya göndərilən dəyər)
+    return res;
   }
 
   function actStatusPill(st) {
@@ -2885,8 +2918,12 @@
         const gasNote =
           s.gas_bonus_azn > 0 ? ` (+${fmtNum(s.gas_bonus_azn)} AZN qaz sinerjisi)` : "";
         const pb = s.payback_months ? `Geri ödəmə: ${s.payback_months} ay` : "Geri ödəmə: —";
-        const nice = { konservativ: "Ehtiyatlı ssenari", baza: "Gözlənilən ssenari", tavan: "Maksimum potensial" }[s.key] || s.label;
-        const hint = String(s.label || "").includes("(") ? String(s.label).slice(String(s.label).indexOf("(")) : "";
+        // T28b: geri ödəmənin əsası — API-də capex_qeyd varsa o, yoxdursa sorğuya göndərilən investisiya
+        const capexNote = mv.capex_qeyd ? String(mv.capex_qeyd) : `fərziyyə: nümunə investisiya ${fmtNum(mv._capex_sent ?? 4000)} AZN`;
+        const nice = { konservativ: "Ehtiyatlı ssenari", baza: "Gözlənilən ssenari", tavan: "Yuxarı hədd" }[s.key] || s.label;
+        const hint = s.key === "tavan"
+          ? "bütün epizodlar hər il təkrarlansa"
+          : String(s.label || "").includes("(") ? String(s.label).slice(String(s.label).indexOf("(")) : "";
         return `
         <div class="kpi-tile ${cls}">
           <div class="kpi-label">${esc(nice)}</div>
@@ -2894,6 +2931,7 @@
           <div class="kpi-val ${s.key === "tavan" ? "red" : "green"}">${fmtNum(s.total_azn)} <span style="font-size:14px;">AZN/il</span></div>
           <div class="kpi-sub">${fmtNum(s.kwh)} kVt·s (${fmtNum(s.share_of_annual_pct, 1)}%)${esc(gasNote)}</div>
           <div class="kpi-sub">${pb} · ${fmtNum(s.co2_tonnes, 1)} t CO₂</div>
+          <div class="kpi-sub capex-note">${esc(capexNote)}</div>
         </div>`;
       })
       .join("");
@@ -3149,7 +3187,9 @@
     const eef = p.eef_20pct_analysis;
     // T28c: sahə yükləmə formasının defoltu (18 600 m²) ilə üst-üstə düşürsə — qeyd sarı
     const areaM2 = Number(state.dashboard && state.dashboard.building && state.dashboard.building.area_m2);
-    const areaDefault = Math.round(areaM2) === 18600;
+    // T28b: A və B binalarında sahə məlumdur — qeyd göstərilmir; digərlərində 18 600 m² (forma defoltu) → sarı
+    const areaKnownWs = ["a_binasi_2025", "b_binasi_demo"].includes(state.wsId);
+    const areaDefault = !areaKnownWs && Math.round(areaM2) === 18600;
     $("#passportComplianceBox").innerHTML = `
       <div class="chk-item" style="display:block;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -3161,12 +3201,14 @@
         <div style="margin-top:4px;color:#3D5245;">
           ${esc(p.law_359_reason)} · İllik ekvivalent: <strong>${fmtNum(p.ton_oil_equiv, 1)} ton n.e.</strong> (250 t n.e. həddi ilə müqayisə).
         </div>
-        <div class="area-note ${areaDefault ? "area-note-warn" : ""}">Sahə datasetdən və ya əl ilə daxil edilib; defolt 18 600 m²-dirsə dəqiqləşdirin${areaDefault ? ` (indi: ${fmtNum(areaM2)} m²)` : ""}.</div>
+        ${areaKnownWs ? "" : areaDefault
+          ? `<div class="area-note area-note-warn">Sahə forma defoltu ilə eynidir (${fmtNum(areaM2)} m²) — datasetdən və ya əl ilə dəqiqləşdirin.</div>`
+          : `<div class="area-note">Sahə datasetdən və ya əl ilə daxil edilib.</div>`}
       </div>
 
       <div class="chk-item" style="display:block;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong>NK Qərar №168 (09.06.2026) — Enerji effektivliyi informasiya sisteminin (EEİS) Əsasnaməsi</strong>
+          <strong>NK Qərar №168 — Enerji effektivliyi informasiya sisteminin (EEİS) Əsasnaməsi</strong>
           <span class="pill pill-blue">Məlumat hazırlığı</span>
         </div>
         <div style="margin-top:4px;color:#3D5245;">
@@ -3177,8 +3219,8 @@
       <div class="chk-item" style="display:block;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <strong>Qanun №998-IIIQ — Fərdi Məlumatların Mühafizəsi &amp; OT Kiber-Təhlükəsizlik</strong>
-          <span class="pill pill-green">✓ On-Prem / Sıfır PII</span>
         </div>
+        <div class="design-note">Dizayn prinsipi: analiz bina serverində (on-prem), fərdi məlumat emal olunmur — sertifikat deyil</div>
         <div style="margin-top:4px;color:#3D5245;">
           100% lokal mühərrik (xarici bulud/CDN yoxdur), yalnız aqreqasiya olunmuş bina doluluğu və yalnız-oxunan (read-only) sayğac telemetriyası.
         </div>
@@ -3654,6 +3696,15 @@
     window.Plotly.newPlot(el, data, layout, PLOT_CFG).then(() => {
       try { window.Plotly.Plots.resize(el); } catch (_e) {}
     });
+    if (gd.id === "chartMainTs") {
+      const TS_FS_TITLE = {
+        weekly: "Həftəlik sərfiyyat: faktiki və gözlənilən, kVt·s/həftə",
+        daily: "Gündəlik sərfiyyat: faktiki və gözlənilən, kVt·s/gün",
+        hourly: "Saatlıq güc: faktiki və gözlənilən, kVt",
+        residual: "Gündəlik artıq və qıtlıq, kVt·s/gün",
+      };
+      $("#fsTitle").textContent = fsState.alt ? "Saatlıq fərq: faktiki − gözlənilən, kVt" : TS_FS_TITLE[state.tsMode] || fsState.title;
+    }
     const alt = $("#fsAltBtn");
     if (alt && !alt.hidden) alt.textContent = fsState.alt ? "Gündəlik fərq" : "Saatlıq fərq (zoom)";
   }
@@ -3667,7 +3718,8 @@
     fsState.src = gd;
     fsState.alt = false;
     fsState.opener = opener || null;
-    $("#fsTitle").textContent = title || "";
+    fsState.title = title || "";
+    $("#fsTitle").textContent = fsState.title;
     $("#fsAltBtn").hidden = !(chartId === "chartMainTs" && state.tsMode === "residual" && state.dashboard);
     $("#fsOverlay").classList.add("open");
     document.documentElement.classList.add("fs-lock");

@@ -13,7 +13,7 @@ Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.p
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
 .venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
-python -m unittest discover -s tests    # 166 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
+python -m unittest discover -s tests    # 173 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
 python scripts/qizil_nusxe.py --muqayise  # nəticə dəyişməyibmi? → "FƏRQ YOX"
 python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
 python scripts/portfel_qur.py    # Nazirlik DEMO portfeli → data/portfel/ (bir dəfə, ~75 san)
@@ -122,6 +122,7 @@ Köhnə UI ehtiyat nüsxəsi: `_backup_ui_v1/` (gitignore-dadır, yalnız lokal)
 Görülüb: dizayn, oxunaqlılıq qatı; T1–T9; T10 (brauzer auditi düzəlişləri), T11 (EnerjiGöz mühərriki Voltİz-in içində, kor test 94.3%), T12 (kor test kartı). T13 (3D şəffaflıq qatı, saat-saat təkrar, tövsiyə kartı, komanda faylları, audit T13-0, what-if); T14 (P15 meyl göstərilir, WEEKEND mətni, lent; IPF T16-1-də geri alındı), T15 (final məşqi, oflayn quraşdırma); T16 (IPF geri, meyl tapıntısız saatlarda, balans nöqtəsi mətni); F1 (canlı sayğac axını, CUSUM, simulyator); T17+F3 (G1–G6 komanda faylları, norma paneli, tövsiyə/sensor kartları, what-if slayderi, qaz müqayisəsi); T17-0 (F1 düzəlişləri), T18 (CO₂ 0.384, katalog binadan asılı deyil, konsol katalogdan). 97 test. Ətraflı: `docs/HESABAT.md`.
 T19 (10.12 təhvil boru kəməri): ön yoxlama, TESLIM, PAKET, tüstü testi, məşq (3 dataset, 15/16 tapıldı), tag `teslim-hazir-0912`. 125 test.
 T20: qenaet-izah merge, TESLIM KhanVision formatı (5 vərəq, Qənaət CƏM A: 36 504 / 49 079 / 61 654 kVt·s = UI 4 563–7 707 AZN), NUMAYIS_BASLAT.bat, qırmızı komanda d1 KEÇDİ. 150 test.
+T22: `--tarix-formati auto|dmy|mdy|iso` (TESLIM.bat, cli.py, dataset_yoxla.py; `VOLTIZ_TARIX_FORMATI`), README_TESLIM (zip sınağı keçdi), təsnifat: tip dəyişmir, qonşu tip yaxındırsa eksportda Əminlik «aşağı» + «alternativ» (`teslim.alternativ_tip`). 173 test.
 T21 (qırmızı komanda AG Məşq 1): BUG-1 tarix parseri + qoruyucu, BUG-2 üst-üstə düşən saatlar, BUG-3 başlıq norm_text, BUG-5 maks ≤ ölçülən artıq, UI-1 dövr etiketi. 166 test.
 Qalır: `.env`-ə Telegram tokeni (dövrənin 2-ci addımı), №1 (həftəsonu) üçün tədbir/ölçmə, Python 3.12 quraşdırıcısı fleşkaya, real ekranda nümayiş məşqi; final sonrası P15/P16; qırmızı komandanın qalan datasetləri (hamisini_yoxla.ps1).
 Nümayiş axını: Hero → "İsraf haradan gəlir?" → №4 Çiller (3D fokus) → M&V "Tədbir işlədimi?" → Nazirlik Portfeli. Əvvəlcə `DEMO_HAZIRLA.bat` (server bağlı), sonra `VoltIz_BASLAT.bat`.

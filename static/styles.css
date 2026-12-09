@@ -244,7 +244,7 @@ tr.pf-off td { color: var(--ink-3); }
 .panel-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
 .panel-title { font-size: 15.5px; font-weight: 700; color: var(--ink); margin: 0; }
 .panel-subtitle { font-size: 12.5px; color: var(--ink-3); margin: 3px 0 0 0; }
-.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; } /* T28: Plotly eni sütunu sıxmasın */
 .grid-forensics { display: grid; grid-template-columns: 1.05fr 1.25fr; gap: 16px; align-items: start; }
 /* T10-3: sol siyahı uzun detal panelinin yanında boşluq qoymasın — ekranla birlikdə sürüşür */
 .grid-forensics > .panel:first-child { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
@@ -629,3 +629,70 @@ input[type=file]::file-selector-button {
 .wi-sl-val { font-weight: 700; color: var(--forest-700); margin-left: 6px; }
 .wi-sl-scale { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ink-3); }
 .wi-sl-out { margin-top: 6px; font-size: 13px; }
+
+/* ================= T28: SADƏ / ƏTRAFLI REJİM ================= */
+[hidden].status-chip, [hidden].icon-btn, [hidden].fs-btn, .btn[hidden] { display: none !important; }
+.mode-switch .seg-btn { padding: 6px 14px; font-size: 12.5px; }
+.mode-sade .only-full, .mode-etrafli .only-sade { display: none !important; }
+
+/* Sadə: izah mətnləri ⓘ balonunda; texniki sətirlər gizli */
+.mode-sade .panel-subtitle.sub-explain { display: none; }
+.mode-etrafli .howto-btn { display: none; }
+.mode-sade #railAshraeInfo,
+.mode-sade #wbLiveMeta .pill,
+.mode-sade #wbLiveSource,
+.mode-sade .live-tg,
+.mode-sade #teamFilesStatus,
+.mode-sade .btn-tg-card:disabled { display: none !important; }
+.mode-sade #mainNav .nav-btn[data-view="incidents"],
+.mode-sade #mainNav .nav-btn[data-view="passport"],
+.mode-sade #mainNav .nav-btn[data-view="stresstest"] { display: none; }
+.mode-sade .kpi-sub { white-space: nowrap; }
+
+.howto-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 8px;
+  border-radius: 50%; border: 1px solid var(--line); background: var(--surface-soft); color: var(--ink-2);
+  font: italic 700 11.5px/1 Georgia, "Times New Roman", serif; cursor: pointer; vertical-align: 2px; padding: 0;
+}
+.howto-btn:hover, .howto-btn[aria-expanded="true"] { background: var(--lime); border-color: var(--lime-strong); color: var(--forest-900); }
+.howto-pop {
+  position: fixed; z-index: 260; background: var(--forest-900); color: #fff; border-radius: 14px; padding: 12px 14px;
+  font-size: 13px; line-height: 1.5; box-shadow: var(--shadow-float);
+}
+.howto-pop[hidden] { display: none; }
+.howto-pop > b { display: block; color: var(--lime); font-size: 12px; letter-spacing: .04em; margin-bottom: 4px; }
+.howto-pop b { font-weight: 700; }
+.howto-pop .lg-dark, .howto-pop .lg-slate, .howto-pop .lg-terra, .howto-pop .lg-save { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Canlı sayğac: data yoxdursa Sadədə bir sətir */
+.live-idle { display: none; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 600; color: var(--ink-2); }
+.live-idle-dot { width: 8px; height: 8px; border-radius: 50%; background: #A3AFA6; }
+.mode-sade #wbLivePanel:not(.live-has-data) { padding: 12px 22px; }
+.mode-sade #wbLivePanel:not(.live-has-data) > :not(.live-idle) { display: none !important; }
+.mode-sade #wbLivePanel:not(.live-has-data) > .live-idle { display: flex; }
+
+/* ⤢ tam ekran düyməsi */
+.fs-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font-size: 15px; line-height: 1;
+  cursor: pointer; flex: 0 0 auto; padding: 0;
+}
+.fs-btn:hover, .fs-btn:focus-visible { background: var(--lime-soft); color: var(--forest-700); border-color: var(--lime-strong); }
+.panel-header > .fs-btn { margin-left: auto; }
+.panel-header > :not(:first-child):has(+ .fs-btn) { margin-left: auto; }
+.panel-header > :not(:first-child) + .fs-btn { margin-left: 0; }
+.chart-cap { position: relative; padding-right: 38px; }
+.chart-cap > .fs-btn { position: absolute; right: 0; top: 0; width: 28px; height: 28px; font-size: 14px; }
+
+/* Overlay */
+.fs-overlay { display: none; position: fixed; inset: 0; z-index: 400; background: rgba(6, 18, 11, .78); align-items: center; justify-content: center; }
+.fs-overlay.open { display: flex; }
+.fs-card { width: 95vw; height: 90vh; background: #fff; border-radius: 20px; display: flex; flex-direction: column; padding: 14px 18px 12px; box-shadow: 0 24px 80px rgba(0,0,0,.45); }
+.fs-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.fs-title { font-size: 17px; font-weight: 700; margin: 0; color: var(--ink); }
+.fs-tools { display: flex; align-items: center; gap: 8px; }
+.fs-close { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-soft); font-size: 22px; line-height: 1; cursor: pointer; color: var(--ink); }
+.fs-close:hover, .fs-close:focus-visible { background: var(--lime); }
+.fs-chart { flex: 1 1 auto; min-height: 0; width: 100%; }
+html.fs-lock, body.fs-lock { overflow: hidden !important; }
+

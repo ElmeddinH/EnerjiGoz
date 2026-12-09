@@ -96,6 +96,7 @@ NUMAYIS_BASLAT.bat teslim\<tarix_saat>
 - **Bir saat bir dəfə sayılır.** İki tapıntı eyni saatı tutarsa, böyük tapıntının payı dəyişmir. Kiçik tapıntıya yalnız həmin saatda
   ölçülən artığın (sayğac − baza modeli) böyüyün payından artıq qalan hissəsi yazılır. Ortaq saatın cəmi ölçülən artıqdan çox olmur.
   Kiçiyə heç nə qalmırsa, o ayrıca sətir olmur, böyük tapıntıya «əlaqəli səbəb» kimi yazılır. Hər ikisi «Analitik qeyd»də göstərilir.
+- **Fraqment birləşir.** Saatlarının ≥ 80%-i böyük tapıntının saatlarında olan və kVt·s-i onun 10%-indən az kiçik tapıntı ayrıca sətir olmur: kVt·s böyüyə əlavə olunur (cəm dəyişmir), «Analitik qeyd»də «əlaqəli: tip, N kVt·s».
 - **Pəncərənin sonu.** Mühərrik epizodu ehtiyatla bağlayır: sübut zəifləyən son günlər pəncərəyə düşməyə bilər, ona görə həcm həqiqi
   dəyərdən az çıxa bilər. Qırmızı komanda D9-da pəncərə 4 gün tez bağlanır (03.19, həqiqi son 03.23). Nəticədə həcm −16.4% çıxır,
   halbuki pəncərə içində ölçülən artığın hamısı tapıntıya daxildir. Pəncərə və həddlər dəyişdirilmir.

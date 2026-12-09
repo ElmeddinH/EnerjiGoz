@@ -1,7 +1,7 @@
 # Voltİz — vəziyyət, tarixçə və bilinən problemlər
 
 > Claude Code: sessiyanın əvvəlində bu faylı oxu. Problem düzələndə "Bilinən problemlər"də statusu yenilə; yeni qərar olanda "Qərarlar"a bir sətir əlavə et.
-> Son yenilənmə: 10.12.2026 (T24)
+> Son yenilənmə: 10.12.2026 (T27)
 
 ## 1. Tarixçə (qısa)
 | Tarix | Harada | Nə edildi |
@@ -34,6 +34,7 @@
 | 09.12 23:30 | Claude Code (VS Code) | T21 qırmızı komanda (AG Məşq 1): BUG-1 (076d2e7) tək tarix parseri `ingest.parse_datetimes` — GG.AA.İİİİ gün birinci, ISO açıq format, tanınmayan → mixed + xəbərdarlıq; fayl sırası qoruyucusu (precheck XƏTA, ingest `DATE_ORDER`). BUG-3 (23a0152) `_find_header_row` `norm_text` ilə. BUG-2 (64bf4d6) üst-üstə düşən saatlar bir dəfə (`forensics._dedup_overlap_hours`, mühərrik dəyişmir): D9 4 777 → 3 160, D14 gecə ailəsi 2 124 → 1 732; twin/mv_esco eyni maska (`finding_hours`). BUG-5 (8a12d1b) maks ≤ ölçülən artıq, A №1 6.8 / 67.0 → 6.8 / 14.8. UI-1 (1a83124) dövr etiketi illər fərqli olanda. Golden FƏRQ YOX, A qənaəti 36 504 / 49 079 / 61 654. 150 → 166 test |
 | 10.12 00:00 | Claude Code (VS Code) | T22: (1) 865f8a1 `--tarix-formati auto|dmy|mdy|iso` (TESLIM.bat, cli.py, dataset_yoxla.py; mühit `VOLTIZ_TARIX_FORMATI`), XƏTA mesajı hazır əmr verir; A auto = iso. (2) 345c3aa README_TESLIM: tarix formatı, port məşğul, məhdudiyyətlər. (3) 2edc55c zip sınağı: PAKET → boş qovluq → təmiz venv → TESLIM A → golden FƏRQ YOX, çıxış repo ilə bayt-bayt eyni; README-yə 2 addım. (4) sirr skanı (bütün branch-lar): təmiz. (5) 70bdeee təsnifat: tip `engine_eg/findings.py` `_cause`-da seçilir, ümumi qayda tapılmadı (D14 №2 saatlıq qalıqda dövr yoxdur; №5 yalnız temperatur zonası) → tip dəyişmir, eksportda «aşağı» + alternativ. 173 test |
 | 10.12 00:30 | Claude Code (VS Code) | T24: (1) 335334c BUG-2b — ortaq saatda yekun = max(p_big, min(p_big + p_small, M)), M = `forensics.measured_excess` (BUG-5 ölçüsü, teslim/twin də ondan); kiçik yalnız M > p_big saatda pay saxlayır, cəmi 0 → əlaqəli səbəb; `related`-də `kept_kwh` + `excluded`. **D9 dəyişmir (−16.4%)**: CYCLING 3 156 ≥ pəncərədəki ΣM 3 146, M > p_big saatı 0 — kəsir pəncərə sonundan (03.20–03.23, 720 kVt·s), mühərrik. (2) 52e5726 əminlik bir qatda: `forensics._apply_alternative_type` (CONSTANT ↔ CYCLING, ACF 0.15 ± 0.075 → «aşağı» + Sübut-da alternativ); D14 №2 UI = Excel «aşağı». Golden FƏRQ YOX, qırmızı komanda d1/d9/d11/d12/d14 həcm xətası dəyişməz, UI↔Excel (API) A/D9/D14 uyğun. 185 test |
+| 10.12 01:45 | Claude Code (VS Code) | T27: (1) 95bc4e6 fraqment — böyüyün saatları içində (≥ 80%) və < 10% kVt·s kiçik sətir böyüyə birləşir (`forensics._merge_fragments`, Σ eyni; d15 5 → 4, D14 9 → 9 — şərt ödənmir); (2) 41c9b97 .gitignore gelen/ gonder/; (3) 9b42b4e dataset_yoxla hazır əmrdə istifadəçinin yolu. 13/13, golden FƏRQ YOX, 193 test, tag teslim-1012 |
 
 ## 2. Qərarlar
 - Voltİz EnerjiGöz-dən **ayrı** məhsuldur; `main` (Streamlit EnerjiGöz) ilə birləşdirilmir. Branch: `voltiz-enterprise`.
@@ -61,6 +62,7 @@
 - Forensika → 3D vurğulama tapıntının `system` sahəsinə görədir; istisnalar `app.js → FINDING_SYSTEMS`-dədir (T4: `SIMUL_HC` → çiller + qazanxana, "isitmə və soyutma eyni anda"). Gün tipi tapıntının dövründən avtomatik seçilir; default görünüş Fasad, fokusda Daxili.
 - **P3 sürəti nəticəni dəyişmir — bit-bit eynidir.** Proses hovuzunda işçilər BLAS-ı 1 iş axını ilə işlədir, azaldılma əsas prosesdə orijinal sıra ilə gedir; model keşi JSON-dur (`float.hex`), yazmazdan əvvəl geri oxunuş yoxlanır. Yeni paket yoxdur (numba/polars yox), Cholesky yox.
 - Rejim datası işçilərə `initializer` ilə deyil, **paylaşılan yaddaşla** gedir: hovuz bir dəfə açılır, data isə hər rejimdə/hər datasetdə fərqlidir. Hər rejim axtarışı üçün data bir dəfə yazılır, tapşırıqda yalnız rejim açarı və (Th, Tc) gedir; işçi datanı bir dəfə köçürür və keşləyir.
+- **Fraqment (T27):** kiçik tapıntının saatlarının ≥ 80%-i böyüyün saatlarıdırsa (dedup-dan əvvəlki maska: dövr ∩ saatlar ∩ gün tipi — tarix pəncərəsi yox) və kVt·s < 10% → böyüyə birləşir (Σ eyni, «əlaqəli: …», № ardıcıl), `forensics._merge_fragments` (bir qat: UI = rəsmi cədvəl = Excel). Mühərrik/kor test xam `eg_rows` — təsir yoxdur.
 
 ## 3. Bilinən problemlər
 | # | Problem | Təsir | Status |

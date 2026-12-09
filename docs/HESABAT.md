@@ -661,3 +661,18 @@ OVERHEAT-ı qaytarmaq ikiqat sayma olardı. −16.4% mühərrikin epizodu 4 gün
 | A və B Əminlik | dəyişmir (test, golden) |
 | Kor test (`--engine enerjigoz`) | 94.3% / 90.2% / 0.10 — eyni |
 | Testlər | 185, `yoxla.py --tests` 0 xəta |
+
+## T27 — fraqment sətirlər + 2 kiçik düzəliş (10.12) · aşkarlama, hədd, pəncərə dəyişmir · golden FƏRQ YOX
+**1. Fraqment** (95bc4e6, `forensics._merge_fragments`, build_bundle-da imza qaydasından sonra — UI = rəsmi cədvəl = Excel): kiçik S, böyük B — S-in saatlarının ≥ 80%-i B-nin saatlarıdır (dedup-dan əvvəlki `hour_mask`: dövr ∩ saatlar ∩ gün tipi; tarix pəncərəsi yox — A №1 WEEKEND iş saatı tapıntılarını udmur) VƏ kVt·s(S) < 10% × kVt·s(B) → S-in kVt·s-i B-yə (Σ dəyişmir), B-nin «Analitik qeyd»/Sübut-unda «əlaqəli: tip, N kVt·s», № yenidən ardıcıl; UI-da «Daxil edilən kiçik tapıntı» sətri; Metod vərəqində «Fraqment». `tests/test_fraqment.py` (4).
+**2.** (41c9b97) `.gitignore`: `gelen/`, `gonder/`. **3.** (9b42b4e) `dataset_yoxla.py` hazır əmri istifadəçinin yolunu saxlayır («TESLIM.bat gelen\\x.xlsx»); TESLIM.bat orijinal arqumenti `VOLTIZ_DS_ARG`-a yazır.
+
+| Yoxlama | Nəticə |
+|---|---|
+| D14 sətir sayı (əvvəl → sonra) | 9 → 9: heç bir cüt şərti ödəmir. 07-07 «qısa sıçrayış» (64) mühərrikin çiller epizodundan (07-09–08-08) kənardadır — örtük 0%; NIGHT_AC «axşam» (48) ↔ «gecə» örtük 20%, EARLY_START (4) ↔ «gecə» 33% |
+| d15 sətir sayı (cavab faylı yox) | 5 → 4: №4 COOL_SETPOINT 62 kVt·s → №3 CYCLING (örtük 100%, 1.7%); Σ 13 254 kVt·s eyni; Qənaət CƏM 5 130 → 5 068 kVt·s (COOL_SETPOINT-in öz M&V ssenarisi idi); teslim_yoxla 0 XƏTA |
+| Qırmızı komanda d1–d12, d14 | 13/13 KEÇDİ, FP 0, həcm xətası əvvəlki kimi |
+| UI (API, ayrı baza) ↔ Excel: №, tarix, kVt·s, Əminlik | A 7/7, D14 9/9, d15 4/4 uyğun |
+| A / B | 7 / 3 sətir, golden FƏRQ YOX |
+| Kor test (`--engine enerjigoz`) | 94.3% / 90.2% / 0.10 — eyni (xam `eg_rows`, qat təsir etmir) |
+| Testlər | 193, `yoxla.py --tests` 0 xəta |
+

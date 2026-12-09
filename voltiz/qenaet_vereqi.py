@@ -5,8 +5,9 @@ Qənaət metodları (hər ikisi mövcud kodun nəticəsidir, yeni formul yoxdur)
                 (konservativ / baza). A 2025: cəmi 36 504 – 61 654 kVt·s.  Aşağı = konservativ, yuxarı = baza, mərkəz = orta.
   "enerjigoz" — EnerjiGöz `engine_eg/findings.py:619 savings()` → `avoided_konservativ / avoided_baza`
                 (main-də 49 273 / 79 905). `eg_qenaet_hesabla(bds)` onu hesablayır (mühərrik adapteri bu sütunları atır).
-Hər tapıntıya ssenari məlumatı çatmırsa (nə tapıntıda, nə `mv_data`/`eg_savings`-də): mərkəz = `waste_kwh` (texniki tavan),
-aşağı/yuxarı = ±30% (`FALLBACK_PAY`) — "Əminlik" xanasında "ssenari yoxdur" qeyd olunur.
+Tapıntıya ssenari məlumatı çatmırsa (nə tapıntıda, nə `mv_data`/`eg_savings`-də): qənaət xanaları "—", CƏM-ə daxil edilmir,
+"Əminlik" = "ssenari yoxdur — qənaətə daxil edilməyib". `waste_kwh` heç vaxt qənaət kimi işlənmir.
+`mv_data` yeni datasetdə də (tədbir aktı/DB boş) hər tapıntı üçün yaranır: `mv_esco` ep_rows-u tədbirdən asılı olmadan qurur.
 
 Tarif — `forensics.TARIFF_COMMERCIAL`; CO₂ — `config.CO2_KG_PER_KWH`; sensor qiyməti — `komanda.read_sensors` (data/norma/sensorlar.csv).
 """
@@ -23,7 +24,6 @@ from .izah import _get, num, tip_adi
 
 SHEET = "Qənaət"
 METODLAR = ("interval", "enerjigoz")
-FALLBACK_PAY = 0.30  # ssenari məlumatı yoxdursa: mərkəz ± 30%
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 TEDBIR_MAX = 160
 HEADERS = [
@@ -109,26 +109,28 @@ def qenaet_hesabla(tapintilar: list[Any] | None, metod: str = "interval", *, mv_
                   else eg_map.get((_date_key(_get(t, "start")), kod)))
         if sc:
             lo, hi = max(0.0, min(sc["cons"], sc["base"])), max(0.0, max(sc["cons"], sc["base"]))
-            mid, qeyd = (lo + hi) / 2.0, ""
+            mid = (lo + hi) / 2.0
         else:
-            lo, mid, hi = waste * (1 - FALLBACK_PAY), waste, waste * (1 + FALLBACK_PAY)
-            qeyd = "ssenari yoxdur"
+            lo = mid = hi = None
         sens = komanda.sensors_for(kod, sensors) if sensors else []
         sensor_azn = sum(num(s.get("texmini_qiymet_azn")) or 0.0 for s in sens)
         conf = str(_get(t, "confidence", "") or "").strip() or _DASH
         rows.append({
             "no": _get(t, "no"), "tip": tip_adi(kod), "kod": kod, "waste": waste,
-            "kwh": (lo, mid, hi), "azn": (lo * tarif, mid * tarif, hi * tarif),
-            "co2": mid * CO2_KG_PER_KWH / 1000.0,
+            "kwh": (lo, mid, hi),
+            "azn": (None, None, None) if sc is None else (lo * tarif, mid * tarif, hi * tarif),
+            "co2": None if sc is None else mid * CO2_KG_PER_KWH / 1000.0,
             "tedbir": _tedbir(kod, katalog), "sensor_azn": sensor_azn,
-            "payback": _payback(sensor_azn, mid * tarif),
-            "emin": conf + (f" ({qeyd})" if qeyd else ""), "ssenari_yox": not sc,
+            "payback": None if sc is None else _payback(sensor_azn, mid * tarif),
+            "emin": "ssenari yoxdur — qənaətə daxil edilməyib" if sc is None else conf, "ssenari_yox": sc is None,
         })
+    ok = [r for r in rows if not r["ssenari_yox"]]  # CƏM yalnız ssenarisi olan tapıntılardan
     cem = {
         "waste": sum(r["waste"] for r in rows),
-        "kwh": tuple(sum(r["kwh"][i] for r in rows) for i in range(3)),
-        "azn": tuple(sum(r["azn"][i] for r in rows) for i in range(3)),
-        "co2": sum(r["co2"] for r in rows), "sensor_azn": sum(r["sensor_azn"] for r in rows),
+        "kwh": tuple(sum(r["kwh"][i] for r in ok) for i in range(3)),
+        "azn": tuple(sum(r["azn"][i] for r in ok) for i in range(3)),
+        "co2": sum(r["co2"] for r in ok), "sensor_azn": sum(r["sensor_azn"] for r in ok),
+        "ssenarili": len(ok),
     }
     cem["payback"] = _payback(cem["sensor_azn"], cem["azn"][1])
     return {"metod": metod, "tarif": tarif, "rows": rows, "cem": cem}
@@ -164,8 +166,10 @@ def qenaet_vereqi_yaz(wb: Any, tapintilar: list[Any] | None, metod: str = "inter
         return ws
 
     def put(r: int, row: dict[str, Any], bold: bool = False) -> None:
-        vals = [row["no"] if row["no"] is not None else _DASH, row["tip"], row["waste"], *row["kwh"], *row["azn"], row["co2"],
-                row["tedbir"], row["sensor_azn"], row["payback"] if row["payback"] is not None else _DASH, row["emin"]]
+        d = lambda v: _DASH if v is None else v  # noqa: E731
+        no_sc = row.get("ssenari_yox", False)
+        vals = [d(row["no"]), row["tip"], row["waste"], *map(d, row["kwh"]), *map(d, row["azn"]), d(row["co2"]),
+                row["tedbir"], _DASH if no_sc else row["sensor_azn"], d(row["payback"]), row["emin"]]
         for i, v in enumerate(vals, 1):
             c = ws.cell(r, i, round(v, 2) if isinstance(v, float) else v)
             c.alignment = Alignment(vertical="top", wrap_text=(i in (2, 11, 14)))
@@ -187,8 +191,12 @@ def qenaet_vereqi_yaz(wb: Any, tapintilar: list[Any] | None, metod: str = "inter
 
 def _finish(ws: Any, h: dict[str, Any]) -> None:
     n = len(h["rows"]) + (2 if h["rows"] else 1)
-    ws.cell(n + 2, 1, f"Metod: {h['metod']} · tarif {h['tarif']:g} AZN/kVt·s · CO₂ {CO2_KG_PER_KWH:g} kq/kVt·s. "
-                      "Qənaət proqnozdur; səbəb fərziyyədir.").font = Font(italic=True, color="555555")
+    qeyd = ("Geri ödəmə yalnız monitorinq sensorlarının xərcinə görədir; təmir/avadanlıq xərci daxil deyil. "
+            "Aşağı/yuxarı = M&V konservativ/baza ssenarisi, mərkəz = orta. "
+            f"Tarif {h['tarif'] * 100:g} qəpik/kVt·s, CO2 {CO2_KG_PER_KWH:g} kq/kVt·s.")
+    if h["metod"] == "enerjigoz":
+        qeyd = qeyd.replace("M&V konservativ/baza", "EnerjiGöz konservativ/baza")
+    ws.cell(n + 2, 1, qeyd).font = Font(italic=True, color="555555")
     widths = [6, 26, 13, 15, 15, 15, 11, 11, 11, 9, 60, 13, 12, 22]
     for i, w in enumerate(widths, 1):
         ws.column_dimensions[ws.cell(1, i).column_letter].width = w

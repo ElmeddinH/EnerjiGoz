@@ -140,10 +140,34 @@ class TestVereqler(unittest.TestCase):
         self.assertEqual(h2["rows"][0]["kwh"], (300.0, 600.0, 900.0))
         self.assertTrue(h2["rows"][1]["ssenari_yox"])
 
-    def test_fallback_plus_minus_30(self) -> None:
-        h = qv.qenaet_hesabla([_t(kwh=1000.0)], "interval")
-        self.assertEqual(h["rows"][0]["kwh"], (700.0, 1000.0, 1300.0))
-        self.assertIn("ssenari yoxdur", h["rows"][0]["emin"])
+    def test_no_scenario_is_dash_and_excluded_from_total(self) -> None:
+        ts = [_t(1, "WEEKEND", 1000.0, avoided_cons_kwh=400.0, avoided_base_kwh=800.0), _t(2, "HEATER", 5000.0)]
+        h = qv.qenaet_hesabla(ts, "interval")
+        r = h["rows"][1]
+        self.assertTrue(r["ssenari_yox"])
+        self.assertEqual((r["kwh"], r["azn"], r["co2"], r["payback"]), ((None,) * 3, (None,) * 3, None, None))
+        self.assertEqual(r["emin"], "ssenari yoxdur — qənaətə daxil edilməyib")
+        self.assertEqual(h["cem"]["kwh"], (400.0, 600.0, 800.0))  # waste_kwh=5000 qənaət kimi işlənmir
+        self.assertEqual(h["cem"]["ssenarili"], 1)
+        wb = _build(ts)
+        q = wb["Qənaət"]
+        self.assertEqual([q.cell(3, c).value for c in (4, 5, 6, 7, 8, 9, 10, 13)], ["—"] * 8)
+        self.assertEqual(q.cell(3, 14).value, "ssenari yoxdur — qənaətə daxil edilməyib")
+        self.assertEqual(q.cell(4, 5).value, 600)  # CƏM
+        _assert_clean(self, wb)
+
+    def test_all_without_scenario(self) -> None:
+        h = qv.qenaet_hesabla([_t(kwh=1000.0), _t(2, "HEATER", 10.0)], "interval")
+        self.assertEqual(h["cem"]["kwh"], (0, 0, 0))
+        self.assertIsNone(h["cem"]["payback"])
+        _assert_clean(self, _build([_t(kwh=1000.0)]))
+
+    def test_footnote(self) -> None:
+        q = _build([_t()])["Qənaət"]
+        txt = [c.value for row in q.iter_rows() for c in row if c.value and str(c.value).startswith("Geri ödəmə yalnız")]
+        self.assertEqual(txt, ["Geri ödəmə yalnız monitorinq sensorlarının xərcinə görədir; təmir/avadanlıq xərci daxil deyil. "
+                               "Aşağı/yuxarı = M&V konservativ/baza ssenarisi, mərkəz = orta. "
+                               "Tarif 12.5 qəpik/kVt·s, CO2 0.384 kq/kVt·s."])
 
     def test_nan_none_unknown_type_and_az_letters(self) -> None:
         ts = [_t(1, "WEEKEND", float("nan")), _t(2, "YENI_TIP", None, confidence=None, waste_azn=None),

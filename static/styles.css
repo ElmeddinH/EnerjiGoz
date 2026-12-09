@@ -600,3 +600,32 @@ input[type=file]::file-selector-button {
 .live-tg { font-style: italic; }
 .live-source { margin: 10px 0 0; font-size: 12px; color: var(--ink-3); }
 @media (max-width: 1100px) { .live-grid { grid-template-columns: 1fr; } .live-feed { border-left: 0; padding-left: 0; } }
+
+/* T17: norma paneli, tövsiyə kartı (ətraflı, sensor, qaz), what-if slayderi */
+.nm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+.nm-group { border: 1px solid var(--line); border-radius: var(--r-md); padding: 12px 14px; background: var(--surface-soft); }
+.nm-head { margin-bottom: 26px; }
+.nm-bar { position: relative; height: 14px; border-radius: var(--pill); background: var(--canvas-2); margin: 0 0 10px; }
+.nm-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: var(--pill); }
+.nm-fill.ok { background: var(--save); }
+.nm-fill.high { background: var(--terra); }
+.nm-mark { position: absolute; top: -20px; bottom: -4px; transform: translateX(-50%); }
+.nm-mark i { position: absolute; left: 50%; top: 16px; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); }
+.nm-mark em { font-style: normal; font-size: 11px; font-weight: 700; color: var(--ink-2); white-space: nowrap; display: block; transform: translateY(-2px); }
+.nm-legend { font-size: 13px; }
+.nm-note { font-size: 12px; color: var(--ink-2); margin-top: 6px; }
+.nm-src { font-size: 11.5px; color: var(--ink-3); margin-top: 4px; }
+.nm-sub { margin-top: 12px; font-size: 13px; }
+.nm-sub ul { margin: 6px 0 0; padding-left: 18px; }
+.nm-sub li { margin-bottom: 4px; }
+.tv-more { border-bottom: 1px solid var(--line); padding: 5px 0; }
+.tv-more summary { cursor: pointer; color: var(--forest-600); font-weight: 600; font-size: 12.5px; }
+.tv-more .tv-row:last-child { border-bottom: 0; }
+.tv-sensor { margin-bottom: 6px; }
+.tv-gas { background: var(--amber-soft); border-radius: var(--r-sm); padding: 6px 8px; }
+.wi-slider { border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; margin-bottom: 10px; }
+.wi-slider input[type=range] { width: 100%; accent-color: var(--forest-600); }
+.wi-sl-head { font-size: 13.5px; }
+.wi-sl-val { font-weight: 700; color: var(--forest-700); margin-left: 6px; }
+.wi-sl-scale { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ink-3); }
+.wi-sl-out { margin-top: 6px; font-size: 13px; }

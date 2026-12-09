@@ -7,6 +7,7 @@ Sxem və nümunələr: docs/KOMANDA_FAYLLARI.md.
   data/norma/sensorlar.csv         israf_kodu, sensor, olcdu, yerlesme, texmini_qiymet_azn, menbe
   data/kalibrasiya/ferziyye.json   what-if diapazonları + menbe
   data/tovsiye/katalog.json        kod → {kime, ne_etmeli[], ne_vaxt, nece_yoxlanir, menbe}  (T13-3)
+  data/qaz/qaz_parametrleri.json   F3-mini: qaz tarifi, qazanxana səmərəliliyi, kVt·s/m³ + mənbələr (VOLTIZ_QAZ=0 söndürür)
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import csv
 import io
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +28,7 @@ NORM_FILE = Path("norma") / "cihaz_normalari.csv"
 SENSOR_FILE = Path("norma") / "sensorlar.csv"
 FERZIYYE_FILE = Path("kalibrasiya") / "ferziyye.json"
 KATALOG_FILE = Path("tovsiye") / "katalog.json"
+QAZ_FILE = Path("qaz") / "qaz_parametrleri.json"
 
 NORM_COLS = ["sistem_key", "gosterici", "norma_deyeri", "vahid", "menbe", "qeyd"]
 SENSOR_COLS = ["israf_kodu", "sensor", "olcdu", "yerlesme", "texmini_qiymet_azn", "menbe"]
@@ -99,8 +102,9 @@ def read_norms(data_dir: Path) -> dict[str, Any]:
             warnings.append(f"{path.name} sətir {i}: sistem_key '{r.get('sistem_key')}' tanınmır ({', '.join(SYSTEM_KEYS)}) — rədd edildi")
             rejected += 1
             continue
-        val = _num(r.get("norma_deyeri"))
-        if val is None:
+        raw = r.get("norma_deyeri", "")
+        val = _num(raw)
+        if raw and val is None:
             warnings.append(f"{path.name} sətir {i}: norma_deyeri rəqəm deyil — rədd edildi")
             rejected += 1
             continue
@@ -217,11 +221,146 @@ def norm_compare(norms: dict[str, Any], twin_data: dict[str, Any]) -> list[dict[
             "orta_vt_m2": (ann * 1000.0 / 8760.0 / area, ["olculub", "pay", "giris"]),
             "pik_kvt": (peaks.get(k), ["model", "pay"]),
         }.get(g, (None, []))
-        nv = it["norma_deyeri"]
+        nv = it["norma_deyeri"]  # None → "norma tapılmadı" (T17-1)
         out.append({**it, "sim_value": round(sim, 2) if sim is not None else None,
                     "diff_pct": round(100.0 * (sim - nv) / nv, 1) if sim is not None and nv else None,
                     "prov": {"sim_value": prov, "norma_deyeri": ["norma"], "diff_pct": prov + ["norma"] if prov else []}})
     return out
+
+
+# T17-2: "Norma ilə müqayisə" — illik kVt·s/m² üzrə. ECON 19-da fan + nasos + idarəetmə bir qrupdur:
+# ahu_vav normasını ahu_vav + boiler_pumps cəmi ilə müqayisə edirik. orta_vt_m2 sətirləri illiyə çevrilmir — yalnız mətn.
+NORM_GROUPS = [
+    {"key": "chiller_vrf", "label": "Soyutma (çiller/VRF)", "systems": ["chiller_vrf"], "note": ""},
+    {"key": "ahu_vav", "label": "Ventilyasiya + isitmə nasosları", "systems": ["ahu_vav", "boiler_pumps"],
+     "note": "ECON 19-da fan + nasos + idarəetmə birlikdədir — ona görə AHU və isitmə nasoslarının cəmi müqayisə olunur"},
+]
+NORM_TEXT_ONLY = "orta_vt_m2"
+
+
+def _norm_level(qeyd: str) -> str:
+    q = (qeyd or "").strip().lower()
+    if q.startswith("yaxşı"):
+        return "yaxşı təcrübə"
+    if q.startswith("tipik"):
+        return "tipik"
+    if q.startswith("normativ"):
+        return "normativ maksimum"
+    return ""
+
+
+def norm_panel(norms: dict[str, Any], twin_data: dict[str, Any]) -> dict[str, Any]:
+    """Bina üzrə "Norma ilə müqayisə" paneli. Simulyasiya dəyəri = faktiki illik × alt-sayğac payı ÷ sahə (equipment_table)."""
+    area = float(twin_data["building_meta"]["area_m2"]) or 1.0
+    eq = {r["system_key"]: float(r.get("annual_kwh", 0.0)) for r in twin_data.get("equipment_table", [])}
+    items = norms.get("items", [])
+    grouped = {s for g in NORM_GROUPS for s in g["systems"]}
+    groups = []
+    for g in NORM_GROUPS:
+        refs = [it for it in items if it["sistem_key"] == g["key"] and it["gosterici"] == "illik_kvts_m2" and it["norma_deyeri"] is not None]
+        if not refs:
+            continue
+        sim = sum(eq.get(s, 0.0) for s in g["systems"]) / area
+        refs = sorted(refs, key=lambda it: it["norma_deyeri"])
+        typical = max(it["norma_deyeri"] for it in refs)
+        groups.append({
+            "key": g["key"], "label": g["label"], "systems": g["systems"], "note": g["note"],
+            "sim_value": round(sim, 1), "unit": "kVt·s/m²·il",
+            "norms": [{"value": it["norma_deyeri"], "level": _norm_level(it["qeyd"]), "menbe": it["menbe"], "qeyd": it["qeyd"]} for it in refs],
+            "below_typical": sim <= typical,
+            "prov": {"sim_value": ["olculub", "pay", "giris"], "norms": ["norma"]},
+        })
+    text_only = [{"sistem_key": it["sistem_key"], "value": it["norma_deyeri"], "vahid": it["vahid"], "level": _norm_level(it["qeyd"]),
+                  "menbe": it["menbe"], "qeyd": it["qeyd"]}
+                 for it in items if it["gosterici"] == NORM_TEXT_ONLY and it["norma_deyeri"] is not None]
+    not_found = [{"sistem_key": it["sistem_key"], "gosterici": it["gosterici"], "qeyd": it["qeyd"], "in_group": it["sistem_key"] in grouped}
+                 for it in items if it["norma_deyeri"] is None]
+    if not groups:
+        title = ""
+    elif all(g["below_typical"] for g in groups):
+        title = "İllik həcm normadan yaxşıdır — israf vaxtdadır (gecə/həftəsonu)"
+    else:
+        title = "İllik həcm tipik normadan yüksəkdir — sistemlərin özünə baxmaq lazımdır"
+    return {"title": title, "groups": groups, "text_only": text_only, "not_found": not_found,
+            "note": "Normalar Böyük Britaniya / ABŞ ofisləri üçündür (mənbəyə bax); Bakının isti yayı soyutma yükünü artırır. "
+                    "Bizim dəyər — faktiki illik sərfiyyatın alt-sayğac payı ilə bölünməsidir (simulyasiya), m²-yə bölünüb."}
+
+
+# T17-4: sensor qiyməti — vahid qiymət, quraşdırmasız, AMB məzənnəsi ilə 09.12.2026
+SENSOR_PRICE_NOTE = "vahid qiymət, quraşdırmasız, AMB 09.12.2026"
+SENSOR_NO_PRICE = "mövcud BMS nöqtəsi"
+SENSORS_PER_CARD = 2
+
+
+def sensors_for(code: str, sensors: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{**s, "price_text": (f"≈ {s['texmini_qiymet_azn']:.0f} AZN ({SENSOR_PRICE_NOTE})" if s["texmini_qiymet_azn"] is not None
+                                 else SENSOR_NO_PRICE)}
+            for s in sensors if s["israf_kodu"] == code][:SENSORS_PER_CARD]
+
+
+# F3-mini: qaz parametrləri (yalnız HEATER kartı üçün). İsitmə nasoslarının elektrik kVt·s-i QAZA ÇEVRİLMİR.
+QAZ_KEYS = ("qaz_tarifi_azn_m3", "qaz_kvts_per_m3")
+
+
+def qaz_enabled() -> bool:
+    return os.environ.get("VOLTIZ_QAZ", "1").strip().lower() not in ("0", "false", "no", "yox")
+
+
+def read_qaz(data_dir: Path) -> dict[str, Any]:
+    path = Path(data_dir) / QAZ_FILE
+    if not path.exists():
+        return {**_status(path, [], []), "values": {}}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig") or "{}")
+    except Exception as exc:  # noqa: BLE001
+        return {**_status(path, [], [f"{path.name}: JSON oxunmadı ({exc})"]), "status": "xeta", "values": {}}
+    warnings: list[str] = []
+    vals: dict[str, Any] = {}
+    for k in QAZ_KEYS:
+        v = _num(data.get(k))
+        if v is None or v <= 0:
+            warnings.append(f"{path.name}: '{k}' müsbət rəqəm olmalıdır")
+        vals[k] = v
+    eff = data.get("qazanxana_seb_eff") if isinstance(data.get("qazanxana_seb_eff"), dict) else {}
+    vals["eta"] = _num(eff.get("tipik"))
+    if vals["eta"] is None or not 0 < vals["eta"] <= 1.1:
+        warnings.append(f"{path.name}: 'qazanxana_seb_eff.tipik' 0–1.1 aralığında olmalıdır")
+    for k in ("tarif_menbe", "seb_menbe", "kvts_menbe"):
+        if not str(data.get(k) or "").strip():
+            warnings.append(f"{path.name}: '{k}' boşdur")
+    if warnings:
+        for w in warnings:
+            LOG.warning("komanda faylı: %s", w)
+        return {**_status(path, [], warnings), "status": "xeta", "values": {}}
+    vals["eta_variants"] = {k: _num(v) for k, v in eff.items()}
+    vals["menbe"] = {"tarif": data["tarif_menbe"], "seb": data["seb_menbe"], "kvts": data["kvts_menbe"]}
+    if data.get("co2_kq_per_m3") is not None:
+        vals["co2_kq_per_m3"] = _num(data.get("co2_kq_per_m3"))
+        vals["menbe"]["co2"] = str(data.get("co2_menbe") or "")
+    return {**_status(path, list(QAZ_KEYS), []), "values": vals}
+
+
+def heater_gas(waste_kwh: float, tariff_azn: float, qaz: dict[str, Any]) -> dict[str, Any] | None:
+    """F3-mini: fərdi elektrik qızdırıcısının istiliyi ↔ qazanxana istiliyi (fərziyyə).
+    Qızdırıcılar söndürülsə otaq yenə qazanxana ilə isidilməlidir: xalis qənaət alt = X·(tarif − qaz_tarifi/(η·kVt·s/m³)), üst = X·tarif."""
+    v = qaz.get("values") or {}
+    if not v or not tariff_azn:
+        return None
+    gas_heat = v["qaz_tarifi_azn_m3"] / (v["eta"] * v["qaz_kvts_per_m3"])
+    x = float(waste_kwh)
+    return {
+        "x_kwh": round(x, 1),
+        "el_heat_azn_kwh": round(tariff_azn, 3),
+        "gas_heat_azn_kwh": round(gas_heat, 4),
+        "eta": v["eta"],
+        "ratio": round(tariff_azn / gas_heat, 1),
+        "net_low_azn": round(x * (tariff_azn - gas_heat), 1),
+        "net_high_azn": round(x * tariff_azn, 1),
+        "text": (f"Elektrik qızdırıcının istiliyi {tariff_azn:.3f} AZN/kVt·s, qazanxana istiliyi ≈{gas_heat:.3f} "
+                 f"(η={v['eta']:.2f}) — {tariff_azn / gas_heat:.1f}× baha"),
+        "menbe": v["menbe"],
+        "prov": {"net_low_azn": ["olculub", "ferziyye"], "net_high_azn": ["olculub"], "gas_heat_azn_kwh": ["ferziyye"]},
+    }
 
 
 def team_files(data_dir: Path, twin_data: dict[str, Any] | None = None, finding_codes: list[str] | None = None) -> dict[str, Any]:
@@ -229,13 +368,16 @@ def team_files(data_dir: Path, twin_data: dict[str, Any] | None = None, finding_
     sensors = read_sensors(data_dir)
     ferz = read_ferziyye(data_dir)
     kat = read_katalog(data_dir)
+    qaz = read_qaz(data_dir)
     codes = set(finding_codes or [])
     return {
         "files": {"cihaz_normalari": {k: v for k, v in norms.items() if k != "items"},
                   "sensorlar": {k: v for k, v in sensors.items() if k != "items"},
                   "ferziyye": {k: v for k, v in ferz.items() if k != "values"},
-                  "katalog": {k: v for k, v in kat.items() if k != "items"}},
+                  "katalog": {k: v for k, v in kat.items() if k != "items"},
+                  "qaz": {k: v for k, v in qaz.items() if k != "values"}},
         "norms": norm_compare(norms, twin_data) if twin_data else [],
+        "norm_panel": norm_panel(norms, twin_data) if twin_data else None,
         "sensors": [s for s in sensors["items"] if not codes or s["israf_kodu"] in codes],
         "ferziyye": ferz.get("values", {}),
         "ferziyye_menbe": ferz.get("menbe", ""),
@@ -251,6 +393,8 @@ def recommendation_cards(findings: list[Any], mv_data: dict[str, Any], data_dir:
     """T13-3: hər tapıntı üçün işçi kartı. Mətn: data/tovsiye/katalog.json (menbe doludursa), yoxdursa Voltİz kataloqu.
     Gözlənilən qənaət — M&V-nin ehtiyatlı–gözlənilən ssenarisi (episode_breakdown), yeni rəqəm yoxdur."""
     kat = read_katalog(data_dir)
+    sensors = read_sensors(data_dir)["items"]
+    qaz = read_qaz(data_dir) if qaz_enabled() else {}
     tariff = float(mv_data.get("tariff_azn") or 0.0)
     ep = {r["no"]: r for r in mv_data.get("episode_breakdown", [])}
     cards = []
@@ -276,10 +420,13 @@ def recommendation_cards(findings: list[Any], mv_data: dict[str, Any], data_dir:
             "qoruyucu_qayda": cat.get("guardrail", f.guardrail), "menbe": e.get("menbe", ""),
             "source": {"kime": kime_src, "ne_etmeli": todo_src, "ne_vaxt": when_src, "nece_yoxlanir": check_src},
             "waste_kwh": round(float(f.waste_kwh), 1),
+            "sensors": sensors_for(f.code, sensors),
+            "qaz": heater_gas(f.waste_kwh, tariff, qaz) if (f.code == "HEATER" and qaz) else None,
             "saving": None if cons is None else {
                 "cons_kwh": cons, "base_kwh": base,
                 "cons_azn": round(cons * tariff, 1), "base_azn": round((base or 0.0) * tariff, 1),
             },
             "prov": {"waste_kwh": ["olculub"], "saving": ["olculub", "model"]},
         })
-    return {"katalog": {k: v for k, v in kat.items() if k != "items"}, "cards": cards}
+    return {"katalog": {k: v for k, v in kat.items() if k != "items"}, "cards": cards, "qaz_enabled": qaz_enabled(),
+            "sensor_price_note": SENSOR_PRICE_NOTE}

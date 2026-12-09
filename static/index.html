@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Voltİz Enterprise — Analitik Enerji İş Masası &amp; IPMVP M&amp;V</title>
-  <link rel="stylesheet" href="/static/styles.css?v=27" />
+  <link rel="stylesheet" href="/static/styles.css?v=28" />
   <script src="/static/vendor/plotly.min.js"></script>
   <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js","three/addons/":"/static/vendor/three/addons/"}}</script>
 </head>
@@ -377,6 +377,17 @@
             </div>
           </div>
 
+          <!-- T17-2: norma ilə müqayisə (data/norma/cihaz_normalari.csv) -->
+          <div class="panel" id="normPanelCard">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Norma ilə müqayisə</h2>
+                <p class="panel-subtitle" id="normPanelTitle">Avadanlıq qruplarının illik sərfiyyatı (kVt·s/m²·il) ↔ normativ</p>
+              </div>
+            </div>
+            <div id="normPanelBody" class="muted">Yüklənir…</div>
+          </div>
+
           <div class="panel" id="sensorPlanCard">
             <div class="panel-header">
               <div>
@@ -720,6 +731,6 @@
     <div class="boot-status" id="bootStatus">Fiziki baza modeli qurulur…</div>
     <div class="boot-foot">ENERGY &amp; AI HACKATHON 2026 · ON-PREM</div>
   </div>
-  <script src="/static/app.js?v=35"></script>
+  <script src="/static/app.js?v=36"></script>
 </body>
 </html>

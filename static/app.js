@@ -537,6 +537,7 @@
           if (state.wsId !== wsId) return;
           state.komanda = km;
           renderSensorPlan();
+          renderNormPanel();
           return apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/whatif`);
         })
         .then((wi) => {
@@ -2063,7 +2064,7 @@
     const sys = nd.system;
     const norms = sys ? ((state.komanda && state.komanda.norms) || []).filter((n) => n.sistem_key === sys) : [];
     const normHtml = !sys ? "" : norms.length
-      ? norms.map((n) => `<div class="ex-norm">${esc(n.gosterici)}: Simulyasiya ${n.sim_value === null ? "hesablanmır" : `<b>${fmtNum(n.sim_value, 1)}</b> ${provChips(n.prov.sim_value)}`} · Norma <b>${fmtNum(n.norma_deyeri, 1)} ${esc(n.vahid)}</b> ${provChips(["norma"])} <small>(${esc(n.menbe)})</small>${n.diff_pct === null ? "" : ` · Fərq: <b>${n.diff_pct > 0 ? "+" : ""}${fmtNum(n.diff_pct, 1)}%</b>`}</div>`).join("")
+      ? norms.map((n) => `<div class="ex-norm">${esc(n.gosterici)}: Simulyasiya ${n.sim_value === null ? "hesablanmır" : `<b>${fmtNum(n.sim_value, 1)}</b> ${provChips(n.prov.sim_value)}`} · Norma ${n.norma_deyeri === null ? `<b>tapılmadı</b> <small>(${esc(n.qeyd || n.menbe)})</small>` : `<b>${fmtNum(n.norma_deyeri, 1)} ${esc(n.vahid)}</b> ${provChips(["norma"])} <small>(${esc(n.menbe)})</small>`}${n.diff_pct === null ? "" : ` · Fərq: <b>${n.diff_pct > 0 ? "+" : ""}${fmtNum(n.diff_pct, 1)}%</b>`}</div>`).join("")
       : `<div class="ex-norm muted">Norma: komanda faylı gözlənilir (data/norma/cihaz_normalari.csv)</div>`;
     body.innerHTML = `
       <div class="ex-head"><b>${esc(nodeTitle(id))}</b>${nd.in_sum ? "" : ` <small>(mərtəbələrdəki payların cəmi — ayrıca sayılmır)</small>`}</div>
@@ -2307,6 +2308,38 @@
     }).join("") + `<small class="muted">Sxem: docs/KOMANDA_FAYLLARI.md · fayl yoxdursa heç nə uydurulmur</small>`;
   }
 
+  // T17-2: Norma ilə müqayisə (/komanda → norm_panel). Rəqəmlər API-dən; orta_vt_m2 normaları yalnız mətnlə.
+  const SYS_AZ = { chiller_vrf: "Çiller/VRF", ahu_vav: "AHU/VAV", boiler_pumps: "İsitmə nasosları", heaters_plugs: "Qızdırıcılar/rozetkalar", lighting_it: "İşıq/İT", server_ac: "Server soyutması" };
+  function renderNormPanel() {
+    const body = $("#normPanelBody");
+    const ttl = $("#normPanelTitle");
+    if (!body) return;
+    const np = state.komanda && state.komanda.norm_panel;
+    if (!np || !(np.groups || []).length) {
+      body.innerHTML = `<div class="muted">Norma: komanda faylı gözlənilir (data/norma/cihaz_normalari.csv) — Voltİz norma uydurmur.</div>`;
+      return;
+    }
+    if (ttl && np.title) ttl.innerHTML = `<b>${esc(np.title)}</b>`;
+    const lvl = (l) => (l ? `<small class="muted">${esc(l)}</small>` : "");
+    const groups = np.groups.map((g) => {
+      const maxV = Math.max(g.sim_value, ...g.norms.map((n) => n.value)) * 1.08 || 1;
+      const marks = g.norms.map((n) => `<span class="nm-mark" style="left:${((100 * n.value) / maxV).toFixed(1)}%" title="${esc(`${n.level}: ${n.value} — ${n.menbe}`)}"><i></i><em>${fmtNum(n.value, 0)}</em></span>`).join("");
+      return `<div class="nm-group">
+        <div class="nm-head"><b>${esc(g.label)}</b> <small class="muted">${g.systems.map((x) => esc(SYS_AZ[x] || x)).join(" + ")}</small></div>
+        <div class="nm-bar"><span class="nm-fill ${g.below_typical ? "ok" : "high"}" style="width:${((100 * g.sim_value) / maxV).toFixed(1)}%"></span>${marks}</div>
+        <div class="nm-legend">Bizdə: <b>${fmtNum(g.sim_value, 1)} ${esc(g.unit)}</b> ${provChips(g.prov.sim_value)} · Norma: ${g.norms.map((n) => `<b>${fmtNum(n.value, 0)}</b> ${lvl(n.level)}`).join(" / ")} ${provChips(["norma"])}</div>
+        ${g.note ? `<div class="nm-note">${esc(g.note)}</div>` : ""}
+        <div class="nm-src">Mənbə: ${esc([...new Set(g.norms.map((n) => n.menbe))].join("; "))}</div>
+      </div>`;
+    }).join("");
+    const txt = (np.text_only || []).map((t) => `<li><b>${esc(SYS_AZ[t.sistem_key] || t.sistem_key)}</b>: ${fmtNum(t.value, 2)} ${esc(t.vahid)} ${lvl(t.level)} — <small>${esc(t.qeyd)}</small> <small class="muted">(${esc(t.menbe)})</small></li>`).join("");
+    const nf = (np.not_found || []).map((t) => `<li><b>${esc(SYS_AZ[t.sistem_key] || t.sistem_key)}</b>: norma tapılmadı${t.in_group ? " (yuxarıdakı qrupa daxildir)" : ""} — <small>${esc(t.qeyd)}</small></li>`).join("");
+    body.innerHTML = `<div class="nm-grid">${groups}</div>
+      ${txt ? `<div class="nm-sub"><b>Güc sıxlığı normaları</b> <small class="muted">(Vt/m² — illiyə çevrilmir, yalnız məlumat üçün)</small><ul>${txt}</ul></div>` : ""}
+      ${nf ? `<div class="nm-sub"><b>Norması tapılmayan qruplar</b><ul>${nf}</ul></div>` : ""}
+      <p class="muted" style="font-size:12px;margin:8px 0 0">${esc(np.note)}</p>`;
+  }
+
   // Tövsiyə kartı (T13-3): /tovsiye
   function renderTovsiye(f) {
     const box = $("#fdTovsiye");
@@ -2320,14 +2353,25 @@
     const src = (k) => `<small class="tv-src">${esc(c.source[k])}</small>`;
     const sv = c.saving;
     const tgOn = !!tv.telegram_configured;
+    const todo = c.ne_etmeli || [];
+    const sens = c.sensors || [];
+    const qz = c.qaz;
+    const qzTip = qz ? [`Tarif: ${qz.menbe.tarif}`, `Səmərəlilik: ${qz.menbe.seb}`, `kVt·s/m³: ${qz.menbe.kvts}`].join(" | ") : "";
     box.innerHTML = `<div class="tv-card">
       <div class="tv-row"><span class="tv-k">Kimə</span><span><b>${esc(c.kime)}</b> ${src("kime")}</span></div>
-      <div class="tv-row"><span class="tv-k">Nə etməli</span><span><ol>${(c.ne_etmeli || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ol>${src("ne_etmeli")}</span></div>
       <div class="tv-row"><span class="tv-k">Nə vaxt</span><span>${esc(c.ne_vaxt || "—")} ${src("ne_vaxt")}</span></div>
-      <div class="tv-row"><span class="tv-k">Necə yoxlanır</span><span>${esc(c.nece_yoxlanir)} ${src("nece_yoxlanir")}</span></div>
+      <div class="tv-row"><span class="tv-k">İlk addım</span><span>${esc(todo[0] || "—")} ${src("ne_etmeli")}</span></div>
+      <details class="tv-more"><summary>ətraflı</summary>
+        ${todo.length > 1 ? `<div class="tv-row"><span class="tv-k">Sonrakı addımlar</span><span><ol start="2">${todo.slice(1).map((x) => `<li>${esc(x)}</li>`).join("")}</ol></span></div>` : ""}
+        <div class="tv-row"><span class="tv-k">Necə yoxlanır</span><span>${esc(c.nece_yoxlanir)} ${src("nece_yoxlanir")}</span></div>
+        <div class="tv-row"><span class="tv-k">Mənbə</span><span><small>${c.menbe ? esc(c.menbe) : "komanda faylı gözlənilir (data/tovsiye/katalog.json → menbe)"}</small></span></div>
+      </details>
+      ${sens.length ? `<div class="tv-row"><span class="tv-k">Bunu birbaşa ölçən sensor</span><span>${sens.map((x) => `<div class="tv-sensor"><b>${esc(x.sensor)}</b> — ${esc(x.olcdu)}<br><small>${esc(x.yerlesme)}</small> · <b>${esc(x.price_text)}</b> ${x.texmini_qiymet_azn === null ? "" : provChips(["norma"])}</div>`).join("")}</span></div>` : ""}
+      ${qz ? `<div class="tv-row tv-gas"><span class="tv-k">Qazla müqayisə</span><span><span class="prov prov-ferziyye" tabindex="0" title="${esc(qzTip)}">fərziyyə</span> ${esc(qz.text)}.<br>
+        Qızdırıcılar söndürülsə otaq yenə qazanxana ilə isidilir — <b>xalis qənaət ≈ ${fmtNum(qz.net_low_azn)}–${fmtNum(qz.net_high_azn)} AZN</b> <small class="muted">(${fmtNum(qz.x_kwh)} kVt·s israf üzrə; alt həd — qazanxana istiliyi çıxılır)</small> ${tip(qzTip)}</span></div>` : ""}
       <div class="tv-row"><span class="tv-k">Tədbir görülsə</span><span>${sv ? `gözlənilən qənaət (proqnoz): <b>${fmtNum(sv.cons_kwh)}–${fmtNum(sv.base_kwh)} kVt·s</b> · ≈ ${fmtNum(sv.cons_azn)}–${fmtNum(sv.base_azn)} AZN ${provChips(["olculub", "model"])} <small>M&V ssenariləri: ehtiyatlı–gözlənilən; ölçülmüş qənaət deyil</small>` : "—"}</span></div>
       <div class="tv-foot"><button class="btn btn-sm btn-tg-card" data-fno="${c.no}" ${tgOn ? "" : 'disabled title="Telegram qoşulmayıb (administrator tokeni təyin etməlidir)"'}>Telegram-a göndər</button>
-      ${c.menbe ? `<small>Mənbə: ${esc(c.menbe)}</small>` : `<small class="muted">Kataloq mənbəsi: komanda faylı gözlənilir (data/tovsiye/katalog.json → menbe)</small>`}</div>
+      <small class="muted">${esc(c.source.ne_etmeli)}</small></div>
     </div>`;
     const btn = box.querySelector(".btn-tg-card");
     if (btn && tgOn) {
@@ -2361,11 +2405,34 @@
     const rows = w.rows.map((r) => `<tr><td>${esc(r.label)} ${r.delta_c > 0 ? "+" : "−"}${fmtNum(Math.abs(r.delta_c), 1)} °C <small class="muted">(xarici temperatur)</small>${r.from_team_file ? ` ${provChips(["norma"])}` : ""}</td>
       <td style="font-weight:700;color:${r.delta_kwh < 0 ? "#2E7D4F" : "#B8502F"}">${r.delta_kwh > 0 ? "+" : "−"}${fmtNum(Math.abs(r.delta_kwh))} kVt·s/il</td>
       <td>${r.delta_azn > 0 ? "+" : "−"}${fmtNum(Math.abs(r.delta_azn))} AZN/il</td><td>${r.delta_pct > 0 ? "+" : "−"}${fmtNum(Math.abs(r.delta_pct), 2)}%</td><td>${provChips(r.prov.delta_kwh)}</td></tr>`).join("");
+    const sl = Object.entries(w.slider || {});
+    const fmtD = (v, digits = 0) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${fmtNum(Math.abs(v), digits)}`;
+    const sliderHtml = sl.map(([key, x]) => {
+      const i0 = x.values.findIndex((v) => v.delta_c === 0);
+      return `<div class="wi-slider" data-key="${esc(key)}">
+        <div class="wi-sl-head"><b>${esc(x.label)}</b> <span class="wi-sl-val"></span> <small class="muted">(xarici temperatur)</small></div>
+        <input type="range" min="0" max="${x.values.length - 1}" step="1" value="${i0 < 0 ? 0 : i0}" aria-label="${esc(x.label)}">
+        <div class="wi-sl-scale"><span>${fmtD(x.min, 1)} °C</span><span>hədlər: komanda faylı ${provChips(x.prov.range)}</span><span>${fmtD(x.max, 1)} °C</span></div>
+        <div class="wi-sl-out"></div></div>`;
+    }).join("");
     box.innerHTML = `<div class="whatif-badge">MODEL PROQNOZU — ÖLÇÜLMƏYİB</div>
       ${w.thermostat_note ? `<p class="whatif-thermo"><span class="prov prov-ferziyye">fərziyyə</span> ${esc(w.thermostat_note)}</p>` : ""}
-      <table class="data-table"><thead><tr><th>Dəyişiklik</th><th>İllik istehlak dəyişir</th><th>Dəyəri</th><th>Faiz</th><th>Mənşə</th></tr></thead><tbody>${rows}</tbody></table>
+      ${sl.length ? `${sliderHtml}<p class="whatif-thermo"><span class="prov prov-ferziyye">fərziyyə</span> ${esc(w.slider_note)}</p>`
+        : `<table class="data-table"><thead><tr><th>Dəyişiklik</th><th>İllik istehlak dəyişir</th><th>Dəyəri</th><th>Faiz</th><th>Mənşə</th></tr></thead><tbody>${rows}</tbody></table>`}
       <p class="muted" style="font-size:12px;margin:8px 0 0">${esc(w.note)} Baza: ${fmtNum(w.base_kwh)} kVt·s/il ${provChips(w.prov.base_kwh)}. ${esc(w.schedule_note)}
       ${state.komanda && state.komanda.ferziyye && Object.keys(state.komanda.ferziyye).length ? "" : " Komandanın diapazon faylı gözlənilir (data/kalibrasiya/ferziyye.json)."}</p>`;
+    box.querySelectorAll(".wi-slider").forEach((el) => {
+      const x = w.slider[el.dataset.key];
+      const inp = el.querySelector("input");
+      const upd = () => {
+        const v = x.values[Number(inp.value)];
+        el.querySelector(".wi-sl-val").textContent = `${fmtD(v.delta_c, 1)} °C`;
+        el.querySelector(".wi-sl-out").innerHTML = v.delta_c === 0 ? `<span class="muted">Dəyişiklik yoxdur — baza ${fmtNum(w.base_kwh)} kVt·s/il</span>`
+          : `İllik istehlak: <b style="color:${v.delta_kwh < 0 ? "#2E7D4F" : "#B8502F"}">${fmtD(v.delta_kwh)} kVt·s/il</b> · ${fmtD(v.delta_azn)} AZN/il · ${fmtD(v.delta_pct, 2)}% ${provChips(x.prov.delta_kwh)}`;
+      };
+      inp.addEventListener("input", upd);
+      upd();
+    });
     const lim = w.g14.limits;
     const regs = Object.entries(w.g14.regimes || {});
     g.innerHTML = `<table class="data-table"><thead><tr><th>Rejim</th><th>CV(RMSE) ${tip("cvrmse")}</th><th>NMBE ${tip("nmbe")}</th><th>R²</th><th>Saat</th><th>G14</th></tr></thead><tbody>

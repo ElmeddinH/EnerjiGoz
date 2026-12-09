@@ -173,3 +173,13 @@ Qərarlar: forensika qızıl nüsxə dəyişikliyi (T13-0 WEEKEND) QƏBUL; düym
 - ✅ T16-2 Model meyli yalnız tapıntısız saatlarda (n < 10 → göstərmə); HESABAT əvvəl/sonra (ən böyük 5 saat).
 - ✅ T16-3 What-if mətni: "setpoint" → "balans nöqtəsi (xarici temperatur)" + izah sətri; rəqəmlər dəyişmir.
 - ✅ F1 Canlı sayğac axını: POST/GET /api/workspaces/{id}/live (SQLite live cədvəli), onlayn CUSUM (σ təmiz qalıq std, k 0.5σ, h 5σ), xəbərdarlıq → İnsident → Telegram; simulyator scripts/canli_sayqac.py + CANLI_SAYQAC.bat; UI (İş Masası, "CANLI" nişanı, 72 saat qrafik, lent); tests/test_live.py; HESABAT: gecikmə 3 növ, yanlış xəbərdarlıq.
+
+## T17 + F3-mini — G1–G6 komanda faylları (9.12) · mühərrikə toxunma · qızıl nüsxə FƏRQ YOX · kor test dəyişməz
+- ✅ T17-1 Yükləyicilər + sxem yoxlaması; boş norma_deyeri → "norma tapılmadı" (0 yox).
+- ✅ T17-2 "Norma ilə müqayisə" paneli: çiller 21.0 ↔ 14/31; AHU+nasoslar 23.3 ↔ 30/60; orta_vt_m2 yalnız mətn.
+- ✅ T17-3 Tövsiyə kartı katalog.json-dan (15 kod): kimə + nə vaxt + ilk addım, "ətraflı"; fərqlər HESABAT-da.
+- ✅ T17-4 "Bunu birbaşa ölçən sensor" (1–2 sətir, ≈ X AZN / mövcud BMS nöqtəsi).
+- ✅ T17-5 What-if slayderi (hədlər ferziyye.json), "termostat 1 °C ≈ balans nöqtəsi 1 °C" mətni.
+- ✅ F3-mini HEATER kartında qaz müqayisəsi (VOLTIZ_QAZ), X=1000 → 89.2/125.0 AZN.
+- ⏸ CO₂ 0.632 → 0.384: mənbəsizdir, amma M&V qızıl nüsxəsini dəyişir (yalnız CO₂ sahələri) — istifadəçi qərarı gözlənilir.
+

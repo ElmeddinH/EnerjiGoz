@@ -1,7 +1,16 @@
 {
-  "_izah": "Şablon: dəyərləri komanda doldurur, 'menbe' məcburidir. Sxem: docs/KOMANDA_FAYLLARI.md",
-  "menbe": "",
-  "soyutma_setpoint_c": null,
-  "isitme_setpoint_c": null,
-  "is_qrafiki_saat": null
+  "menbe": "ANSI/ASHRAE Standard 55-2023; EN 16798-1:2019 (Kat. II); ASHRAE Guideline 36-2021 (5.4.6); ANSI/ASHRAE Standard 62.1 (IC 62.1-2010-3); 2021 IECC (C403.4.2.3); GSA PBS 1000.8A/P100 (2023); AzDTN 2.7-4 / DÜİST 30494-2011; Hoyt et al. (2015); Roussac et al. (2010)",
+  "soyutma_setpoint_c": {
+    "min": -1.0,
+    "max": 2.0
+  },
+  "isitme_setpoint_c": {
+    "min": -1.0,
+    "max": 1.0
+  },
+  "is_qrafiki_saat": {
+    "min": -0.5,
+    "max": 3.0
+  },
+  "qeyd": "Sapmalar 21 °C isitmə / 24 °C soyutma bazasına görədir (A binasının faktiki setpointi datasetdə yoxdur). is_qrafiki_saat: -0.5 = axşam HVAC-ı ən çox 30 dəq tez dayandırmaq (ASHRAE 62.1 IC 62.1-2010-3); +3.0 = Optimal Start 08:00-dan ən çox 3 saat əvvəl başlaya bilər (ASHRAE G36). Termostat 1 °C → balans nöqtəsi ≈1 °C sürüşür (stasionar istilik balansı; iş saatlarında; çoxzonalı VAV üçün empirik əmsal TAPILMADI)."
 }

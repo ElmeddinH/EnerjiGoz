@@ -1,0 +1,14 @@
+{
+  "qaz_tarifi_azn_m3": 0.285,
+  "tarif_menbe": "Azərbaycan Respublikası Tarif (qiymət) Şurasının 29.12.2024 tarixli 18 nömrəli Qərarı (02.01.2025-dən qüvvədə; 30.12.2025 tarixli 8 nömrəli Qərarla edilən əlavələrlə, 01.01.2026-dan qüvvədə), bənd 4.2.5 — Qeyri-əhali: Digər sahələr (285,0 AZN/1000 m³, ƏDV daxil); sabit tarif bənd 6.2: 3,0 AZN/ay (sənaye qaz qurğusu)",
+  "qazanxana_seb_eff": {
+    "tipik": 0.83,
+    "kondensasiyali": 0.99,
+    "kohne": 0.73
+  },
+  "seb_menbe": "NCV bazisinə uyğunlaşdırılmış (f=0.901, SEAI DEAP Cədvəl 4.18; IEA NCV=0.9×GCV): tipik 0.83 (75% GCV, EN 15316-4-1 CENSE Cədvəl P.1; UK SAP 10.2 Cədvəl 4b: 74% GCV); kondensasiyalı 0.99 (89% HHV/GCV, NH DOE 2026 — 39 kommersiya qazanı saha ölçməsi; ErP 813/2013 min 86% GCV = 95.4% NCV); köhnə 0.73 (66% GCV, UK SAP 10.2 Cədvəl 4b, 1979–1997; EN 15316-4-1 CENSE köhnə: 60% GCV = 66.6% NCV)",
+  "qaz_kvts_per_m3": 9.6,
+  "kvts_menbe": "DSK Enerji Balansı 2023–2025 (004_1.5.xls) və IEA Gas Documentation (Aprel 2025): Azərbaycan orta GCV 39 060 kC/m³ (15 °C) × 0.9 (NCV/GCV) = 35.154 MC/m³ (9.765 kVt·s/m³) ÷ 1.0174 (Energetika Nazirliyi 21.04.2025 tarixli 3-15/3-2-234/2025 saylı Əmri, GOST 17310-2002: 20 °C çevirməsi) = 34.553 MC/m³ = 9.598 kVt·s/m³ (2024–2025 yataq diapazonu: 9.25–10.35 kVt·s/m³)",
+  "co2_kq_per_m3": 1.94,
+  "co2_menbe": "2006 IPCC Guidelines for National Greenhouse Gas Inventories (Vol. 2, Ch. 1 Table 1.4 & Ch. 2 Table 2.4; 2019 Refinement dəyişməz saxlayıb): 56 100 kq CO₂/TC (NCV; 95% Cİ: 54 300–58 300) × 34.553×10⁻⁶ TC/m³ (20 °C) = 1.938 kq CO₂/m³ (95% Cİ: 1.88–2.01 kq CO₂/m³)"
+}

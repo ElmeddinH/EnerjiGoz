@@ -210,16 +210,18 @@ class TestWasteMap(unittest.TestCase):
                 self.assertEqual(c["saving"]["cons_kwh"], ep[f.no]["avoided_cons_kwh"])
                 self.assertEqual(c["saving"]["base_kwh"], ep[f.no]["avoided_base_kwh"])
 
-    def test_07_katalog_template_is_copy(self) -> None:
-        """Repodakı şablon: mövcud kodlar mövcud checklist mətnləri ilə, menbe boş, yeni rəqəm yoxdur."""
-        kat = json.loads((ROOT / "data" / "tovsiye" / "katalog.json").read_text(encoding="utf-8"))
-        for code, cat in forensics.FAULT_CATALOG.items():
-            self.assertIn(code, kat)
-            self.assertEqual(kat[code]["ne_etmeli"], cat["checklist"])
-            self.assertEqual(kat[code]["kime"], cat["owner"])
-            self.assertEqual(kat[code]["menbe"], "")
+    def test_07_katalog_team_file_wins(self) -> None:
+        """T17-3: repodakı katalog komanda faylıdır (G1–G6): 15 kod, mənbəli; kartda katalog mətni Voltİz kataloqunu üstələyir."""
         st = komanda.read_katalog(ROOT / "data")
-        self.assertEqual(st["status"], "sablon")
+        self.assertEqual(st["status"], "oxundu")
+        self.assertEqual(set(st["items"]), set(forensics.FAULT_CATALOG))
+        mv = mv_esco.compute_mv_and_passport(self.bds, self.model, self.bundle)
+        out = komanda.recommendation_cards(self.bundle.findings, mv, ROOT / "data")
+        for c in out["cards"]:
+            e = st["items"][c["code"]]
+            self.assertEqual(c["kime"], e["kime"])
+            self.assertEqual(c["ne_etmeli"], e["ne_etmeli"])
+            self.assertEqual(c["source"]["ne_etmeli"], "komanda faylı")
 
 
 class TestTeamFiles(unittest.TestCase):
@@ -301,7 +303,7 @@ class TestReplayApi(unittest.TestCase):
             tv = requests.get(f"{base}/tovsiye", timeout=60).json()
             self.assertTrue(tv["cards"])
             km = requests.get(f"{base}/komanda", timeout=60).json()
-            self.assertEqual(set(km["files"]), {"cihaz_normalari", "sensorlar", "ferziyye", "katalog"})
+            self.assertEqual(set(km["files"]), {"cihaz_normalari", "sensorlar", "ferziyye", "katalog", "qaz"})
             wi = requests.get(f"{base}/whatif", timeout=60)
             self.assertEqual(wi.status_code, 200)
             self.assertTrue(wi.json()["rows"])

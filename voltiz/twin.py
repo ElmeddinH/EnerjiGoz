@@ -606,6 +606,7 @@ def replay(series: dict[str, Any], floors: int, start: str | None, days: int) ->
 # T13-5: what-if (yalnız model proqnozu — yeni fit yox) və ASHRAE G14 kartı
 # ---------------------------------------------------------------------------
 WHATIF_STEPS = (-2.0, -1.0, 1.0, 2.0)  # UI ssenari addımları, °C (ferziyye.json diapazonu varsa onun min/max-ı əlavə olunur)
+WHATIF_SLIDER_STEP = 0.5  # °C; slayder hədləri data/kalibrasiya/ferziyye.json-dan (T17-5)
 G14_HOURLY = {"cvrmse_pct_max": 30.0, "nmbe_pct_abs_max": 10.0}  # baseline.py-dəki ashrae_pass meyarı ilə eyni
 
 
@@ -638,9 +639,26 @@ def whatif(model: BaselineModel, hourly: pd.DataFrame, tariff_azn: float, ranges
                         "delta_kwh": round(new - base, 0), "delta_azn": round((new - base) * tariff_azn, 0),
                         "delta_pct": round(100.0 * (new - base) / base, 2) if base else 0.0,
                         "prov": {"delta_kwh": ["model", "ferziyye"], "delta_azn": ["model", "ferziyye"], "delta_pct": ["model", "ferziyye"]}})
+    # T17-5: slayder — hədlər yalnız komanda faylından (ferziyye.json); fayl yoxdursa slayder yoxdur
+    slider = {}
+    for key, label, kw in (("soyutma_setpoint_c", "Soyutma balans nöqtəsi", "dtc"), ("isitme_setpoint_c", "İsitmə balans nöqtəsi", "dth")):
+        rg = ranges.get(key)
+        if not rg:
+            continue
+        lo, hi = float(rg["min"]), float(rg["max"])
+        grid = sorted({round(x, 2) for x in np.arange(lo, hi + 1e-9, WHATIF_SLIDER_STEP)} | {lo, hi, 0.0})
+        vals = []
+        for d in grid:
+            new = base if d == 0 else total(**{kw: d})
+            vals.append({"delta_c": d, "delta_kwh": round(new - base, 0), "delta_azn": round((new - base) * tariff_azn, 0),
+                         "delta_pct": round(100.0 * (new - base) / base, 2) if base else 0.0})
+        slider[key] = {"label": label, "min": lo, "max": hi, "step": WHATIF_SLIDER_STEP, "values": vals,
+                       "prov": {"delta_kwh": ["model", "ferziyye"], "range": ["norma"]}}
     return {
         "base_kwh": round(base, 0),
         "rows": out,
+        "slider": slider,
+        "slider_note": "termostat 1 °C ≈ balans nöqtəsi 1 °C (iş saatları, fiziki yaxınlaşma)",
         "note": "Model proqnozu, ölçülməyib. Balans nöqtəsi — xarici temperatur həddi, termostat setpointi deyil; əmsallar dəyişmir (yeni fit yoxdur).",
         "thermostat_note": ("Otaq termostatının təsirini ölçmək üçün daxili temperatur sensoru lazımdır; burada balans nöqtəsinin "
                             "sürüşməsi termostat dəyişikliyinin təqribi kimi götürülür (fərziyyə)."),

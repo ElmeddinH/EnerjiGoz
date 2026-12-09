@@ -466,3 +466,36 @@ Tapılmayan: 9101 freon sızması 16.08–10.09 (2 373 kVt·s, kiçik). ±30%-d�
 A, sistem üzrə illik pay (alt-sayğac → simulyasiya əvvəl → sonra): çiller 32.6% → 25.7% → 32.2%; AHU 21.8 → 26.9 → 21.9; qazanxana 14.3 → 11.0 → 14.4; qızdırıcılar 12.5 → 13.2 → 12.6; işıq/İT 10.4 → 13.2 → 10.4; server 8.5 → 9.9 → 8.5.
 
 Yan təsir (açıq yazılır): payı düzəltmək üçün IPF yay saatlarında çillerin payını artırır, digər sistemləri sıxır. A, yay iş günü 14:00 (Σ = 494.7 kVt dəyişmir): çiller 395.5 → 449.0, AHU 52.3 → 23.6, işıq/İT 23.4 → 10.2, server 9.9 → 4.7 kVt. Aylıq orta diapazon genişlənir (məs. işıq/İT 10.7–26.6 → 6.7–24.7 kVt). Səbəb: fiziki şablon formaları ilə alt-sayğac payları tam uyğun deyil, IPF fərqi saatlara yayır. Bu, simulyasiyadır (SİMULYASİYA nişanı qalır); geri qaytarmaq bir commit-dir. Çiller node-u (3D): gözlənilən 288 832 → 361 612 kVt·s, israf indeksi 18.3% → 14.6%; mərtəbə indeksləri A 1.26/4.18 → 1.48/4.97%. Dashboard/forensics/incidents/mv qızıl nüsxəsi FƏRQ YOX.
+
+### T15-3 — Yekun (09.12, 14:10) · tag `final-0912`
+Ardıcıllıq: `yoxla.py --tests` 0 xəta (76 test, 217 san) → köhnə server (10:02-dən köhnə kodla işləyirdi) dayandırıldı → `scripts/demo_hazirla.py` (köhnə baza `data/_arxiv/voltiz_20261209_140446.db`, A 7 / B 3 tapıntı, №3 və №4 tədbirlə — M&V "təsdiqləndi", 5/7 epizodda sayğac normala qayıtdı) → server `.venv` ilə yenidən açıldı, `yoxla.py` canlı serverdə 0 xəta → push → tag.
+
+| Commit | Tapşırıq |
+|---|---|
+| 3991ce0 | NOVBETI: T14/T15 + qərarlar; HESABAT T13-5 hash-i ae370fe |
+| 0c2e69a | T14-1 P15: model meyli göstərilir (kəhrəba nişan > 5%) |
+| 87e7ea4 | T14-2 P1: WEEKEND sübut mətni — iki orta qrafiklə eyni seçimdən |
+| acf25f5 | T14-3 P1: təkrarda israf paylanması ölçüldü (dəyişmədi, səbəb yuxarıda) + "epizod üzrə paylanma" nişanı |
+| 8f5a3cf | T14-4 P2: hadisə lenti — pəncərədə ilk/son görünmə |
+| 125e22e | T15-1: final məşqi (final_mesq.py, FINAL_MESQ.bat) |
+| 910bc27 | T15-2 P11: oflayn quraşdırma |
+| dc39a51 | T14-5 P2: IPF — illik pay ≤ 0.5 p.b. |
+| (bu commit) | T15-3: yekun, VEZIYYET, NOVBETI |
+
+| Yoxlama | Nəticə |
+|---|---|
+| Testlər | 76/76 OK, `yoxla.py --tests` 0 xəta (1 xəbərdarlıq: Telegram tokeni boşdur) |
+| Qızıl nüsxə | dashboard / incidents / mv FƏRQ YOX bütün gün; forensics yalnız WEEKEND sübut mətni (T14-2, icazəli); twin yeni açarlar (T14-1) və IPF (T14-5, icazəli) |
+| Rəsmi rəqəm (A) | 7 tapıntı, 93 964 kVt·s (7.8%), ≈11 746 AZN — dəyişməyib |
+| Kor test (EnerjiGöz mühərriki, 70 ssenari) | tapma 94.3%, ±30% 90.2%, yanlış sətir 0.10/ssenari (T11; aşkarlama mühərriki T14-də dəyişmədi) |
+| Final məşqi (3 görünməmiş bina, 14 nasazlıq) | tapıldı 13 (93%), ±30% 12 (86%), yanlış sətir 2; keşsiz cli.py ≤ 19.9 san |
+| Oflayn quraşdırma | təmiz venv `--no-index` → 18 paket, server /api/health 200 |
+
+Açıq risklər:
+1. P2 — Telegram tokeni `.env`-də yoxdur: hero dövrəsinin 2-ci addımı (məsula getdi) ✓ olmur. Yalnız istifadəçi yaza bilər.
+2. P4 — №1 Həftəsonu üçün tədbir/ölçmə yoxdur ("davam edir"); nümayişdə №4 istifadə olunur.
+3. P15 — baza modelinin axşam meyli (A, iş günü 20–23: +7…9%) — UI-da göstərilir, düzəliş final sonrası.
+4. P16 — №1-in kVt·s-i (20 340) Voltİz modelinin ölçülən artığından 4.5× böyükdür; təkrarda "epizod üzrə paylanma" nişanı.
+5. T14-5 yan təsiri — IPF yay saatlarında çiller payını artırır (14:00: 449 kVt, işıq/İT 10 kVt); simulyasiyadır, geri qaytarmaq bir commit (dc39a51).
+6. Python 3.12 quraşdırıcısı oflayn paketə daxil deyil — fleşkaya ayrıca.
+7. 3D və portfelin insan gözü ilə brauzer yoxlaması və nümayiş məşqi — headless Edge ekran görüntüləri ilə yoxlanılıb, real ekranda məşq qalır.

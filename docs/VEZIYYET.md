@@ -27,6 +27,7 @@
 | 09.12 08:20 | Claude Code (VS Code) | T11 (5c3abde): P1 Variant C — EnerjiGöz aşkarlama mühərriki `voltiz/engine_eg/` + `voltiz/engine.py`; kor test 94.3 / 90.2 / 0.10; A 93 964 kVt·s = main; qızıl nüsxə və portfel yeniləndi; Canlı Sınaq Ssenari 2 komanda qərarı ilə dəyişdi (P14). Testlər 52 → 61 |
 | 09.12 09:00 | Claude Code (VS Code) | T12 (55ebb75): Canlı Sınaq-da kor test kartı (`/api/kor-test` ← `data/kor_test.json`). Testlər 61 → 63. `demo_hazirla.py` yenidən (A №3, №4 tədbirlə), server EnerjiGöz mühərriki ilə açıq |
 | 09.12 10:45 | Claude Code (VS Code) | T13 (Nurlan müəllim): 3D şəffaflıq — indeks tapıntılardan (sabitlər silindi), hər dəyərdə mənşə, klik → "necə alındı", saat-saat təkrar (`/replay`), tövsiyə kartı, komanda faylları (364d8ff); T13-0 audit: simulyasiya hər saat baza modelinə uzlaşır, WEEKEND bir ad bir rəqəm, "indi/canlı" auditi, M&V faktiki faiz (eca151f); T13-5 what-if + G14. Testlər 63 → 76 |
+| 09.12 14:10 | Claude Code (VS Code) | T14 (claude.ai qərarları): P15 model meyli göstərilir, WEEKEND sübut mətni eyni seçimlə, təkrarda israf paylanması ölçüldü (P16), hadisə lenti pəncərə qaydası, IPF illik pay ≤ 0.5 p.b.; T15: final məşqi (3 görünməmiş bina: 13/14 tapıldı), oflayn quraşdırma sınağı (P11 həll), DEMO_HAZIRLA, tag `final-0912` |
 
 ## 2. Qərarlar
 - Voltİz EnerjiGöz-dən **ayrı** məhsuldur; `main` (Streamlit EnerjiGöz) ilə birləşdirilmir. Branch: `voltiz-enterprise`.

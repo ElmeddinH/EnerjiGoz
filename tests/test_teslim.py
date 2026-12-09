@@ -460,6 +460,27 @@ class TestPaketSkan(unittest.TestCase):
         self.assertFalse(any("ok.py" in f for f in found))
 
 
+class TestPaketTerkibi(unittest.TestCase):
+    """T29: tərtibatçı/AI agent iş qeydləri paketə düşmür; README.md və README_TESLIM.md qalır."""
+
+    def test_dev_fayllari_yoxdur(self) -> None:
+        import subprocess
+        if not subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip():
+            self.skipTest("git repozitoriyası yoxdur")
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            z = Path(td) / "p.zip"
+            cp = subprocess.run([sys.executable, str(ROOT / "scripts" / "paket.py"), "--out", str(z)], cwd=ROOT,
+                                capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(cp.returncode, 0, cp.stderr)
+            with zipfile.ZipFile(z) as zf:
+                names = {n[len("voltiz/"):] for n in zf.namelist()}
+        for x in ("CLAUDE.md", "docs/HESABAT.md", "docs/VEZIYYET.md", "docs/KONTEKST.md", "GIT_BAGLA.bat", "VSCode_AC.bat"):
+            self.assertNotIn(x, names)
+        self.assertFalse(any(n.startswith((".claude/", ".vscode/")) for n in names))
+        for x in ("README.md", "README_TESLIM.md", "VERSION", "server.py", "cli.py"):
+            self.assertIn(x, names)
+
+
 class TestVersiyaZip(unittest.TestCase):
     """T23: paket.py zip-ə VERSION yazır; .git olmayan (zip-dən açılmış) nüsxədə TESLIM-in run_log-unda commit hash var."""
 

@@ -110,3 +110,4 @@ NUMAYIS_BASLAT.bat teslim\<tarix_saat>
 - Ehtimal olunan səbəb fərziyyədir və sahədə yoxlanmalıdır. 3D əkiz və avadanlıq bölgüsü simulyasiyadır, ölçmə deyil.
 - Telegram bildirişi istəyə bağlıdır və yalnız lokal `.env` faylındakı tokenlə işləyir. `.env` paketə daxil deyil.
 - Sabitlər mənbələri ilə birlikdə `voltiz/config.py`-dadır (CO₂ 0.384 kq/kVt·s, UNFCCC IFI v3.2). Tarif 0.125 AZN/kVt·s-dir.
+- İnkişaf AI kod agentləri ilə aparılıb; arxitektura, metod, yoxlama və nəticələr komandanındır.

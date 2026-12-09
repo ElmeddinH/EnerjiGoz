@@ -5,7 +5,7 @@
     PAKET.bat
 
 Paketə yalnız commit olunmuş fayllar düşür (.gitignore-dakılar — .env, data/voltiz.db, logs/, .venv/, wheels/ — onsuz da yoxdur);
-əlavə olaraq tərtibatçı mühiti (.claude/, .vscode/) çıxarılır. T23: zip-ə `voltiz/VERSION` yazılır (commit, commit tarixi,
+əlavə olaraq tərtibatçı mühiti və iş qeydləri çıxarılır (`DEV_ONLY`: .claude/, .vscode/, CLAUDE.md, docs/HESABAT.md, docs/VEZIYYET.md, docs/KONTEKST.md, GIT_BAGLA.bat, VSCode_AC.bat — T29). T23: zip-ə `voltiz/VERSION` yazılır (commit, commit tarixi,
 versiya, branch, paketləmə vaxtı) — .git olmayan nüsxədə run_log `git_commit`-i oradan oxuyur (`teslim.version_info`). Skan: qadağan olunmuş adlar (.env, *.db, server.log, venv, açar faylları)
 və məzmunda token/açar nümunələri (Telegram bot tokeni, ENERJIGOZ_TG_TOKEN=<dəyər>, özəl açar, GitHub/AWS/Anthropic açarları).
 Çıxış kodu: 0 hazır, 2 DAYAN (sirr və ya qadağan fayl tapıldı), 1 git xətası.
@@ -24,7 +24,10 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = "voltiz/"
-EXCLUDE = [":(exclude).claude", ":(exclude).vscode"]
+# T29: tərtibatçı/AI agent iş qeydləri paketə düşmür (README.md və README_TESLIM.md qalır)
+DEV_ONLY = [".claude", ".vscode", "CLAUDE.md", "docs/HESABAT.md", "docs/VEZIYYET.md", "docs/KONTEKST.md",
+            "GIT_BAGLA.bat", "VSCode_AC.bat"]
+EXCLUDE = [f":(exclude){x}" for x in DEV_ONLY]
 
 FORBIDDEN_NAME = re.compile(r"(^|/)(\.env|\.env\.local|server\.log[\.\d]*|client_errors(\.old)?\.log|id_rsa|id_ed25519)$"
                             r"|\.(db|db-wal|db-shm|sqlite3?|pem|key|pfx|p12)$|(^|/)(\.venv|venv|env|wheels|__pycache__|logs)/", re.I)
@@ -98,6 +101,8 @@ def main() -> int:
     with zipfile.ZipFile(out, "a", compression=zipfile.ZIP_DEFLATED) as zf:  # T23: versiya faylı
         zf.writestr(f"{PREFIX}VERSION", version_text(commit))
     found, files = scan(out)
+    dev = [n for n, _ in files if any(n == x or n.startswith(x + "/") for x in DEV_ONLY)]
+    found += [f"tərtibatçı faylı (DEV_ONLY): {n}" for n in dev]  # T29: pathspec işləməsə belə paket getmir
     if found:
         out.unlink(missing_ok=True)
         print("DAYAN: paketdə sirr və ya qadağan fayl tapıldı — zip silindi:", file=sys.stderr)

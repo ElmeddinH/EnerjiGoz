@@ -570,12 +570,47 @@ def hour_mask(hourly: pd.DataFrame, start: Any, end: Any, hours: Any, wd_in: boo
     return (in_period & in_hours & in_type).to_numpy()
 
 
+def measured_excess(hourly: pd.DataFrame) -> np.ndarray:
+    """Ölçülən artıq saat-saat: max(0, sayğac − baza modeli) (T21 BUG-5). Bir funksiya — üst-üstə düşmə qaydası (T24 BUG-2b),
+    Excel maks kVt (teslim.orta_maks_kw) və 3D saat-saat paylanma (twin.finding_waste_series) eyni ölçünü işlədir."""
+    return np.clip(hourly["res"].to_numpy(float), 0.0, None)
+
+
+def _hour_runs(hourly: pd.DataFrame, mask: np.ndarray) -> list[list[Any]]:
+    """Bool maska → ardıcıl saat blokları [["YYYY-MM-DDTHH", saat sayı], ...] (related-də yığcam saxlamaq üçün)."""
+    ts = pd.to_datetime(hourly["ts"]).to_numpy()[mask]
+    runs: list[list[Any]] = []
+    prev = None
+    for t in ts:
+        if prev is not None and t - prev == np.timedelta64(1, "h"):
+            runs[-1][1] += 1
+        else:
+            runs.append([f"{pd.Timestamp(t):%Y-%m-%dT%H}", 1])
+        prev = t
+    return runs
+
+
+def _runs_mask(hourly: pd.DataFrame, runs: list[list[Any]]) -> np.ndarray:
+    ts = pd.to_datetime(hourly["ts"])
+    out = np.zeros(len(hourly), dtype=bool)
+    for s, n in runs:
+        a = pd.Timestamp(s)
+        out |= ((ts >= a) & (ts < a + pd.Timedelta(hours=int(n)))).to_numpy()
+    return out
+
+
 def overlap_excluded(hourly: pd.DataFrame, f: Any) -> np.ndarray:
-    """T21 BUG-2: tapıntıdan çıxılmış (başqa tapıntıda sayılmış) üst-üstə düşən saatlar. `related`-də `overlap_hours` olan
-    sətirlər həmin başqa tapıntının dövr/saat/gün tipini saxlayır — maska ondan yenidən qurulur."""
+    """T21 BUG-2 / T24 BUG-2b: tapıntıdan tam çıxılmış (başqa tapıntıda sayılmış) üst-üstə düşən saatlar. `related`-də
+    `excluded` — kiçik tapıntının heç nə saxlamadığı saatlar (ölçülən artıq böyüyün payından çox deyil); ölçülən artıq
+    çox olan ortaq saatlar kiçiyin maskasında qalır (orada qalan kVt·s ona aiddir). Köhnə sxem (`excluded` yoxdur):
+    başqa tapıntının dövr/saat/gün tipi."""
     out = np.zeros(len(hourly), dtype=bool)
     for r in getattr(f, "related", None) or []:
-        if r.get("overlap_hours"):
+        if not r.get("overlap_hours"):
+            continue
+        if "excluded" in r:
+            out |= _runs_mask(hourly, r["excluded"])
+        else:
             out |= hour_mask(hourly, r["start"], r["end"], r.get("hours"), r.get("wd_in", True), r.get("nw_in", True))
     return out
 
@@ -598,7 +633,11 @@ def overlap_note(f: Any) -> str:
     if ov:
         n = sum(int(r["overlap_hours"]) for r in ov)
         k = sum(float(r["overlap_kwh"]) for r in ov)
-        parts.append(f"üst-üstə düşən {n} saat çıxıldı (−{_fmt_az(k)} kVt·s; həmin saatlar {'; '.join(who(r) for r in ov)} tapıntısında sayılıb)")
+        kept = sum(float(r.get("kept_kwh", 0.0)) for r in ov)
+        txt = f"üst-üstə düşən {n} saat: −{_fmt_az(k)} kVt·s çıxıldı (həmin saatlar {'; '.join(who(r) for r in ov)} tapıntısında sayılıb)"
+        if kept >= 0.05:
+            txt += f", {_fmt_az(kept)} kVt·s qaldı (ölçülən artıq o tapıntının payından çoxdur; saatın cəmi ölçülən artıqdan çox deyil)"
+        parts.append(txt)
     for r in rel:
         if r.get("absorbed_hours"):
             parts.append(f"üst-üstə düşən {int(r['absorbed_hours'])} saat bir dəfə sayıldı: {who(r)} ({_fmt_az(float(r['kwh']))} kVt·s) "
@@ -606,30 +645,47 @@ def overlap_note(f: Any) -> str:
     return "; ".join(parts)
 
 
+def overlap_total(p_big: Any, p_small: Any, meas: Any) -> np.ndarray:
+    """T24 BUG-2b: ortaq saatın yekun kVt·s-i = max(p_big, min(p_big + p_small, M)). İnvariant: p_big ≤ yekun ≤ p_big + p_small;
+    yekun > p_big yalnız M > p_big olanda (böyüyün payı heç vaxt azalmır, cəm ölçülən artığı keçmir — p_big özü keçmirsə)."""
+    p_big, p_small, meas = (np.asarray(x, dtype=float) for x in (p_big, p_small, meas))
+    return np.maximum(p_big, np.minimum(p_big + p_small, meas))
+
+
 def _dedup_overlap_hours(items: list[dict[str, Any]], hourly: pd.DataFrame) -> list[dict[str, Any]]:
     """T21 BUG-2: fərqli tapıntılar eyni saatları tuta bilər (məs. 24/7 dövri yük «bütün gün» + «iş saatları» həddən artıq
     isitmə) — kVt·s iki dəfə sayılırdı. Mühərrikə toxunmadan, cəmləmə qatında: hər saat BİR tapıntıya aid edilir.
 
-    Qayda (P13 kimi): kVt·s-i böyük olan tapıntı saatı saxlayır; kiçikdən həmin saatların payı çıxılır. Pay = tapıntının
-    kVt·s-i saatlara ölçülmüş artığa (faktiki − baza modeli, ≥ 0) mütənasib paylananda həmin saatlara düşən hissə (3D
-    «saat-saat təkrar» ilə eyni paylanma). Bütün saatları başqa tapıntıda olan tapıntı ayrıca sətir olmur — böyüyün
-    «əlaqəli səbəbi» olur (P13). Üst-üstə düşmə yoxdursa (A, B) heç nə dəyişmir."""
+    Qayda (P13 kimi): kVt·s-i böyük olan tapıntı saatı saxlayır. Pay = tapıntının kVt·s-i saatlara ölçülmüş artığa
+    (measured_excess) mütənasib paylananda həmin saata düşən hissə (3D «saat-saat təkrar» ilə eyni paylanma).
+
+    T24 BUG-2b: ortaq saatda kiçiyin payı tam atılmır — saatın cəmi ölçülən artıqla məhdudlaşır. Saat h-də p_big = artıq
+    sayılmış pay (əvvəlki tapıntılar), p_small = kiçiyin payı, M = max(0, sayğac − baza):
+        yekun = max(p_big, min(p_big + p_small, M));  böyükdə p_big qalır, kiçiyə yekun − p_big.
+    Yəni p_big ≤ yekun ≤ p_big + p_small; kiçik yalnız M > p_big olan saatda pay saxlayır (ölçülən artıq böyüyün payından
+    çoxdur — o artıq kiminsə israfıdır). Kiçiyin cəmi 0-dırsa ayrıca sətir olmur — böyüyün «əlaqəli səbəbi» (P13).
+    Üst-üstə düşmə yoxdursa (A, B) heç nə dəyişmir."""
     if len(items) < 2 or hourly.empty:
         return items
-    res = np.clip(hourly["res"].to_numpy(float), 0.0, None)
+    meas = measured_excess(hourly)
     masks = [hour_mask(hourly, it["start"], it["end"], it["hours"], it["wd_in"], it["nw_in"]) for it in items]
     claimed = np.zeros(len(hourly), dtype=bool)
     owner = np.full(len(hourly), -1)
+    alloc = np.zeros(len(hourly))  # saat üzrə artıq sayılmış kVt·s (p_big)
     drop: set[int] = set()
     for i in sorted(range(len(items)), key=lambda k: (-float(items[k]["kwh"]), items[k]["start"])):
         it, m = items[i], masks[i]
+        w = np.where(m, meas, 0.0)
+        if w.sum() <= 0:
+            w = m.astype(float)
+        share = float(it["kwh"]) * w / w.sum()
         ov = m & claimed
         if ov.any():
-            w = np.where(m, res, 0.0)
-            if w.sum() <= 0:
-                w = m.astype(float)
-            share = float(it["kwh"]) * w / w.sum()
-            if not (m & ~claimed).any():  # bütün saatları artıq sayılıb → böyüyün əlaqəli səbəbi
+            yekun = overlap_total(alloc, share, meas)
+            kept = np.where(ov, yekun - alloc, 0.0)  # kiçiyin ortaq saatda saxladığı (≥ 0, ≤ share)
+            own = share * (m & ~ov) + kept
+            total = float(own.sum())
+            if total < 0.05:  # cəmi 0 → böyüyün əlaqəli səbəbi, ayrıca sətir yox
                 j = int(pd.Series(owner[ov]).mode().iloc[0])
                 items[j].setdefault("related", []).append({
                     "code": it["code"], "start": f"{it['start']:%Y-%m-%d}", "end": f"{it['end']:%Y-%m-%d}",
@@ -644,8 +700,13 @@ def _dedup_overlap_hours(items: list[dict[str, Any]], hourly: pd.DataFrame) -> l
                 o = items[j]
                 rel.append({"code": o["code"], "start": f"{o['start']:%Y-%m-%d}", "end": f"{o['end']:%Y-%m-%d}", "part": o["part"],
                             "hours": list(o["hours"]), "wd_in": bool(o["wd_in"]), "nw_in": bool(o["nw_in"]),
-                            "overlap_hours": int(ovj.sum()), "overlap_kwh": round(float(share[ovj].sum()), 1)})
-            items[i] = {**it, "kwh": float(share[m & ~ov].sum()), "related": rel}
+                            "overlap_hours": int(ovj.sum()), "overlap_kwh": round(float((share - kept)[ovj].sum()), 1),
+                            "kept_kwh": round(float(kept[ovj].sum()), 1),
+                            "excluded": _hour_runs(hourly, ovj & (kept <= 1e-9))})
+            items[i] = {**it, "kwh": total, "related": rel}
+            alloc += own
+        else:
+            alloc += share
         owner[m & ~claimed] = i
         claimed |= m
     return [it for k, it in enumerate(items) if k not in drop]

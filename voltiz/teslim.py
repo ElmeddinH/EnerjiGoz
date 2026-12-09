@@ -112,7 +112,7 @@ def orta_maks_kw(hourly: pd.DataFrame, f: Any) -> tuple[float, float]:
     orta = float(f.mean_excess_kw or 0.0)
     try:
         m = twin.finding_mask(hourly, f)
-        meas = np.clip(hourly["res"].to_numpy(float), 0.0, None)  # sayğac − baza modeli, ≥ 0
+        meas = forensics.measured_excess(hourly)  # sayğac − baza modeli, ≥ 0 (T24: bir funksiya)
         cap = np.minimum(twin.finding_waste_series(hourly, f), meas)
         maks = float(np.max(cap[m])) if m.any() else orta
     except Exception:  # qoruyucu: paylanma alınmasa — orta

@@ -73,6 +73,63 @@ class TestDedupUnit(unittest.TestCase):
         self.assertEqual(out, items)
 
 
+class TestOlculenTavan(unittest.TestCase):
+    """T24 BUG-2b: ortaq saatda cəm ölçülən artıqla məhdudlaşır — kiçiyin payı tam atılmır."""
+
+    def test_invariant_tesadufi(self) -> None:
+        rng = np.random.default_rng(24)
+        pb, ps, m = rng.uniform(0, 20, 5000), rng.uniform(0, 20, 5000), rng.uniform(0, 40, 5000)
+        y = forensics.overlap_total(pb, ps, m)
+        self.assertTrue((pb <= y + 1e-12).all() and (y <= pb + ps + 1e-12).all())
+        self.assertTrue(((y > pb + 1e-12) <= (m > pb)).all())  # yekun > p_big yalnız M > p_big olanda
+        self.assertTrue((y[m <= pb] == pb[m <= pb]).all())
+
+    def _d9(self, res_work: float, big_kwh: float = 3000.0) -> tuple[list[dict], pd.DataFrame]:
+        h = _hourly(res=0.0)
+        per = (h["date"] >= "2025-03-03") & (h["date"] <= "2025-03-23")
+        h.loc[per & (h["h"] % 2 == 0), "res"] = 15.0           # 24/7 cüt saatlarda +15 kVt
+        h.loc[per & h["h"].isin(WORK) & h["work"], "res"] += res_work  # iş saatlarında əlavə ölçülən artıq
+        return [_item("CYCLING", "2025-03-03", "2025-03-23", "bütün gün", ALL, big_kwh),
+                _item("OVERHEAT", "2025-03-03", "2025-03-23", "iş saatları", WORK, 1600.0, nw=False)], h
+
+    def test_m_kicik_s(self) -> None:
+        """M < S: ortaq saatlarda ölçülən artıq böyüyün payından az — kiçiyin cəmi 0 → əlaqəli səbəb (T21 kimi)."""
+        items, h = self._d9(0.0, big_kwh=4000.0)  # p_big = 4000/252 ≈ 15.9 > M = 15
+        out = forensics._dedup_overlap_hours(items, h)
+        self.assertEqual([x["code"] for x in out], ["CYCLING"])
+        self.assertEqual(out[0]["kwh"], 4000.0)
+        self.assertTrue(out[0]["related"][0]["absorbed_hours"])
+
+    def test_m_boyuk_s(self) -> None:
+        """M > S: iş saatlarında ölçülən artıq CYCLING payından çoxdur → OVERHEAT qalığı saxlayır, cəm ≤ ölçülən artıq."""
+        items, h = self._d9(6.0)
+        meas = forensics.measured_excess(h)
+        out = forensics._dedup_overlap_hours([dict(x) for x in items], h)
+        self.assertEqual([x["code"] for x in out], ["CYCLING", "OVERHEAT"])
+        big, small = out
+        self.assertEqual(big["kwh"], 3000.0)                    # böyük dəyişmir
+        self.assertGreater(small["kwh"], 0.0)
+        self.assertLess(small["kwh"], 1600.0)                  # p_small-dan çox deyil
+        mb = forensics.hour_mask(h, big["start"], big["end"], ALL, True, True)
+        pb = 3000.0 * np.where(mb, meas, 0) / meas[mb].sum()
+        ms = forensics.hour_mask(h, small["start"], small["end"], WORK, True, False)
+        ps = 1600.0 * np.where(ms, meas, 0) / meas[ms].sum()
+        exp = float((forensics.overlap_total(pb, ps, meas) - pb)[ms].sum())
+        self.assertAlmostEqual(small["kwh"], exp, places=6)
+        self.assertLessEqual(big["kwh"] + small["kwh"], float(np.maximum(pb, meas)[mb | ms].sum()) + 1e-6)
+        rel = [r for r in small["related"] if r.get("overlap_hours")][0]
+        self.assertAlmostEqual(rel["kept_kwh"] + rel["overlap_kwh"], 1600.0, places=0)
+        self.assertIn("qaldı", forensics.overlap_note(type("F", (), {"related": small["related"]})()))
+        # maska: kiçiyin saxladığı saatlar onun maskasındadır, heç nə saxlamadığı saatlar yox
+        rec = type("F", (), {"start": small["start"], "end": small["end"], "hours_list": WORK, "wd_in": True, "nw_in": False,
+                             "related": small["related"], "waste_kwh": small["kwh"]})()
+        fm = forensics.finding_hours(h, rec)
+        kept_h = ms & (forensics.overlap_total(pb, ps, meas) > pb + 1e-9)
+        self.assertTrue(fm[kept_h].all())
+        self.assertFalse(fm[ms & ~kept_h].any())
+        self.assertAlmostEqual(float(twin.finding_waste_series(h, rec).sum()), small["kwh"], places=6)
+
+
 class TestBundleA(unittest.TestCase):
     """Real A saatlıq sırası üzərində build_bundle: D9 forması → bir tapıntı, rəsmi cədvəl, M&V (UI) eyni kVt·s-dən."""
 

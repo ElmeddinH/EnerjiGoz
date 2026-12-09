@@ -8,7 +8,7 @@ import pandas as pd
 
 from .baseline import BaselineModel
 from .bina_qur import FLOOR_EQUIP_NODES, MARKER_NODES, YUK_BOLGUSU
-from .forensics import ForensicsBundle, finding_hours
+from .forensics import ForensicsBundle, finding_hours, measured_excess
 from .ingest import BuildingDataset, CANONICAL_EQUIP, EQUIP_LABELS
 
 DISCLAIMER = "Simulyasiya: baş sayğac və illik alt-sayğac paylarına əsasən fiziki iş rejimi modeli (real otaq sayğacı deyil)."
@@ -193,7 +193,7 @@ def finding_waste_series(hourly: pd.DataFrame, f: Any) -> np.ndarray:
     Cəm dəqiq olaraq f.waste_kwh-dir (orta = mean_excess_kw-a yaxın) — yeni rəqəm yaranmır, yalnız zamanda paylanır.
     """
     m = finding_mask(hourly, f)
-    w = np.where(m, np.clip(hourly["res"].to_numpy(float), 0.0, None), 0.0)
+    w = np.where(m, measured_excess(hourly), 0.0)
     if w.sum() <= 0:
         w = m.astype(float)
     return float(f.waste_kwh) * w / w.sum()

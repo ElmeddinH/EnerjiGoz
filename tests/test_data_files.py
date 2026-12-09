@@ -128,3 +128,31 @@ class TestDataFiles(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCo2Factor(unittest.TestCase):
+    """P18: CO₂ əmsalı 0.384 kq/kVt·s (UNFCCC IFI v3.2, CM), bir yerdə (voltiz/config.py), köhnə 0.632 heç yerdə qalmayıb."""
+
+    def test_01_value_and_source(self) -> None:
+        from voltiz import config, mv_esco
+
+        self.assertEqual(config.CO2_KG_PER_KWH, 0.384)
+        self.assertIs(forensics.CO2_KG_PER_KWH, config.CO2_KG_PER_KWH)
+        self.assertIs(mv_esco.CO2_KG_PER_KWH, config.CO2_KG_PER_KWH)
+        self.assertIn("IFI Default Grid Factors v3.2", config.CO2_SOURCE)
+        self.assertIn("0.4066", config.CO2_SOURCE)
+        src = (ROOT / "voltiz" / "config.py").read_text(encoding="utf-8")
+        self.assertIn("Combined Margin (Energy Efficiency)", src)
+
+    def test_02_no_old_factor_left(self) -> None:
+        files = [*(ROOT / "voltiz").glob("*.py"), ROOT / "server.py", ROOT / "cli.py",
+                 ROOT / "static" / "app.js", ROOT / "static" / "index.html", ROOT / "README.md"]
+        for p in files:
+            if p.exists():
+                self.assertNotRegex(p.read_text(encoding="utf-8"), r"0[.,]632\b", str(p))
+
+    def test_03_golden_mv_uses_new_factor(self) -> None:
+        for ws in ("a_binasi_2025", "b_binasi_demo"):
+            mv = json.loads((ROOT / "tests" / "golden" / f"{ws}__mv.json").read_text(encoding="utf-8"))
+            for s in mv["scenarios"]:
+                self.assertAlmostEqual(s["co2_tonnes"], round(s["kwh"] * 0.384 / 1000.0, 2), places=2, msg=(ws, s["kwh"]))

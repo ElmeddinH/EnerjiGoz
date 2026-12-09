@@ -579,3 +579,28 @@ Testlər: `tests/test_data_files.py` (8); `test_twin_seffaf.test_07` şablon yox
 | d) DEMO_HAZIRLA | Sonda "canlı insident: N" (`storage.count_live_incidents`) — təmiz bazada 0 | test: boş baza → 0, 3 insident → 3 |
 
 **Avtomatik pəncərədə yanlış xəbərdarlıq (P17 davam edir):** A 01.01–14.01 pəncərəsində 3 xəbərdarlıq: 01.01 və 03.01 — WEEKEND (bayram günləri; xroniki №1-in özü — həqiqi israf), 09.01 — isitmə (yanlış). B pəncərəsində 0. Köhnə sabit pəncərə (A 15.10) 0 verirdi — nümayişdə təmiz axın lazımdırsa `--pencere "2025-10-15 00"`.
+
+## T18 — P18: CO₂ 0.384 (IFI v3.2) · ayrıca commit · kVt·s / AZN / say dəyişməyib
+`voltiz/config.py` (yeni, sabitlərin bir yeri): `CO2_KG_PER_KWH = 0.384` kq/kVt·s — UNFCCC Harmonized IFI Default Grid Factors v3.2, Azerbaijan, Combined Margin (Energy Efficiency); yuxarı hədd 0.4066 — Azərenerji CDM PDD. `forensics` (geriyə uyğunluq) və `mv_esco` oradan oxuyur. Köhnə əmsal kodda, UI-da, README-də qalmayıb (repoda slayd faylı yoxdur).
+Sübut: `scripts/qizil_diff.py --co2 0.632 0.384` — golden ilə limitsiz sahə-sahə fərq; hər fərq ya açarında "co2" olan rəqəmdir, ya da mətndə yalnız "… t CO₂" rəqəmi dəyişib, nisbət yuvarlaqlaşdırma dəqiqliyində 0.384/0.632 = 0.6076. Başqa sahə dəyişsəydi — "DAYAN", yazılmırdı. Nəticə: **16 sahə, 2 fayl (A və B `mv`)**, dashboard/forensics/twin/incidents fərqsiz.
+
+| Sahə | Köhnə | Yeni |
+|---|---|---|
+| A `scenarios[konservativ].co2_tonnes` | 23.07 | 14.02 |
+| A `scenarios[baza].co2_tonnes` | 38.97 | 23.68 |
+| A `scenarios[tavan].co2_tonnes` | 59.39 | 36.08 |
+| A akt №2 mətni (t CO₂) | 6.34 | 3.85 |
+| A akt №3 mətni | 7.48 | 4.54 |
+| A akt №4 mətni | 13.83 | 8.40 |
+| A akt №6 mətni | 9.07 | 5.51 |
+| A akt №7 mətni | 8.03 | 4.88 |
+| A `portfolio.saved_co2_t_yr` | 2985.5 | 1814.0 |
+| B `scenarios[konservativ].co2_tonnes` | 2.77 | 1.69 |
+| B `scenarios[baza].co2_tonnes` | 4.65 | 2.82 |
+| B `scenarios[tavan].co2_tonnes` | 5.75 | 3.5 |
+| B akt №1 mətni | 4.25 | 2.58 |
+| B akt №2 mətni | 3.35 | 2.04 |
+| B akt №3 mətni | 0.89 | 0.54 |
+| B `portfolio.saved_co2_t_yr` | 1503.7 | 913.6 |
+
+Test: `test_data_files.TestCo2Factor` (3) — dəyər + mənbə, köhnə əmsal kod/UI/README-də yoxdur, golden ssenarilərində co2 = kVt·s × 0.384 / 1000.

@@ -7,7 +7,8 @@ import numpy as np
 import pandas as pd
 
 from .baseline import BaselineModel, fit_baseline
-from .forensics import CO2_KG_PER_KWH, ForensicsBundle, TARIFF_COMMERCIAL, run_forensics
+from .config import CO2_KG_PER_KWH
+from .forensics import ForensicsBundle, TARIFF_COMMERCIAL, run_forensics
 from .ingest import BuildingDataset
 
 TARIFF_INDUSTRIAL = 0.106

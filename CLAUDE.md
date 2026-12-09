@@ -13,7 +13,7 @@ Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.p
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
 .venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
-python -m unittest discover -s tests    # 92 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
+python -m unittest discover -s tests    # 95 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
 python scripts/qizil_nusxe.py --muqayise  # nəticə dəyişməyibmi? → "FƏRQ YOX"
 python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
 python scripts/portfel_qur.py    # Nazirlik DEMO portfeli → data/portfel/ (bir dəfə, ~75 san)
@@ -45,6 +45,7 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `voltiz/baseline.py` | Fiziki baza model (WH/WO/NW rejimləri, ASHRAE G14 yoxlaması). Grid search proses hovuzunda (`VOLTIZ_SERIAL=1` söndürür), parametrlər `data/model_cache/`-də keşlənir (`VOLTIZ_MODEL_CACHE=0` söndürür); nəticə bit-bit eynidir |
 | `voltiz/engine.py` | Mühərrik seçimi (`VOLTIZ_ENGINE=enerjigoz` defolt \| `voltiz`), EnerjiGöz cədvəli → `FindingRecord`, paralel grid axtarışı, keş `data/model_cache/eg_*.json` |
 | `voltiz/engine_eg/` | main `fe414f6`-dəki EnerjiGöz mühərrikinin **dəyişdirilməmiş** kopyası (baseline, building, detect, findings) — redaktə etmə |
+| `voltiz/config.py` | Sabitlər bir yerdə, mənbə ilə: `CO2_KG_PER_KWH = 0.384` (P18, UNFCCC IFI v3.2 CM) |
 | `voltiz/forensics.py` | Voltİz-in 6 detektoru (ehtiyat mühərrik), tapıntı kataloqu, `build_bundle`, tapıntı kodları (`WEEKEND`, `HEATER`, `SIMUL_HC`, `CHILLER_DEGRADE`, `COOL_SETPOINT`, `OVERHEAT`, …) |
 | `voltiz/mv_esco.py` | IPMVP Seçim C qənaət aktları, 3 ssenari, portfel, BES pasportu |
 | `voltiz/twin.py` | Avadanlıq simulyasiyası: illik pay şablonu, **hər saat Σ sistemlər = baza modeli** (T13-0), `share_fit`; `compute_floor_load` (`/floor_load`); T13: `waste_map` — israf yalnız tapıntılardan, `node_shares` (= floor_load qaydaları), indeks = israf ÷ gözlənilən, hər dəyərdə `prov` (olculub/model/pay/ferziyye/norma/giris); `replay` (`/replay?start&days≤31`); `whatif` (`/whatif`, yalnız proqnoz) |
@@ -66,12 +67,13 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `tests/test_yeni_dataset.py` | 6 test (T9): 8 variant (başlıq 3/10-cu sətir, ingiliscə, `;`/onluq vergül, 15 dəq, 48 saat boşluq, insan/iş günü/temperatur yoxdur) — ingest + `cli.py` (≤60 san) + server upload/dashboard, `data_warnings` |
 | `tests/test_engine.py` | 11 test: mühərrik seçimi, kopya başlıqları, A = main (7 sətir, ±1%, rəsmi cədvəl main CSV ilə eyni), voltiz ehtiyatı, paralel = ardıcıl, keş, `/api/kor-test` (fayl yoxdursa 404, 61.3 UI-da yox) |
 | `tests/test_twin_seffaf.py` | 13 test (T13): tapıntısız → indeks 0, israf invariantı, floor_load qaydaları, hər dəyərdə mənşə, replay forması/400/< 2 san, saatlıq uzlaşma, tövsiyə kartı, katalog şablonu, qüsurlu komanda faylı, what-if yalnız proqnoz |
-| `tests/test_data_files.py` | 8 test (T17): G1–G6 sxemi, boş norma ≠ 0, katalog 15 kod, sensor 10 kod, ferziyye/qaz diapazonları, F3 (X=1000 → 89.2/125.0 AZN, yalnız HEATER, `VOLTIZ_QAZ=0`), norma paneli (A 21.0 / 23.3) |
+| `tests/test_data_files.py` | 11 test (T17, P18 CO₂): G1–G6 sxemi, boş norma ≠ 0, katalog 15 kod, sensor 10 kod, ferziyye/qaz diapazonları, F3 (X=1000 → 89.2/125.0 AZN, yalnız HEATER, `VOLTIZ_QAZ=0`), norma paneli (A 21.0 / 23.3) |
 | `tests/test_live.py` | 8 test (F1, T17-0): validasiya, tapıntısız 14 gün → 0 xəbərdarlıq, gecə +25 kVt ≤ 48 sim-saat + insident (sync-dən sonra qalır), token yoxdur → Telegram cəhdi yox, POST < 200 ms; qeyri-iş günü → WEEKEND; avtomatik pəncərə; 3 canlı insident → rəsmi say 7 |
 | `tests/test_resmi_cedvel.py` | 3 test: rəsmi cədvəl 7 sütun (ad, sıra, vahid), format, ≤25 sətir (`forensics.OFFICIAL_MAX_ROWS`) |
 | `scripts/kor_test.py` | Kor test — EnerjiGöz `tests/bench.py` metodikası (main, oxunub), Voltİz mühərriki; zəif nasazlıq və səbəb təsnifatı əlavəsi |
 | `tests/test_ingest_norm.py` | 7 test: "İş günü"/"İŞ GÜNÜ" normallaşdırma (`norm_text`), sütun nümunələri kiçik hərflə, iş günü sütunu yoxdur/eyni dəyər → təqvim + `data_warnings` |
 | `scripts/qizil_nusxe.py`, `tests/golden/` | Qızıl nüsxə: optimallaşdırmadan əvvəlki API nəticələri; `--muqayise` |
+| `scripts/qizil_diff.py` | Golden ilə sahə-sahə limitsiz fərq; `--co2 KÖHNƏ YENİ [--yaz]` — yalnız CO₂ sahələri dəyişibsə yazır, əks halda DAYAN |
 | `scripts/yoxla.py` | Diaqnostika (yuxarıya bax) |
 | `.vscode/` | Tapşırıqlar (server, diaqnostika, testlər), debug konfiqurasiyası, `.venv` interpretatoru |
 

@@ -8,10 +8,10 @@ import numpy as np
 import pandas as pd
 
 from .baseline import BaselineModel, WORK_HOURS, assign_regime
+from .config import CO2_KG_PER_KWH  # noqa: F401 — P18: 0.384 kq/kVt·s, mənbə voltiz/config.py-da (geriyə uyğunluq üçün burada da)
 from .ingest import BuildingDataset
 
 TARIFF_COMMERCIAL = 0.125
-CO2_KG_PER_KWH = 0.632
 
 FAULT_CATALOG: dict[str, dict[str, Any]] = {
     "CHILLER_DEGRADE": {

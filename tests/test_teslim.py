@@ -488,10 +488,11 @@ class TestPaketTerkibi(unittest.TestCase):
             self.assertEqual(cp.returncode, 0, cp.stderr)
             with zipfile.ZipFile(z) as zf:
                 names = {n[len("voltiz/"):] for n in zf.namelist()}
-        for x in ("CLAUDE.md", "docs/HESABAT.md", "docs/VEZIYYET.md", "docs/KONTEKST.md", "GIT_BAGLA.bat", "VSCode_AC.bat"):
+        for x in ("CLAUDE.md", "docs/HESABAT.md", "docs/VEZIYYET.md", "docs/KONTEKST.md", "docs/NOVBETI_TAPSIRIQLAR.md",
+                  "GIT_BAGLA.bat", "VSCode_AC.bat"):
             self.assertNotIn(x, names)
         self.assertFalse(any(n.startswith((".claude/", ".vscode/")) for n in names))
-        for x in ("README.md", "README_TESLIM.md", "VERSION", "server.py", "cli.py"):
+        for x in ("README.md", "README_TESLIM.md", "VERSION", "server.py", "cli.py", "docs/BINA_JSON.md", "docs/KOMANDA_FAYLLARI.md"):
             self.assertIn(x, names)
 
 

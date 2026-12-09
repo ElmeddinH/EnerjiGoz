@@ -5,7 +5,7 @@
     PAKET.bat
 
 Paketə yalnız commit olunmuş fayllar düşür (.gitignore-dakılar — .env, data/voltiz.db, logs/, .venv/, wheels/ — onsuz da yoxdur);
-əlavə olaraq tərtibatçı mühiti və iş qeydləri çıxarılır (`DEV_ONLY`: .claude/, .vscode/, CLAUDE.md, docs/HESABAT.md, docs/VEZIYYET.md, docs/KONTEKST.md, GIT_BAGLA.bat, VSCode_AC.bat — T29). T23: zip-ə `voltiz/VERSION` yazılır (commit, commit tarixi,
+əlavə olaraq tərtibatçı mühiti və iş qeydləri çıxarılır (`DEV_ONLY`: .claude/, .vscode/, CLAUDE.md, docs/HESABAT.md, docs/VEZIYYET.md, docs/KONTEKST.md, docs/NOVBETI_TAPSIRIQLAR.md, GIT_BAGLA.bat, VSCode_AC.bat — T29). T23: zip-ə `voltiz/VERSION` yazılır (commit, commit tarixi,
 versiya, branch, paketləmə vaxtı) — .git olmayan nüsxədə run_log `git_commit`-i oradan oxuyur (`teslim.version_info`). Skan: qadağan olunmuş adlar (.env, *.db, server.log, venv, açar faylları)
 və məzmunda token/açar nümunələri (Telegram bot tokeni, ENERJIGOZ_TG_TOKEN=<dəyər>, özəl açar, GitHub/AWS/Anthropic açarları).
 Çıxış kodu: 0 hazır, 2 DAYAN (sirr və ya qadağan fayl tapıldı), 1 git xətası.
@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PREFIX = "voltiz/"
 # T29: tərtibatçı/AI agent iş qeydləri paketə düşmür (README.md və README_TESLIM.md qalır)
 DEV_ONLY = [".claude", ".vscode", "CLAUDE.md", "docs/HESABAT.md", "docs/VEZIYYET.md", "docs/KONTEKST.md",
+            "docs/NOVBETI_TAPSIRIQLAR.md",  # T29-5: agent tapşırıq siyahısı
             "GIT_BAGLA.bat", "VSCode_AC.bat"]
 EXCLUDE = [f":(exclude){x}" for x in DEV_ONLY]
 

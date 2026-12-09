@@ -231,12 +231,70 @@ def _gap_warning(ts: pd.Series) -> dict[str, str] | None:
                                         f"{n} saat{more}) — bu saatlar təhlilə daxil edilmədi"}
 
 
-def _parse_dates(s: pd.Series) -> pd.Series:
+# T21 BUG-1: TƏK tarix parseri (ingest, precheck, dataset_yoxla hamısı bunu çağırır). Format nümunə dəyərlərdən regex ilə
+# aşkarlanır və AÇIQ qurulur: GG.AA.İİİİ / GG/AA/İİİİ / GG-AA-İİİİ [SS:DD[:ss]] → gün birinci; İİİİ-AA-GG → ISO.
+# ISO dayfirst=True ilə parse edilmir (dateutil "2025-01-05"-i 1 may oxuya bilər). Tanınmayan → format="mixed" + xəbərdarlıq.
+_RE_DMY = re.compile(r"^(\d{1,2})([./-])(\d{1,2})\2(\d{4})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$")
+_RE_YMD = re.compile(r"^(\d{4})([./-])(\d{1,2})\2(\d{1,2})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$")
+DATE_FMT_LABEL = {"datetime": "tarix-vaxt tipi (Excel)", "dmy": "GG.AA.İİİİ (gün birinci)", "iso": "İİİİ-AA-GG (ISO)", "mixed": "tanınmadı (avtomatik)"}
+WARN_DATE_MIXED = ("Tarix formatı tanınmadı (nə GG.AA.İİİİ, nə İİİİ-AA-GG) — avtomatik oxundu; gün/ay yerləri qarışa bilər, "
+                   "nəticəni yoxla və ya tarixi GG.AA.İİİİ / İİİİ-AA-GG formatında ver")
+
+
+def parse_datetimes(s: pd.Series, errors: str = "raise") -> tuple[pd.Series, str, str | None]:
+    """Tarix(-vaxt) sütunu → (Timestamp seriyası, format açarı, xəbərdarlıq|None). Format açarı: datetime / dmy / iso / mixed.
+
+    Boş olmayan dəyərlərin hamısı bir regex-ə uyğundursa — açıq format (hər sətir regex qruplarından ISO mətnə yığılır,
+    sonra "%Y-%m-%d %H:%M:%S" ilə; mümkün olmayan tarix → errors qaydası). Əks halda — format="mixed" (çoxluq GG.AA
+    olsa dayfirst=True) və xəbərdarlıq."""
     if pd.api.types.is_datetime64_any_dtype(s):
-        return s.dt.normalize()
-    txt = s.astype(str).str.strip().str.slice(0, 10)
-    dayfirst = bool((txt.str.match(r"^\d{1,2}[./-]\d{1,2}[./-]\d{4}$").mean()) > 0.5)
-    return pd.to_datetime(txt, dayfirst=dayfirst, format="mixed").dt.normalize()
+        return pd.Series(s), "datetime", None
+    txt = s.astype(str).str.strip()
+    filled = s.notna() & (txt != "") & (txt.str.lower() != "nan") & (txt.str.lower() != "nat")
+    vals = txt[filled]
+    for key, rx in (("dmy", _RE_DMY), ("iso", _RE_YMD)):
+        g = vals.str.extract(rx)
+        if len(vals) and g[0].notna().all():
+            if key == "dmy":
+                y, mo, d = g[3], g[2], g[0]
+            else:
+                y, mo, d = g[0], g[2], g[3]
+            hh, mi, se = g[4].fillna("0"), g[5].fillna("0"), g[6].fillna("0")
+            iso = (y + "-" + mo.str.zfill(2) + "-" + d.str.zfill(2) + " " + hh.str.zfill(2) + ":" + mi.str.zfill(2) + ":" + se.str.zfill(2))
+            out = pd.to_datetime(iso, format="%Y-%m-%d %H:%M:%S", errors=errors).reindex(s.index)
+            return out, key, None
+    dayfirst = bool(len(vals)) and float(vals.str.match(_RE_DMY).mean()) > 0.5
+    out = pd.to_datetime(s.where(filled), dayfirst=dayfirst, format="mixed", errors=errors)
+    return pd.Series(out, index=s.index), "mixed", WARN_DATE_MIXED
+
+
+def date_order_problem(ts: pd.Series) -> str | None:
+    """Qoruyucu: fayl sırası ilə zaman sırası uyğun gəlmirsə (gün/ay qarışması izi) — mətn, əks halda None.
+
+    Fayl sırasında addımlar: >1% mənfi və ya 1 gündən uzun sıçrayış (GG.AA ↔ AA.GG qarışanda ayda ≈12 sıçrayış olur,
+    mənfi addım isə yalnız ≈0.3% — ona görə sıçrayışlar da sayılır), və ya median addım 60 dəqiqəni bölən ölçü deyil
+    (60 / 30 / 15 / … dəq). Tərs sıralı fayl (yenidən köhnəyə) normal sayılır."""
+    t = pd.Series(ts).dropna()
+    t = t[~t.duplicated()]
+    if len(t) < 3:
+        return None
+    d = t.diff().dropna()
+    if float((d < pd.Timedelta(0)).mean()) > 0.5:  # tərs sıra
+        d = -d
+    n = len(d)
+    neg = int((d < pd.Timedelta(0)).sum())
+    jump = int((d > pd.Timedelta(days=1)).sum())
+    med = float(d[d > pd.Timedelta(0)].median() / pd.Timedelta(minutes=1)) if (d > pd.Timedelta(0)).any() else 0.0
+    bad_share = (neg + jump) / n
+    med_ok = med > 0 and med <= 60 and abs(60 / med - round(60 / med)) < 1e-6
+    if bad_share <= 0.01 and med_ok:
+        return None
+    return (f"fayl sırası ilə zaman sırası uyğun gəlmir: {neg} mənfi addım, {jump} sıçrayış (> 1 gün) — addımların "
+            f"{bad_share:.1%}-i; median addım {med:.0f} dəq")
+
+
+def _parse_dates(s: pd.Series) -> pd.Series:
+    return parse_datetimes(s)[0].dt.normalize()
 
 
 def _parse_hours(s: pd.Series) -> pd.Series:
@@ -321,16 +379,19 @@ def load_building_dataset(
                            f"«Temperatur», «Temp». Faylda olan sütunlar: {shown}")
 
     if ts_col is not None and (date_col is None or hour_col is None):
-        ts = pd.to_datetime(df_raw[ts_col], format="mixed").dt.floor("h")
+        ts_full, _date_fmt, date_warn = parse_datetimes(df_raw[ts_col])
+        ts = ts_full.dt.floor("h")
         dates = ts.dt.normalize()
         hours = ts.dt.hour.astype(int)
     else:
         if date_col is None or hour_col is None:
             raise DatasetError(f"Tarix və ya Saat sütunu tapılmadı. Gözlənilən adlar: «Tarix» + «Saat» və ya «Timestamp». "
                                f"Faylda olan sütunlar: {shown}")
-        dates = _parse_dates(df_raw[date_col])
+        d_full, _date_fmt, date_warn = parse_datetimes(df_raw[date_col])
+        dates = d_full.dt.normalize()
         hours = _parse_hours(df_raw[hour_col])
         ts = dates + pd.to_timedelta(hours, unit="h")
+        ts_full = ts
 
     kwh = _to_num(df_raw[kwh_col])
     unit = kwh_unit_from_name(kwh_col)
@@ -341,6 +402,13 @@ def load_building_dataset(
 
     calendar_work, n_hol, n_moved = _calendar_workdays(dates)
     data_warnings: list[dict[str, str]] = []
+    if date_warn:  # T21 BUG-1: tanınmayan tarix formatı səssiz keçmir
+        data_warnings.append({"code": "DATE_FORMAT", "text": date_warn})
+        _LOG.warning("%s: %s", p.name, date_warn)
+    order_prob = date_order_problem(ts_full)
+    if order_prob:
+        data_warnings.append({"code": "DATE_ORDER", "text": f"Tarix formatı qeyri-müəyyən: {order_prob} — gün/ay yerləri qarışmış ola bilər"})
+        _LOG.warning("%s: tarix sırası: %s", p.name, order_prob)
     if unit in ("Vt", "MVt"):
         data_warnings.append({"code": "UNIT_CONVERTED", "text": f"Sərfiyyat sütunu «{kwh_col.strip()}» {unit}·saat-dadır — kVt·saat-a çevrildi (×{KWH_UNIT_FACTOR[unit]:g})"})
     if occ_col is None:

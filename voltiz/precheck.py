@@ -177,19 +177,21 @@ def canonical_frame(df: pd.DataFrame, sp: dict[str, Any]) -> pd.DataFrame:
     return out.reset_index(drop=True)
 
 
-def _timestamps(df: pd.DataFrame, m: dict[str, str | None]) -> pd.Series:
-    """ingest ilə eyni qayda: ts sütunu, yoxsa Tarix + Saat. Dəqiqələr saxlanılır (addım ölçmək üçün)."""
+def _timestamps(df: pd.DataFrame, m: dict[str, str | None]) -> tuple[pd.Series, str, str | None]:
+    """ingest ilə eyni qayda və eyni parser (`ingest.parse_datetimes`, T21): ts sütunu, yoxsa Tarix + Saat.
+    Dəqiqələr saxlanılır (addım ölçmək üçün). Qaytarır: (vaxt, format açarı, xəbərdarlıq|None)."""
     if m.get("ts") and not (m.get("date") and m.get("hour")):
-        return pd.to_datetime(df[m["ts"]], format="mixed", errors="coerce")
-    d = ingest._parse_dates(df[m["date"]])
+        return ingest.parse_datetimes(df[m["ts"]], errors="coerce")
+    d_full, fmt, warn = ingest.parse_datetimes(df[m["date"]], errors="coerce")
+    d = d_full.dt.normalize()
     hc = df[m["hour"]]
     if pd.api.types.is_numeric_dtype(hc):
-        return d + pd.to_timedelta(hc.astype(float), unit="h")
+        return d + pd.to_timedelta(hc.astype(float), unit="h"), fmt, warn
     txt = hc.astype(str).str.strip().str.split(" ").str[-1]
     parts = txt.str.split(":")
     hh = pd.to_numeric(parts.str[0], errors="coerce")
     mm = pd.to_numeric(parts.str[1], errors="coerce").fillna(0)
-    return d + pd.to_timedelta(hh, unit="h") + pd.to_timedelta(mm, unit="m")
+    return d + pd.to_timedelta(hh, unit="h") + pd.to_timedelta(mm, unit="m"), fmt, warn
 
 
 def _last_sunday(year: int, month: int) -> pd.Timestamp:
@@ -218,7 +220,15 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
         st["items"] = items
         return st
 
-    ts = _timestamps(df, m)
+    ts, date_fmt, date_warn = _timestamps(df, m)
+    st["tarix_formati"] = ingest.DATE_FMT_LABEL.get(date_fmt, date_fmt)
+    if date_warn:
+        add(WARN, "Tarix formatı", date_warn + ".", "sutun_xeritesi.json-da tarix sütununu yoxla və ya mənbədən GG.AA.İİİİ / İİİİ-AA-GG formatında ixrac istə.")
+    order_prob = ingest.date_order_problem(ts)  # T21 BUG-1 qoruyucu: fayl sırası ↔ zaman sırası
+    if order_prob:
+        add(ERR, "Tarix formatı", f"Tarix formatı qeyri-müəyyən: {order_prob} (tanınan format: {st['tarix_formati']}).",
+            "Gün və ay yerləri qarışmış ola bilər. Mənbədən tarixi GG.AA.İİİİ SS:DD və ya İİİİ-AA-GG SS:DD formatında ixrac istə "
+            "(və ya Excel-də tarix-vaxt tipinə çevir); fayl xronoloji sırada olmalıdır.")
     kwh = ingest._to_num(df[m["kwh"]]) * UNIT_FACTOR.get(sp["kwh_vahid"], 1.0)
     temp = ingest._to_num(df[m["temp"]])
     bad_ts = int(ts.isna().sum())

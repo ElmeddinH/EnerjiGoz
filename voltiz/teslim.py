@@ -122,24 +122,8 @@ def orta_maks_kw(hourly: pd.DataFrame, f: Any) -> tuple[float, float]:
     return orta, max(orta, maks)
 
 
-# T22-5: tip mühərrikdə seçilir (engine_eg/findings.py `_cause`, dəyişdirilmir). CONSTANT ↔ CYCLING yaxındırsa — yalnız eksportda
-# Əminlik «aşağı» + İzah-da «alternativ: …». Tip, kVt·s, rəsmi cədvəl dəyişmir. T23: SIMUL_HC → UNEXPLAINED artıq buradan deyil,
-# forensics imza qaydasından gəlir (bir yer, UI = Excel).
-CYCLING_ACF = 0.15        # engine_eg/findings.py `_cause`: bütün gün + dövr ≥ 2 saat + ACF > 0.15 → CYCLING, əks halda CONSTANT
-CYCLING_ACF_NEAR = 0.075  # |ACF − 0.15| < bu → iki tip yaxındır (hədd yarısı qədər)
-
-
-def alternativ_tip(hourly: pd.DataFrame, f: Any) -> str | None:
-    """Mühərrikin seçdiyi tipə yaxın ikinci namizəd (kod) və ya None. CONSTANT ↔ CYCLING: mühərrikin öz periodiklik ölçüsü
-    (`_periodicity`, gecikmə 2/3/4/6 saat, Voltİz baza modelinin qalığı ilə) həddə yaxındır."""
-    try:
-        if f.code in ("CONSTANT", "CYCLING"):
-            _, acf = eg_findings._periodicity(hourly, pd.Timestamp(f.start), pd.Timestamp(f.end))
-            if abs(acf - CYCLING_ACF) < CYCLING_ACF_NEAR:
-                return "CYCLING" if f.code == "CONSTANT" else "CONSTANT"
-    except Exception:  # köməkçi qeyddir — alınmasa, sətir dəyişmir
-        return None
-    return None
+# T22-5 → T24: alternativ tip və «aşağı» əminlik forensics-dədir (`forensics._apply_alternative_type`, bir qat: UI = rəsmi
+# cədvəl = Excel). Burada yalnız İzah cümləsi FindingRecord-dan qurulur.
 
 
 class TeslimError(RuntimeError):
@@ -230,10 +214,9 @@ def finding_rows(res: dict[str, Any], kat: dict[str, Any]) -> list[dict[str, Any
         sig = forensics.signature_note(f)  # T23: imza qaydası (forensics) — UI sübutundakı eyni qeyd
         if sig:
             izah = f"{izah} Tip: {sig}."
-        alt = alternativ_tip(b.hourly, f)
+        alt = forensics.alternative_code(f)  # T24: əminlik «aşağı» forensics-dən (UI ilə eyni)
         conf = f.confidence or DASH
-        if alt:  # T22-5: tip dəyişmir, yalnız eksport qeydi
-            conf = "aşağı"
+        if alt:
             izah = f"{izah} Tip qəti deyil — alternativ: {CODE_LABEL.get(alt, alt)}."
         rows.append({
             "№": f.no, "Başlanğıc": f.start.strftime("%Y-%m-%d"), "Son": f.end.strftime("%Y-%m-%d"), "Günün hissəsi": part,
@@ -351,8 +334,8 @@ def method_rows(results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[st
                                                                          if cut["kesildi"] else f"kəsilmə yoxdur ({cut['cemi']} tapıntı)")],
         ["Əminlik", f"Mühərrikin öz qiyməti: «yüksək» — epizodun yığılmış sübutu S ≥ {2 * eg_findings.S_MIN:g} və ya günlük z ≥ {2 * eg_findings.Z_DAY:g}, "
                         "əks halda «orta» (engine_eg/findings.py). «aşağı» — tip qəti deyil, qonşu tip yaxındır (İzah-da «alternativ»): "
-                        f"daimi yük ↔ dövri yük, əgər mühərrikin periodiklik ölçüsü (ACF) {CYCLING_ACF:g} həddinə {CYCLING_ACF_NEAR:g}-dən yaxındır; "
-                        "tip, kVt·s və rəsmi cədvəl dəyişmir. >25 sətirdə sıralama: yüksək → orta → aşağı, sonra kVt·s"],
+                        f"daimi yük ↔ dövri yük, əgər mühərrikin periodiklik ölçüsü (ACF) {forensics.CYCLING_ACF:g} həddinə {forensics.CYCLING_ACF_NEAR:g}-dən yaxındır "
+                        "(voltiz/forensics.py, UI və rəsmi cədvəlin «Sübut»u ilə eyni); tip və kVt·s dəyişmir. >25 sətirdə sıralama: yüksək → orta → aşağı, sonra kVt·s"],
         ["Tip imza qaydası", "Spesifik səbəb imza tələb edir, imza yoxdursa «izahsız artım» (voltiz/forensics.py, UI və rəsmi cədvəllə eyni): "
                              f"«eyni anda isitmə və soyutma» — |r(artıq, temperatur)| < {forensics.SIG_TEMP_R:g} və gündən-günə CV < {forensics.SIG_CV_DAY:g} "
                              f"və saat üzrə CV < {forensics.SIG_CV_HOUR:g} (≥ {forensics.SIG_MIN_DAYS} gün) olanda imza yoxdur → «izahsız artım», Əminlik «orta», "

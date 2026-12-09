@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -13,9 +14,12 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from voltiz import baseline, forensics, ingest, teslim  # noqa: E402
+from voltiz.engine_eg import findings as eg_findings  # noqa: E402
 
 A_CODES = ["WEEKEND", "HEATER", "SIMUL_HC", "CHILLER_DEGRADE", "COOL_SETPOINT", "COOL_SETPOINT", "OVERHEAT"]
 B_CODES = ["HEATER", "SIMUL_HC", "NIGHT_SCHED"]
+A_CONF = ["orta", "yüksək", "yüksək", "yüksək", "yüksək", "yüksək", "yüksək"]  # tests/golden ilə eyni
+B_CONF = ["yüksək", "yüksək", "yüksək"]
 
 
 def _hourly(res: np.ndarray, temp: np.ndarray) -> pd.DataFrame:
@@ -72,18 +76,48 @@ class TestImzaQaydasi(unittest.TestCase):
 class TestABTipleriDeyismir(unittest.TestCase):
     """A və B: imza qaydası tip dəyişmir (A №3 CV 0.40/0.26, B №2 gün CV 0.11 — hədd 0.06-dan uzaq)."""
 
-    def _codes(self, path: Path) -> list[str]:
+    def _codes(self, path: Path) -> tuple[list[str], list[str]]:
         bds = ingest.load_building_dataset(path)
         model, _ = baseline.fit_baseline_cached(bds.df, teslim.MODEL_CACHE_DIR)
         b = forensics.run_forensics(bds, model)
         self.assertFalse(any(forensics.signature_note(f) for f in b.findings))
-        return [f.code for f in b.findings]
+        self.assertFalse(any(forensics.alternative_code(f) for f in b.findings))  # T24: alternativ qeydi yoxdur
+        return [f.code for f in b.findings], [f.confidence for f in b.findings]
 
     def test_A(self) -> None:
-        self.assertEqual(self._codes(ROOT / "data" / "Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx"), A_CODES)
+        """T24: A-da tip və Əminlik dəyişmir (alternativ tip qaydası bir qatda)."""
+        self.assertEqual(self._codes(ROOT / "data" / "Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx"), (A_CODES, A_CONF))
 
     def test_B(self) -> None:
-        self.assertEqual(self._codes(ROOT / "data" / "demo_B_binasi.csv"), B_CODES)
+        self.assertEqual(self._codes(ROOT / "data" / "demo_B_binasi.csv"), (B_CODES, B_CONF))
+
+
+class TestAlternativTipBirQat(unittest.TestCase):
+    """T24: CONSTANT ↔ CYCLING yaxınlığı forensics-də — UI (FindingRecord), rəsmi cədvəl (Sübut) və Excel eyni Əminlik."""
+
+    @staticmethod
+    def _h() -> pd.DataFrame:
+        return _hourly(np.full(24 * 25, 12.0), np.full(24 * 25, 15.0))
+
+    def test_hedde_yaxin(self) -> None:
+        h = self._h()
+        for code, acf, exp in (("CONSTANT", 0.10, "CYCLING"), ("CONSTANT", 0.01, None), ("CONSTANT", 0.30, None),
+                               ("CYCLING", 0.16, "CONSTANT"), ("CYCLING", 1.7, None), ("SIMUL_HC", 0.15, None)):
+            with mock.patch.object(eg_findings, "_periodicity", return_value=(2, acf)):
+                self.assertEqual(forensics.alternativ_tip(h, code, "2025-10-02", "2025-10-20"), exp, (code, acf))
+
+    def test_bundle_ui_resmi_excel_eyni(self) -> None:
+        it = {**_item("CONSTANT"), "hours": list(range(24)), "nw_in": True, "part": "bütün gün"}
+        with mock.patch.object(eg_findings, "_periodicity", return_value=(2, 0.10)):
+            out = forensics._apply_alternative_type([dict(it)], self._h())[0]
+        self.assertEqual((out["code"], out["kwh"], out["start"]), ("CONSTANT", it["kwh"], it["start"]))  # tip, kVt·s, pəncərə eyni
+        self.assertEqual(out["confidence"], "aşağı")
+        self.assertIn(forensics.ALT_NOTE_PREFIX, out["evidence"])
+        f = type("F", (), {"code": out["code"], "evidence_text": out["evidence"]})()
+        self.assertEqual(forensics.alternative_code(f), "CYCLING")
+        with mock.patch.object(eg_findings, "_periodicity", return_value=(2, 0.01)):
+            same = forensics._apply_alternative_type([dict(it)], self._h())[0]
+        self.assertEqual(same, it)
 
 
 if __name__ == "__main__":

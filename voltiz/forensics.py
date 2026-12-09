@@ -764,6 +764,46 @@ def _apply_signature_rules(items: list[dict[str, Any]], hourly: pd.DataFrame) ->
     return out
 
 
+# T24: alternativ tip — əminlik BİR qatda (əvvəl yalnız teslim eksportunda idi, T22-5 → UI «yüksək» ↔ Excel «aşağı»).
+# Tip mühərrikdə seçilir və dəyişmir. CONSTANT ↔ CYCLING: mühərrikin öz periodiklik ölçüsü (`_periodicity`, ACF) həddə
+# yaxındırsa əminlik «aşağı», sübuta «tip qəti deyil — alternativ: …» qeydi. UI, rəsmi cədvəl (Sübut) və Excel eyni
+# FindingRecord-u oxuyur. Aşkarlama, pəncərə, kVt·s dəyişmir.
+CYCLING_ACF = 0.15        # engine_eg/findings.py `_cause`: bütün gün + dövr ≥ 2 saat + ACF > 0.15 → CYCLING, əks halda CONSTANT
+CYCLING_ACF_NEAR = 0.075  # |ACF − 0.15| < bu → iki tip yaxındır (hədd yarısı qədər)
+ALT_PAIR = {"CONSTANT": "CYCLING", "CYCLING": "CONSTANT"}
+ALT_NOTE_PREFIX = "tip qəti deyil — alternativ: "
+
+
+def alternativ_tip(hourly: pd.DataFrame, code: str, start: Any, end: Any) -> str | None:
+    """Mühərrikin seçdiyi tipə yaxın ikinci namizəd (kod) və ya None. CONSTANT ↔ CYCLING: mühərrikin öz periodiklik ölçüsü
+    (gecikmə 2/3/4/6 saat, Voltİz baza modelinin qalığı ilə) həddə yaxındır."""
+    if code not in ALT_PAIR:
+        return None
+    from .engine_eg import findings as eg_findings
+    try:
+        _, acf = eg_findings._periodicity(hourly, pd.Timestamp(start), pd.Timestamp(end))
+    except Exception:  # köməkçi qeyddir — alınmasa, sətir dəyişmir
+        return None
+    return ALT_PAIR[code] if abs(acf - CYCLING_ACF) < CYCLING_ACF_NEAR else None
+
+
+def _apply_alternative_type(items: list[dict[str, Any]], hourly: pd.DataFrame) -> list[dict[str, Any]]:
+    """T24: qonşu tip yaxındırsa — confidence «aşağı» + sübut qeydi. Dəyişən yalnız confidence və evidence."""
+    out = []
+    for it in items:
+        alt = alternativ_tip(hourly, it["code"], it["start"], it["end"])
+        if alt:
+            it = {**it, "confidence": "aşağı",
+                  "evidence": f"{it['evidence']}; {ALT_NOTE_PREFIX}{FAULT_CATALOG.get(alt, {}).get('title', alt)}"}
+        out.append(it)
+    return out
+
+
+def alternative_code(f: Any) -> str | None:
+    """FindingRecord-un alternativ tipi (sübutdakı T24 qeydindən) və ya None — Excel İzah UI ilə eyni qərarı göstərir."""
+    return ALT_PAIR.get(getattr(f, "code", "")) if ALT_NOTE_PREFIX in (getattr(f, "evidence_text", "") or "") else None
+
+
 def signature_note(f: Any) -> str:
     """Tapıntının imza qaydası qeydi (sübut mətnindən; yoxdursa boş) — Excel İzah sütunu UI ilə eyni mətni göstərir."""
     ev = getattr(f, "evidence_text", "") or ""
@@ -1123,6 +1163,7 @@ def build_bundle(filtered: list[dict[str, Any]], hourly: pd.DataFrame, aux: dict
 
     filtered = _dedup_overlap_hours([dict(x) for x in filtered], hourly)  # T21 BUG-2: hər saat bir dəfə
     filtered = _apply_signature_rules(filtered, hourly)  # T23: imzasız spesifik tip → UNEXPLAINED
+    filtered = _apply_alternative_type(filtered, hourly)  # T24: qonşu tip yaxın → əminlik «aşağı» (bir qat)
     records: list[FindingRecord] = []
     rooms_total = max(bds.floors * bds.rooms_per_floor, 1)
     for idx, item in enumerate(filtered, start=1):

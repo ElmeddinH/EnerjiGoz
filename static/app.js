@@ -111,6 +111,7 @@
   function confPill(c) {
     if (c === "yüksək") return `<span class="pill pill-green">Yüksək</span>`;
     if (c === "orta") return `<span class="pill pill-amber">Orta</span>`;
+    if (c === "aşağı") return `<span class="pill pill-gray" title="Tip qəti deyil — Sübut-da alternativ tip göstərilib">Aşağı</span>`;
     return `<span class="pill pill-gray">${esc(c || "—")}</span>`;
   }
 

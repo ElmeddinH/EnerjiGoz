@@ -390,38 +390,6 @@ class TestTeslimA(unittest.TestCase):
             self.assertIn(k, log)
 
 
-class TestAlternativTip(unittest.TestCase):
-    """T22-5: tip dəyişmir; qonşu tip yaxındırsa yalnız eksportda «aşağı» + alternativ."""
-
-    @staticmethod
-    def _h(res) -> pd.DataFrame:
-        ts = pd.date_range("2025-10-01", periods=len(res), freq="h")
-        return pd.DataFrame({"ts": ts, "date": ts.normalize(), "h": ts.hour, "work": ts.day_of_week < 5, "res": res})
-
-    @staticmethod
-    def _f(code, hours=tuple(range(8, 18)), nw=False):
-        return type("F", (), {"code": code, "start": pd.Timestamp("2025-10-02"), "end": pd.Timestamp("2025-10-20"),
-                              "hours_list": list(hours), "wd_in": True, "nw_in": nw, "related": []})()
-
-    def test_simul_hc_burada_deyil(self) -> None:
-        """T23: SIMUL_HC → UNEXPLAINED artıq eksport qeydi deyil — forensics imza qaydasıdır (tests/test_tesnifat.py)."""
-        rng = np.random.default_rng(1)
-        box = self._h(48.0 + rng.normal(0, 0.5, 24 * 25))
-        self.assertIsNone(teslim.alternativ_tip(box, self._f("SIMUL_HC")))
-
-    def test_constant_cycling_hedde_yaxin(self) -> None:
-        h = self._h(np.full(24 * 25, 12.0))
-        f = self._f("CONSTANT", hours=range(24), nw=True)
-        for acf, exp in ((0.10, "CYCLING"), (0.01, None), (0.30, "CYCLING")):
-            with mock.patch.object(teslim.eg_findings, "_periodicity", return_value=(2, acf)):
-                got = teslim.alternativ_tip(h, f)
-            self.assertEqual(got, exp if acf < 0.225 else None, acf)
-        with mock.patch.object(teslim.eg_findings, "_periodicity", return_value=(2, 0.16)):
-            self.assertEqual(teslim.alternativ_tip(h, self._f("CYCLING", hours=range(24), nw=True)), "CONSTANT")
-        with mock.patch.object(teslim.eg_findings, "_periodicity", return_value=(2, 1.7)):
-            self.assertIsNone(teslim.alternativ_tip(h, self._f("CYCLING", hours=range(24), nw=True)))
-
-
 class TestCombine(unittest.TestCase):
     @staticmethod
     def _row(i: int, conf: str, kwh: float, bina: str = "X") -> dict:

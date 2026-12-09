@@ -106,11 +106,15 @@ def saat_araligi(hours: Any) -> str:
 
 
 def orta_maks_kw(hourly: pd.DataFrame, f: Any) -> tuple[float, float]:
-    """Orta = mühərrikin orta artığı (mean_excess_kw); maks = tapıntının kVt·s-i saatlara ölçülmüş artığa mütənasib paylananda
-    ən böyük saat (twin.finding_waste_series — 3D saat-saat təkrar ilə eyni paylanma, cəm = waste_kwh). maks ≥ orta."""
+    """Orta = mühərrikin orta artığı (mean_excess_kw); maks (T21 BUG-5, P24) = tapıntının saatları üzrə
+    max( min(paylanmış israf_saat, max(0, sayğac_saat − baza_saat)) ) — ölçülən artıqdan böyük ola bilməz. Paylanmış israf =
+    twin.finding_waste_series (3D saat-saat təkrar ilə eyni, cəm = waste_kwh). maks ≥ orta."""
     orta = float(f.mean_excess_kw or 0.0)
     try:
-        maks = float(np.max(twin.finding_waste_series(hourly, f)))
+        m = twin.finding_mask(hourly, f)
+        meas = np.clip(hourly["res"].to_numpy(float), 0.0, None)  # sayğac − baza modeli, ≥ 0
+        cap = np.minimum(twin.finding_waste_series(hourly, f), meas)
+        maks = float(np.max(cap[m])) if m.any() else orta
     except Exception:  # qoruyucu: paylanma alınmasa — orta
         maks = orta
     if not np.isfinite(maks):
@@ -272,8 +276,9 @@ def method_rows(results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[st
                         "Xülasə və Qənaət vərəqləri yuvarlaqlaşdırılmamış dəyərlə (UI ilə eyni cəm)"],
         ["Günün hissəsi", "Epizodun saatlarından, mühərrikin qaydası ilə: yalnız qeyri-iş günləri → «qeyri-iş günü»; ≥ 20 saat → «bütün gün»; "
                           "əks halda saatların ən böyük payı: gecə 23–04, səhər tezdən 05–07, iş saatları 08–17, axşam 18–22. Dəqiq saatlar «İzah» sütunundadır"],
-        ["Orta / maks artıq kVt", "Orta — mühərrikin epizod üzrə orta artığı; maks — tapıntının kVt·s-i ölçülmüş artığa (faktiki − baza modeli) "
-                                  "mütənasib saatlara paylananda ən böyük saat (3D «saat-saat təkrar» ilə eyni paylanma, cəm = artıq kVt·s)"],
+        ["Orta / maks artıq kVt", "Orta — mühərrikin epizod üzrə orta artığı; maks — tapıntının saatları üzrə max(min(paylanmış israf_saat, "
+                                  "max(0, sayğac_saat − baza_saat))): paylanmış israf = tapıntının kVt·s-i ölçülmüş artığa mütənasib saatlara "
+                                  "(3D «saat-saat təkrar» ilə eyni), saat üzrə ölçülən artıqdan böyük götürülmür. Artıq kVt·s, AZN, CO2 bundan asılı deyil"],
         ["Üst-üstə düşən saatlar", "Eyni saatı iki tapıntı tutursa (məs. 24/7 dövri yük + iş saatı isitməsi), saat bir dəfə sayılır: kVt·s-i böyük "
                                    "tapıntıda qalır, kiçikdən həmin saatların payı (yuxarıdakı paylanma ilə) çıxılır; bütün saatları başqa tapıntının "
                                    "içində olan tapıntı ayrıca sətir olmur. «Analitik qeyd» sütununda göstərilir. Aşkarlama mühərrikinə toxunulmur"],

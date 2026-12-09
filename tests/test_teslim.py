@@ -336,6 +336,19 @@ class TestTeslimA(unittest.TestCase):
         self.assertEqual(round(q["qenaet_cem_azn"][0]), round(sc["konservativ"]["total_azn"]))
         self.assertEqual(round(q["qenaet_cem_azn"][2]), round(sc["baza"]["total_azn"]))
 
+    def test_maks_olculen_artiqdan_boyuk_deyil(self) -> None:
+        """T21 BUG-5 (P24): maks = max(min(paylanmış israf, max(0, sayğac − baza))); A №1 6.8 / 67.0 → 6.8 / 14.8. kVt·s dəyişmir."""
+        tab = pd.read_excel(self.out / teslim.XLSX_NAME, sheet_name="Tapıntılar")
+        self.assertEqual(tab["Orta / maks artıq kVt"].iloc[0], "6.8 / 14.8")
+        self.assertEqual(int(tab["Artıq kVt·s"].iloc[0]), 20340)
+        b = self.res["results"][0]["bundle"]
+        meas = np.clip(b.hourly["res"].to_numpy(float), 0.0, None)
+        for f, cell in zip(b.findings, tab["Orta / maks artıq kVt"]):
+            orta, maks = (float(x) for x in cell.split(" / "))
+            self.assertLessEqual(maks, max(orta, float(meas[teslim.twin.finding_mask(b.hourly, f)].max())) + 0.05)
+        met = pd.read_excel(self.out / teslim.XLSX_NAME, sheet_name="Metod")
+        self.assertTrue(met.astype(str).apply(lambda c: c.str.contains("sayğac_saat − baza_saat")).any().any())
+
     def test_qoruyucu_qenaet_bos(self) -> None:
         """Tapıntı > 0, ssenari yoxdur → çökmə yox, xəbərdarlıq qaytarılır."""
         res = dict(self.res["results"][0])

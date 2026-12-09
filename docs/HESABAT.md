@@ -376,3 +376,28 @@ Klik zəncirində "baza modeli × alt-sayğac payı 32.6%" mətni P0-dan sonra y
 | Forensics qızıl nüsxəsi "FƏRQ YOX" | P1 WEEKEND mətni və qrafik datasını dəyişməyi özü tələb edir — tapıntı rəqəmləri eyni |
 
 **7) Dürüstlük** — UI-da "ölçülüb" nişanı yalnız baş sayğac dəyərlərində (faktiki, faktiki − model) var; mərtəbə/avadanlıq israfı həmişə "ölçülüb + **fərziyyə**" (test: hər node-da fərziyyə). Qalan risklər: (a) israfın saatlara paylanması Voltİz baza modelinin artığına mütənasibdir, kVt·s isə EnerjiGöz mühərrikindəndir — cəm dəqiq eynidir, saat forması Voltİz modelindəndir; (b) hadisə lentindəki "gözləniləndən +N%" sistem səviyyəsində simulyasiya payına nisbətdir (gecə saatlarında böyük faiz çıxa bilər, məs. WEEKEND 02:00 +235%) — nişanı "ölçülüb, model, pay, fərziyyə"; (c) SIMUL_HC 50/50 bölgüsü fərziyyədir; (d) what-if "1:1 balans nöqtəsi" fərziyyəsidir; (e) 3D bina parametrikdir, "SİMULYASİYA" nişanı və banner qalır.
+
+## T14 — 9.12 (claude.ai qərarları; yeni funksiya yoxdur)
+Qərarlar: T13-0 WEEKEND forensika qızıl nüsxə dəyişikliyi qəbul; düymə "▶ Saat-saat təkrar" qalır; T13-5 hash-i ae370fe yazıldı (3991ce0).
+
+### T14-1 — P15: model meyli göstərilir (variant 3)
+"Σ ≤ sayğac × 1.05" yoxlaması testlərə heç əlavə olunmamışdı (T13-0-da keçmədiyi üçün) — indi qəti olaraq yoxdur; `test_08` "hər saat |Σsim − baza| ≤ 0.5%" qoruyucusunu saxlayır və əlavə yoxlayır: hər tipik profilin saatlıq cəmi = baza ortası, meyl = baza ÷ sayğac − 1.
+API: `twin.typical_profiles.<gün tipi>.model_bias` = {meter_kw, base_kw, bias_pct, warn_abs_pct 5, prov [model, olculub]}. UI: "Bu rəqəm necə alındı?" panelində "Model bu saatda (yay iş günü, 14:00) sayğac ortasından 10.9% aşağıdır" (A), |X| > 5% → kəhrəba "model meyli" nişanı. Twin qızıl nüsxəsi: yalnız yeni açar (`model_bias`), qalanları FƏRQ YOX.
+
+Ölçü (test deyil). "Tapıntısız saatlar" sütunu izah üçündür: tapıntıların israfı sayğac ortasına daxildir, baza modelinə yox.
+
+**A binası** — iş günü 08–18 orta meyl: −6.1% · |meyl| > 5%: 14 / 72 saat
+
+| Gün tipi | Saat | Sayğac ortası, kVt | Baza ortası, kVt | Meyl | Meyl, tapıntısız saatlar |
+|---|---|---|---|---|---|
+| Yay iş günü | 17:00 | 508.8 | 451.4 | −11.3% | +0.2% |
+| Yay iş günü | 12:00 | 529.3 | 469.9 | −11.2% | −0.9% |
+| Yay iş günü | 16:00 | 553.9 | 492.8 | −11.0% | −1.0% |
+| Yay iş günü | 13:00 | 526.6 | 468.5 | −11.0% | −1.0% |
+| Yay iş günü | 15:00 | 556.9 | 495.6 | −11.0% | +0.2% |
+
+Axşam (iş günü, |meyl| > 5%): yay 20:00 +7.7%, qış 21:00 +7.0%, 22:00 +7.4%, 23:00 +8.8% — bu, baza modelinin həqiqi meylidir (tapıntısız saatlarda da qalır).
+
+**B binası** — iş günü 08–18 orta meyl: −1.4% · |meyl| > 5%: 0 / 72 saat (ən böyük: qış iş günü 17:00 −4.9%, tapıntısız −1.9%).
+
+Nəticə: yay günündəki −11% model xətası deyil, №4 Çiller və digər tapıntıların sayğacdakı izidir; axşam +7…9% isə modelin özünün meylidir — göstərilir, düzəliş final sonrası (VEZIYYET P15).

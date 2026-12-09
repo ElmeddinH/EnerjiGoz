@@ -96,6 +96,18 @@ class TestWasteMap(unittest.TestCase):
         for r in sf:
             self.assertAlmostEqual(r["diff_pp"], r["sim_share_pct"] - r["submeter_share_pct"], delta=0.02)
             _check_prov(self, r, ["submeter_share_pct", "sim_share_pct", "diff_pp"], r["system"])
+        # T14-1 (P15): "Σ ≤ sayğac × 1.05" yoxlanmır (baza modelinin meylini ölçür) — meyl yalnız ölçülüb göstərilir
+        for slug, prof in self.twin["typical_profiles"].items():
+            mb = prof["model_bias"]
+            self.assertIn("model", mb["prov"])
+            self.assertEqual(len(mb["bias_pct"]), 24)
+            for h in range(24):
+                if mb["bias_pct"][h] is None:
+                    continue
+                self.assertAlmostEqual(mb["bias_pct"][h], (mb["base_kw"][h] / mb["meter_kw"][h] - 1) * 100, delta=0.05, msg=f"{slug} {h}")
+                # 3D profilinin saatlıq cəmi = baza ortası (saatlıq uzlaşma)
+                tot = sum(s["kw"][h] for s in prof["series"].values())
+                self.assertAlmostEqual(tot, mb["base_kw"][h], delta=max(0.02, 0.005 * mb["base_kw"][h]), msg=f"{slug} {h}")
 
     def test_09_whatif_is_prediction_only(self) -> None:
         """T13-5: what-if yalnız proqnozdur — model dəyişmir (yeni fit yox), işarələr fiziki məntiqə uyğundur."""

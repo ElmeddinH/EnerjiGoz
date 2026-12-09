@@ -1946,6 +1946,19 @@
       const src = id.startsWith("mertebe_") ? rp.data.floors.find((f) => f.id === id) : rp.data.equipment.find((e) => e.id === id);
       if (src) now = `<div class="ex-now">Bu saat (${fmtHourTs(rp.data.t[i])}): yük <b>${fmtNum(src.kw[i], 1)} kVt</b>, o cümlədən tapıntılara aid israf <b>${fmtNum(src.waste_kw[i], 1)} kVt</b> ${provChips(["model", "pay", "olculub", "ferziyye"])}</div>`;
     }
+    // T14-1 (P15): seçilmiş saat üçün baza modelinin meyli (sayğac ortasına nisbətən)
+    let biasHtml = "";
+    if (!(rp && rp.on)) {
+      const slug = ($("#twinProfileSelect") && $("#twinProfileSelect").value) || "summer_workday";
+      const prof = ((state.twin && state.twin.typical_profiles) || {})[slug];
+      const mb = prof && prof.model_bias;
+      const b = mb ? mb.bias_pct[TWIN_HOUR] : null;
+      if (b !== null && b !== undefined) {
+        const warn = Math.abs(b) > (mb.warn_abs_pct || 5);
+        const dir = b >= 0 ? "yüksəkdir" : "aşağıdır";
+        biasHtml = `<div class="ex-bias${warn ? " warn" : ""}">${warn ? `<span class="pill pill-amber">model meyli</span> ` : ""}Model bu saatda (${esc(String(prof.label || "").replace(/ \(.*\)$/, "").toLocaleLowerCase("az"))}, ${String(TWIN_HOUR).padStart(2, "0")}:00) sayğac ortasından <b>${fmtNum(Math.abs(b), 1)}% ${dir}</b> ${provChips(mb.prov)} <small>baza ${fmtNum(mb.base_kw[TWIN_HOUR], 1)} kVt ÷ sayğac ${fmtNum(mb.meter_kw[TWIN_HOUR], 1)} kVt − 1; sayğac ortasına tapıntıların israfı da daxildir</small></div>`;
+      }
+    }
     const sys = nd.system;
     const norms = sys ? ((state.komanda && state.komanda.norms) || []).filter((n) => n.sistem_key === sys) : [];
     const normHtml = !sys ? "" : norms.length
@@ -1959,6 +1972,7 @@
         <div><span>İsraf indeksi</span><b>${fmtNum(nd.index_pct, 1)}%</b><small>israf ÷ gözlənilən</small></div>
       </div>
       ${now}
+      ${biasHtml}
       <div class="ex-sec">İsraf zənciri</div>
       ${contrib ? `<ol class="ex-chain">${contrib}</ol>` : `<div class="muted">Bu hissəyə düşən tapıntı yoxdur — indeks 0 (uydurulmur).</div>`}
       <div class="ex-sec">Gözlənilən istehlak</div>

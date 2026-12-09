@@ -316,6 +316,9 @@ def build_waste_map(series: dict[str, Any], floors: int, norms: dict[str, Any] |
     }
 
 
+MODEL_BIAS_WARN_PCT = 5.0  # T14-1: |meyl| > 5% → UI-da kəhrəba nişan (yalnız göstərilir, model dəyişmir)
+
+
 def simulate_equipment_and_twin(bds: BuildingDataset, model: BaselineModel, bundle: ForensicsBundle,
                                 series: dict[str, Any] | None = None, norms: dict[str, Any] | None = None) -> dict[str, Any]:
     """Alt-sayğac illik paylarına kalibrlənmiş 6 avadanlıq qrupu simulyasiyası və 3D mərtəbə-zona matrisi."""
@@ -340,6 +343,11 @@ def simulate_equipment_and_twin(bds: BuildingDataset, model: BaselineModel, bund
     for slug, label, mask in slices:
         sub = sim_df[mask] if mask.any() else sim_df
         grp = sub.groupby("h")[[k for k, _, _ in CANONICAL_EQUIP]].mean().reindex(range(24)).fillna(0.0)
+        # T14-1 (P15): model meyli — baza modeli ortası ÷ sayğac ortası − 1, eyni gün tipi və saat üzrə
+        dsub = df[mask.values] if mask.any() else df
+        meter_h = dsub.groupby("h")["kwh"].mean().reindex(range(24))
+        base_h = dsub.groupby("h")["base"].mean().reindex(range(24))
+        bias = (base_h / meter_h - 1.0) * 100.0
         profiles[slug] = {
             "label": label,
             "hours": list(range(24)),
@@ -348,6 +356,14 @@ def simulate_equipment_and_twin(bds: BuildingDataset, model: BaselineModel, bund
                 for k, _, _ in CANONICAL_EQUIP
             },
             "prov": {"kw": ["model", "pay"]},
+            "model_bias": {
+                "meter_kw": [None if pd.isna(x) else round(float(x), 2) for x in meter_h],
+                "base_kw": [None if pd.isna(x) else round(float(x), 2) for x in base_h],
+                "bias_pct": [None if (pd.isna(x) or not np.isfinite(x)) else round(float(x), 2) for x in bias],
+                "warn_abs_pct": MODEL_BIAS_WARN_PCT,
+                "text": "baza modeli ortası ÷ sayğac ortası − 1 (eyni gün tipi və saat)",
+                "prov": ["model", "olculub"],
+            },
         }
 
     # Avadanlıq üzrə tapıntı israfının aidiyyəti

@@ -552,6 +552,8 @@ input[type=file]::file-selector-button {
 .ex-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
 .ex-kpis > div { background: var(--surface-soft); border-radius: var(--r-sm); padding: 7px 9px; font-size: 12px; color: var(--ink-3); }
 .ex-kpis b { display: block; font-size: 16px; color: var(--ink); margin: 2px 0; }
+.ex-bias { font-size: 12.5px; margin: 0 0 8px; padding: 6px 9px; border-radius: var(--r-sm); background: var(--surface-2, #F4F7F3); }
+.ex-bias.warn { background: var(--amber-soft); border: 1px solid #F1D9A6; }
 .ex-now { font-size: 12.5px; margin: 4px 0 8px; padding: 6px 9px; border-radius: var(--r-sm); background: var(--lime-soft); }
 .ex-sec { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); margin: 8px 0 4px; }
 .ex-chain { margin: 0; padding-left: 18px; font-size: 12.5px; }

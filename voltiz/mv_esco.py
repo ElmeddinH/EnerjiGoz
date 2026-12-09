@@ -302,6 +302,7 @@ def compute_mv_and_passport(
         ),
         "eeis_nk168_ready": True,
         "privacy_998_compliant": True,
+        "status": "dizayn prinsipi, sertifikat deyil",  # T29: yuxarıdakı iki sahə sertifikat/uyğunluq aktı deyil
         "eef_20pct_analysis": {
             "software_only_reduction_pct": round(base_pct, 2),
             "eef_threshold_pct": 20.0,
@@ -309,8 +310,8 @@ def compute_mv_and_passport(
             "recommendation": (
                 "Yalnız sayğac əsaslı təhlil (proqram) ilə "
                 f"{base_pct:.1f}% ölçülən israf azaldıla bilər. "
-                "Enerji Effektivliyi Fondu (2024; idarəçi — Energetika Tənzimləmə Agentliyi): güzəştli kredit — "
-                "15 ilədək, illik 5%, 10 mln AZN-dək. Dünya Bankı Fondu Super ESCO kimi istifadəni təklif edib (iyun 2026). "
+                "Enerji Effektivliyi Fondu: güzəştli maliyyələşmə imkanı (şərtlər yoxlanmalıdır). "
+                "Dünya Bankı Super ESCO modeli təklif mərhələsindədir (status yoxlanmalıdır). "
                 "Avadanlıq modernizasiyasının (çiller/AHU VFD, izolyasiya) nəticəsi Voltİz M&V bazası ilə ölçülə bilər."
             ),
         },
@@ -318,6 +319,7 @@ def compute_mv_and_passport(
 
     return {
         "tariff_azn": tariff_azn,
+        "capex_qeyd": "nümunə investisiya, fərziyyə",  # T29: capex_azn (geri ödəmə ayı) ölçülmüş/təsdiqlənmiş xərc deyil
         "scenarios": scenarios,
         "episode_breakdown": ep_rows,
         "acts": acts,

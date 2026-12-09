@@ -177,7 +177,7 @@ def finding_rows(res: dict[str, Any], kat: dict[str, Any]) -> list[dict[str, Any
             "Ehtimal olunan səbəb": f.cause_text or CODE_LABEL.get(f.code, f.code), "Tip": CODE_LABEL.get(f.code, f.code),
             "İzah": izah, "Əminlik": f.confidence or DASH, "AZN": azn, "CO2 t": round(kwh_off * CO2_KG_PER_KWH / 1000.0, 3),
             "Bina": name, "Sübut": f.evidence_text or DASH, "Kimə": os_["kime"] or DASH,
-            "İlk addım": (os_["ne_etmeli"] or [DASH])[0], "Analitik qeyd": DASH,
+            "İlk addım": (os_["ne_etmeli"] or [DASH])[0], "Analitik qeyd": forensics.overlap_note(f) or DASH,
             "_code": f.code, "_kwh": float(f.waste_kwh), "_f": f, "_res": res,
         })
     if not rows:
@@ -274,6 +274,9 @@ def method_rows(results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[st
                           "əks halda saatların ən böyük payı: gecə 23–04, səhər tezdən 05–07, iş saatları 08–17, axşam 18–22. Dəqiq saatlar «İzah» sütunundadır"],
         ["Orta / maks artıq kVt", "Orta — mühərrikin epizod üzrə orta artığı; maks — tapıntının kVt·s-i ölçülmüş artığa (faktiki − baza modeli) "
                                   "mütənasib saatlara paylananda ən böyük saat (3D «saat-saat təkrar» ilə eyni paylanma, cəm = artıq kVt·s)"],
+        ["Üst-üstə düşən saatlar", "Eyni saatı iki tapıntı tutursa (məs. 24/7 dövri yük + iş saatı isitməsi), saat bir dəfə sayılır: kVt·s-i böyük "
+                                   "tapıntıda qalır, kiçikdən həmin saatların payı (yuxarıdakı paylanma ilə) çıxılır; bütün saatları başqa tapıntının "
+                                   "içində olan tapıntı ayrıca sətir olmur. «Analitik qeyd» sütununda göstərilir. Aşkarlama mühərrikinə toxunulmur"],
         ["Forma", "Tipdən sabit xəritə: " + "; ".join(f"{CODE_LABEL.get(k, k)} → {v}" for k, v in FORMA.items()) + f"; naməlum tip → {FORMA_DEFAULT}"],
         ["Qənaət vərəqi", "IPMVP geriyə test (voltiz/mv_esco.py, UI «Real nə qədər qənaət olar?» ilə eyni funksiya): aşağı = konservativ "
                           "(2× gec reaksiya, 70% effekt), yuxarı = baza (kataloq reaksiyası), mərkəz = orta. Ssenarisi olmayan tapıntı «—», CƏM-ə düşmür"],

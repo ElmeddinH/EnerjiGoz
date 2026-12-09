@@ -1363,7 +1363,8 @@
     }
     $("#fdPhysBanner").innerHTML = `
       <div class="fact-row"><span class="fact-tag">Sübut</span><span>${esc(f.evidence_text)}</span></div>
-      ${(f.related || []).length ? `<div class="fact-row"><span class="fact-tag">Əlaqəli səbəb</span><span>${f.related.map((r) => `${esc(codeLabel(r.code))} (${fmtDay(r.start)} – ${fmtDay(r.end)})`).join("; ")} — eyni epizodu başqa detektor da tutub; kVt·s burada bir dəfə sayılıb</span></div>` : ""}
+      ${(f.related || []).filter((r) => !r.overlap_hours).length ? `<div class="fact-row"><span class="fact-tag">Əlaqəli səbəb</span><span>${f.related.filter((r) => !r.overlap_hours).map((r) => `${esc(codeLabel(r.code))} (${fmtDay(r.start)} – ${fmtDay(r.end)})`).join("; ")} — eyni epizodu başqa detektor da tutub; kVt·s burada bir dəfə sayılıb</span></div>` : ""}
+      ${(f.related || []).filter((r) => r.overlap_hours).length ? `<div class="fact-row"><span class="fact-tag">Üst-üstə düşən saatlar</span><span>${f.related.filter((r) => r.overlap_hours).map((r) => `${fmtNum(r.overlap_hours)} saat (${fmtNum(r.overlap_kwh)} kVt·s) — ${esc(codeLabel(r.code))} (${fmtDay(r.start)} – ${fmtDay(r.end)})`).join("; ")} tapıntısında sayılıb, buradan çıxıldı (hər saat bir dəfə)</span></div>` : ""}
       <div class="fact-row"><span class="fact-tag">Miqyas</span><span>${esc(f.physical_equiv)}</span></div>
       <div class="fact-row"><span class="fact-tag fix">Nə etməli</span><span>${esc(f.guardrail)}</span></div>
     `;

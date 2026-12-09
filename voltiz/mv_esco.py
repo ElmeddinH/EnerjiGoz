@@ -8,7 +8,7 @@ import pandas as pd
 
 from .baseline import BaselineModel, fit_baseline
 from .config import CO2_KG_PER_KWH
-from .forensics import ForensicsBundle, TARIFF_COMMERCIAL, run_forensics
+from .forensics import ForensicsBundle, TARIFF_COMMERCIAL, finding_hours, run_forensics
 from .ingest import BuildingDataset
 
 TARIFF_INDUSTRIAL = 0.106
@@ -49,9 +49,7 @@ def compute_mv_and_passport(
 
     for f in bundle.findings:
         tot_ceiling += f.waste_kwh
-        mask = hourly["h"].isin(f.hours_list) & (
-            (hourly["work"] & f.wd_in) | ((~hourly["work"]) & f.nw_in)
-        ) & hourly["date"].between(f.start, f.end)
+        mask = finding_hours(hourly, f)  # T21 BUG-2: üst-üstə düşüb başqa tapıntıda sayılan saatlar çıxılır
         daily_ex = hourly.loc[mask].groupby("date")["res"].sum().clip(lower=0.0).sort_index()
 
         if f.code == "WEEKEND":

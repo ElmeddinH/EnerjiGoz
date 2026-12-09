@@ -562,6 +562,95 @@ def _dedup_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return filtered
 
 
+def hour_mask(hourly: pd.DataFrame, start: Any, end: Any, hours: Any, wd_in: bool, nw_in: bool) -> np.ndarray:
+    """Dövr (start–end) ∩ saatlar ∩ gün tipi (wd_in / nw_in) — saatlıq sıra üzərində bool maska."""
+    in_period = hourly["date"].between(pd.Timestamp(start).normalize(), pd.Timestamp(end).normalize())
+    in_hours = hourly["h"].isin(list(hours or range(24)))
+    in_type = (hourly["work"] & bool(wd_in)) | ((~hourly["work"]) & bool(nw_in))
+    return (in_period & in_hours & in_type).to_numpy()
+
+
+def overlap_excluded(hourly: pd.DataFrame, f: Any) -> np.ndarray:
+    """T21 BUG-2: tapıntıdan çıxılmış (başqa tapıntıda sayılmış) üst-üstə düşən saatlar. `related`-də `overlap_hours` olan
+    sətirlər həmin başqa tapıntının dövr/saat/gün tipini saxlayır — maska ondan yenidən qurulur."""
+    out = np.zeros(len(hourly), dtype=bool)
+    for r in getattr(f, "related", None) or []:
+        if r.get("overlap_hours"):
+            out |= hour_mask(hourly, r["start"], r["end"], r.get("hours"), r.get("wd_in", True), r.get("nw_in", True))
+    return out
+
+
+def finding_hours(hourly: pd.DataFrame, f: Any) -> np.ndarray:
+    """Tapıntının öz saatları (üst-üstə düşüb başqa tapıntıda sayılan saatlar çıxılmış) — twin, mv_esco, eksport eyni maska."""
+    return hour_mask(hourly, f.start, f.end, f.hours_list, f.wd_in, f.nw_in) & ~overlap_excluded(hourly, f)
+
+
+def overlap_note(f: Any) -> str:
+    """Tapıntı sətrinin qeydi (T21 BUG-2): neçə üst-üstə düşən saat və kVt·s çıxılıb, və ya hansı tapıntı bütün saatları ilə
+    bu tapıntının içində olduğu üçün ayrıca sayılmayıb. Yoxdursa boş."""
+    rel = getattr(f, "related", None) or []
+
+    def who(r: dict[str, Any]) -> str:
+        return f"«{FAULT_CATALOG.get(r['code'], {}).get('title', r['code'])}» {pd.Timestamp(r['start']):%d.%m}–{pd.Timestamp(r['end']):%d.%m}"
+
+    parts = []
+    ov = [r for r in rel if r.get("overlap_hours")]
+    if ov:
+        n = sum(int(r["overlap_hours"]) for r in ov)
+        k = sum(float(r["overlap_kwh"]) for r in ov)
+        parts.append(f"üst-üstə düşən {n} saat çıxıldı (−{_fmt_az(k)} kVt·s; həmin saatlar {'; '.join(who(r) for r in ov)} tapıntısında sayılıb)")
+    for r in rel:
+        if r.get("absorbed_hours"):
+            parts.append(f"üst-üstə düşən {int(r['absorbed_hours'])} saat bir dəfə sayıldı: {who(r)} ({_fmt_az(float(r['kwh']))} kVt·s) "
+                         "bütün saatları ilə bu tapıntının içindədir — ayrıca sətir deyil")
+    return "; ".join(parts)
+
+
+def _dedup_overlap_hours(items: list[dict[str, Any]], hourly: pd.DataFrame) -> list[dict[str, Any]]:
+    """T21 BUG-2: fərqli tapıntılar eyni saatları tuta bilər (məs. 24/7 dövri yük «bütün gün» + «iş saatları» həddən artıq
+    isitmə) — kVt·s iki dəfə sayılırdı. Mühərrikə toxunmadan, cəmləmə qatında: hər saat BİR tapıntıya aid edilir.
+
+    Qayda (P13 kimi): kVt·s-i böyük olan tapıntı saatı saxlayır; kiçikdən həmin saatların payı çıxılır. Pay = tapıntının
+    kVt·s-i saatlara ölçülmüş artığa (faktiki − baza modeli, ≥ 0) mütənasib paylananda həmin saatlara düşən hissə (3D
+    «saat-saat təkrar» ilə eyni paylanma). Bütün saatları başqa tapıntıda olan tapıntı ayrıca sətir olmur — böyüyün
+    «əlaqəli səbəbi» olur (P13). Üst-üstə düşmə yoxdursa (A, B) heç nə dəyişmir."""
+    if len(items) < 2 or hourly.empty:
+        return items
+    res = np.clip(hourly["res"].to_numpy(float), 0.0, None)
+    masks = [hour_mask(hourly, it["start"], it["end"], it["hours"], it["wd_in"], it["nw_in"]) for it in items]
+    claimed = np.zeros(len(hourly), dtype=bool)
+    owner = np.full(len(hourly), -1)
+    drop: set[int] = set()
+    for i in sorted(range(len(items)), key=lambda k: (-float(items[k]["kwh"]), items[k]["start"])):
+        it, m = items[i], masks[i]
+        ov = m & claimed
+        if ov.any():
+            w = np.where(m, res, 0.0)
+            if w.sum() <= 0:
+                w = m.astype(float)
+            share = float(it["kwh"]) * w / w.sum()
+            if not (m & ~claimed).any():  # bütün saatları artıq sayılıb → böyüyün əlaqəli səbəbi
+                j = int(pd.Series(owner[ov]).mode().iloc[0])
+                items[j].setdefault("related", []).append({
+                    "code": it["code"], "start": f"{it['start']:%Y-%m-%d}", "end": f"{it['end']:%Y-%m-%d}",
+                    "part": it["part"], "kwh": round(float(it["kwh"]), 1), "confidence": it["confidence"],
+                    "absorbed_hours": int(m.sum()),
+                })
+                drop.add(i)
+                continue
+            rel = list(it.get("related", []))
+            for j in sorted({int(x) for x in owner[ov]}):
+                ovj = ov & (owner == j)
+                o = items[j]
+                rel.append({"code": o["code"], "start": f"{o['start']:%Y-%m-%d}", "end": f"{o['end']:%Y-%m-%d}", "part": o["part"],
+                            "hours": list(o["hours"]), "wd_in": bool(o["wd_in"]), "nw_in": bool(o["nw_in"]),
+                            "overlap_hours": int(ovj.sum()), "overlap_kwh": round(float(share[ovj].sum()), 1)})
+            items[i] = {**it, "kwh": float(share[m & ~ov].sum()), "related": rel}
+        owner[m & ~claimed] = i
+        claimed |= m
+    return [it for k, it in enumerate(items) if k not in drop]
+
+
 def run_forensics(bds: BuildingDataset, model: BaselineModel, engine: str | None = None) -> ForensicsBundle:
     """Aşkarlama mühərriki (T11): VOLTIZ_ENGINE=enerjigoz (defolt) | voltiz. Hər ikisi eyni ForensicsBundle sxemini verir;
     qrafiklər, M&V və 3D Voltİz baza modeli ilə hesablanır."""
@@ -912,6 +1001,7 @@ def build_bundle(filtered: list[dict[str, Any]], hourly: pd.DataFrame, aux: dict
             weekend_stats=wk_stats,
         )
 
+    filtered = _dedup_overlap_hours([dict(x) for x in filtered], hourly)  # T21 BUG-2: hər saat bir dəfə
     records: list[FindingRecord] = []
     rooms_total = max(bds.floors * bds.rooms_per_floor, 1)
     for idx, item in enumerate(filtered, start=1):
@@ -951,6 +1041,10 @@ def build_bundle(filtered: list[dict[str, Any]], hourly: pd.DataFrame, aux: dict
             related=list(item.get("related", [])),
         ))
 
+    for r in records:  # T21 BUG-2: çıxılmış üst-üstə düşən saatlar sübutda (rəsmi cədvəl, UI) görünür
+        note = overlap_note(r)
+        if note:
+            r.evidence_text = f"{r.evidence_text}; {note}"
     tot_waste = sum(r.waste_kwh for r in records)
     ann_kwh = float(hourly["kwh"].sum())
     pct = tot_waste / max(ann_kwh, 1.0) * 100.0

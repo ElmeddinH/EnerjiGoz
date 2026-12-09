@@ -8,7 +8,7 @@ import pandas as pd
 
 from .baseline import BaselineModel
 from .bina_qur import FLOOR_EQUIP_NODES, MARKER_NODES, YUK_BOLGUSU
-from .forensics import ForensicsBundle
+from .forensics import ForensicsBundle, finding_hours
 from .ingest import BuildingDataset, CANONICAL_EQUIP, EQUIP_LABELS
 
 DISCLAIMER = "Simulyasiya: baş sayğac və illik alt-sayğac paylarına əsasən fiziki iş rejimi modeli (real otaq sayğacı deyil)."
@@ -181,12 +181,9 @@ def finding_system_shares(f: Any) -> dict[str, float]:
 
 def finding_mask(hourly: pd.DataFrame, f: Any) -> np.ndarray:
     """Tapıntının saatları: dövr (start–end) ∩ saatlar (hours_list) ∩ gün tipi (wd_in / nw_in)."""
-    in_period = hourly["date"].between(pd.Timestamp(f.start).normalize(), pd.Timestamp(f.end).normalize())
-    in_hours = hourly["h"].isin(list(f.hours_list or range(24)))
-    in_type = (hourly["work"] & bool(f.wd_in)) | ((~hourly["work"]) & bool(f.nw_in))
-    m = (in_period & in_hours & in_type).to_numpy()
+    m = finding_hours(hourly, f)  # T21: başqa tapıntıda sayılmış üst-üstə düşən saatlar çıxılır
     if not m.any():  # qoruyucu: gün tipi/saat uyğun gəlmirsə — yalnız dövr
-        m = in_period.to_numpy()
+        m = hourly["date"].between(pd.Timestamp(f.start).normalize(), pd.Timestamp(f.end).normalize()).to_numpy()
     return m
 
 

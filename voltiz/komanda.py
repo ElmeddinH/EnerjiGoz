@@ -389,6 +389,18 @@ DEFAULT_CHECK = ("Tədbir tarixini və icraçını İnsident bölməsinə yazın
                  "(IPMVP Seçim C, bütöv bina sayğacı).")
 
 
+def owner_and_steps(code: str, fallback_owner: str, fallback_steps: list[str], data_dir: Path,
+                    kat: dict[str, Any] | None = None) -> dict[str, Any]:
+    """T19-d: məsul və yoxlama siyahısı — konsol (app.js T18) ilə EYNİ qayda: komanda kataloqunda (menbe dolu) varsa
+    oradan, yoxdursa insidentin/tapıntının öz dəyəri. Yalnız göstərmə/mesaj qatı: insident datası dəyişmir."""
+    kat = kat if kat is not None else read_katalog(data_dir)
+    e = kat["items"].get(code) or {}
+    team = bool(e.get("menbe"))
+    kime = e.get("kime") if team and e.get("kime") else fallback_owner
+    steps = list(e.get("ne_etmeli") or []) if team and e.get("ne_etmeli") else list(fallback_steps or [])
+    return {"kime": kime, "ne_etmeli": steps, "source": "komanda faylı" if team else "Voltİz kataloqu"}
+
+
 def recommendation_cards(findings: list[Any], mv_data: dict[str, Any], data_dir: Path) -> dict[str, Any]:
     """T13-3: hər tapıntı üçün işçi kartı. Mətn: data/tovsiye/katalog.json (menbe doludursa), yoxdursa Voltİz kataloqu.
     Gözlənilən qənaət — M&V-nin ehtiyatlı–gözlənilən ssenarisi (episode_breakdown), yeni rəqəm yoxdur."""

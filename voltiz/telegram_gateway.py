@@ -72,6 +72,27 @@ def inline_incident_keyboard(ws_id: str, finding_no: int) -> dict[str, Any]:
     }
 
 
+def _num(x: float) -> str:
+    return f"{x:,.0f}".replace(",", " ")
+
+
+def incident_message(building_name: str, finding_no: int, period: str, part: str, waste_kwh: float, cause: str,
+                     owner: str, checklist: list[str]) -> str:
+    """T19-d: məsul və ilk addım kataloqdan gəlir (server `komanda.owner_and_steps` ilə — konsolla eyni).
+    Əvvəl bütün mətndə "," → " " əvəzlənirdi (minlik ayırıcı üçün) və kataloq cümlələrindəki vergüllər itirdi."""
+    steps = [s for s in (checklist or []) if str(s).strip()]
+    first = steps[0] if steps else "—"
+    rest = f"\n(+{len(steps) - 1} addım — Voltİz konsolunda)" if len(steps) > 1 else ""
+    return (
+        f"⚡ Voltİz İnsident Bildirişi — {building_name} (#{finding_no})\n"
+        f"Dövr: {period} ({part})\n"
+        f"Artıq sərfiyyat: {_num(waste_kwh)} kVt·saat (≈{_num(waste_kwh * 0.125)} AZN)\n"
+        f"Diaqnoz: {cause}\n"
+        f"Məsul: {owner}\n"
+        f"İlk addım: {first}{rest}"
+    )
+
+
 def dispatch_incident_telegram(
     token: str,
     store: OperationalStore,
@@ -88,15 +109,7 @@ def dispatch_incident_telegram(
     chats = store.list_tg_chats()
     if not chats:
         raise TelegramGatewayError("Aktiv Telegram abunəçisi yoxdur. Botda /start yazıb «Sinxronlaşdır» düyməsini sıxın.")
-    chk_txt = "\n".join(f"  {i+1}) {item}" for i, item in enumerate(checklist[:3]))
-    msg = (
-        f"⚡ Voltİz İnsident Bildirişi — {building_name} (#{finding_no})\n"
-        f"Dövr: {period} ({part})\n"
-        f"Artıq sərfiyyat: {waste_kwh:,.0f} kVt·saat (≈{waste_kwh * 0.125:,.0f} AZN)\n"
-        f"Diaqnoz: {cause}\n"
-        f"Məsul: {owner}\n"
-        f"Sahə yoxlama siyahısı:\n{chk_txt}"
-    ).replace(",", " ")
+    msg = incident_message(building_name, finding_no, period, part, waste_kwh, cause, owner, checklist)
     kb = inline_incident_keyboard(ws_id, finding_no)
     sent_n = 0
     errors = []

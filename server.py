@@ -8,6 +8,7 @@ import json
 import logging
 from logging.handlers import RotatingFileHandler
 import multiprocessing
+import os
 from pathlib import Path
 import threading
 import time
@@ -33,15 +34,18 @@ BINA_CACHE_DIR = DATA_DIR / "bina_cache"   # parametrik 3D bina keşi (gitignore
 PORTFEL_DIR = DATA_DIR / "portfel"  # DEMO portfel (T6): scripts/portfel_qur.py yazır (gitignore)
 MODEL_CACHE_DIR = DATA_DIR / "model_cache"  # baza modeli parametrləri keşi (gitignore; VOLTIZ_MODEL_CACHE=0 söndürür)
 _BINA_LOCK = threading.Lock()
-UPLOAD_DIR = DATA_DIR / "uploads"
+# T19-e: tüstü testi / nümayiş serveri ayrı bazada və portda (data/voltiz.db-yə toxunmur). Defolt dəyərlər əvvəlki kimidir.
+#   VOLTIZ_DB (SQLite yolu) · VOLTIZ_PORT (8090) · VOLTIZ_LOG_DIR (logs/) · VOLTIZ_UPLOAD_DIR (data/uploads) · VOLTIZ_DEFAULTS=0 (A/B açılmır)
+UPLOAD_DIR = Path(os.environ.get("VOLTIZ_UPLOAD_DIR") or (DATA_DIR / "uploads"))
+DEFAULTS_ENABLED = os.environ.get("VOLTIZ_DEFAULTS", "1").strip() != "0"
 STATIC_DIR = ROOT / "static"
 # baseline proses hovuzunun işçisi (spawn) bu modulu yenidən import edir (__mp_main__ kimi):
 # orada SQLite, log faylı və bootstrap işə düşməməlidir
 _IN_POOL_WORKER = multiprocessing.current_process().name != "MainProcess"
-STORE = None if _IN_POOL_WORKER else storage.OperationalStore(DATA_DIR / "voltiz.db")
+STORE = None if _IN_POOL_WORKER else storage.OperationalStore(Path(os.environ.get("VOLTIZ_DB") or (DATA_DIR / "voltiz.db")))
 
-LOG_DIR = ROOT / "logs"
-LOG_DIR.mkdir(exist_ok=True)
+LOG_DIR = Path(os.environ.get("VOLTIZ_LOG_DIR") or (ROOT / "logs"))
+LOG_DIR.mkdir(parents=True, exist_ok=True)
 
 # Server və brauzer xətaları fayla yazılır ki, Claude Code / mühəndis onları oxuya bilsin (logs/ gitignore-dadır)
 LOG = logging.getLogger("voltiz")
@@ -59,7 +63,9 @@ WORKSPACE_CACHE: dict[str, dict[str, Any]] = {}
 DEFAULT_WS_IDS = ("a_binasi_2025", "b_binasi_demo")
 
 
-def _bootstrap_default_workspaces() -> None:
+def _bootstrap_default_workspaces(force: bool = False) -> None:
+    if not (DEFAULTS_ENABLED or force):
+        return
     defaults = [
         (
             "a_binasi_2025",
@@ -555,6 +561,8 @@ async def api_incident_action(request: Request) -> JSONResponse:
         f_obj = next((f for f in ctx["bundle"].findings if f.no == finding_no), None)
         if not f_obj:
             return JSONResponse({"error": "Tapıntı mövcud deyil."}, status_code=404)
+        # T19-d: məsul və ilk addım kataloqdan — konsolla eyni qayda (komanda.owner_and_steps); insident datası dəyişmir
+        os_ = komanda.owner_and_steps(f_obj.code, f_obj.owner, f_obj.checklist, DATA_DIR)
         try:
             res_tg = telegram_gateway.dispatch_incident_telegram(
                 token=token or "",
@@ -566,8 +574,8 @@ async def api_incident_action(request: Request) -> JSONResponse:
                 part=f_obj.part,
                 waste_kwh=f_obj.waste_kwh,
                 cause=f_obj.cause_text,
-                owner=f_obj.owner,
-                checklist=f_obj.checklist,
+                owner=os_["kime"],
+                checklist=os_["ne_etmeli"],
             )
             STORE.update_incident(ws_id, finding_no, "dispatched", actor="Analitik (Telegram)")
             return JSONResponse({"ok": True, "telegram_result": res_tg})
@@ -721,7 +729,7 @@ async def api_portfolio_open(request: Request) -> JSONResponse:
         return JSONResponse({"error": f"{obj['name']}: {portfel.INDUSTRIAL_NOTE}"}, status_code=400)
     if obj.get("ws_id"):
         if not STORE.get_workspace(obj["ws_id"]):
-            _bootstrap_default_workspaces()
+            _bootstrap_default_workspaces(force=True)
         return JSONResponse({"ws_id": obj["ws_id"]})
     csv = PORTFEL_DIR / str(obj["csv"])
     if not csv.exists():
@@ -886,4 +894,4 @@ app = Starlette(debug=False, routes=routes, exception_handlers={Exception: _unha
 if __name__ == "__main__":
     _bootstrap_default_workspaces()
     _prewarm_default_workspaces()
-    uvicorn.run(app, host="127.0.0.1", port=8090, log_level="info")
+    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("VOLTIZ_PORT") or 8090), log_level="info")

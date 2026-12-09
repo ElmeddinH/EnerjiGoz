@@ -72,10 +72,11 @@ COL_PATTERNS: dict[str, list[str]] = {
     "ts": [r"^ts$", r"^timestamp$", r"^datetime$"],
     "date": [r"^tarix", r"^date$", r"gün.*tarix"],
     "hour": [r"^saat$", r"^hour$", r"^h$"],
-    "kwh": [r"elektrik.*sərfiyyat", r"sərfiyyat", r"serfiyyat", r"istehlak", r"kwh", r"kvt", r"electric", r"energy", r"power"],
+    "kwh": [r"elektrik.*sərfiyyat", r"sərfiyyat", r"serfiyyat", r"istehlak", r"kwh", r"kvt", r"electric", r"energy", r"power",
+            r"enerji", r"aktiv"],  # T19: «Aktiv enerji (Vt·saat)»; reaktiv sütunlar _match_kwh_col-da çıxarılır
     "temp": [r"temperatur", r"^temp", r"temp_", r"hava.*°c", r"outdoor"],
     "occ": [r"işçi.*say", r"istifadəçi.*say", r"insan", r"^occ", r"people"],
-    "work": [r"iş\s*/\s*qeyri-iş", r"^daytype", r"workday", r"^work", r"is_work", r"gün\s*tipi"],
+    "work": [r"iş\s*/\s*qeyri-iş", r"^daytype", r"^day[\s_-]*type", r"workday", r"^work", r"is_work", r"gün\s*tipi", r"^iş\s*günü"],
 }
 
 
@@ -89,6 +90,50 @@ def _match_col(cols: list[str], patterns: list[str]) -> str | None:
             if re.search(pat, low):
                 return c
     return None
+
+
+def _match_work_col(cols: list[str]) -> str | None:
+    """T19: iş GÜNÜ sütunu. «İş / qeyri-iş saatı» da eyni nümunəyə uyur — sütun ardıcıllığı dəyişəndə (saatı əvvəl gəlsə)
+    o seçilirdi, dəyərləri ("İş saatı") iş günü kimi tanınmır → hamısı qeyri-iş → səssizcə təqvim. Saat/hour sütunları
+    iş günü sayılmır (yalnız onlar varsa — əvvəlki kimi təqvim). A/B-də ilk namizəd onsuz da «günü»dür — nəticə dəyişmir."""
+    day_cols = [c for c in cols if not re.search(r"saat|hour", norm_text(c))]
+    return _match_col(day_cols, COL_PATTERNS["work"])
+
+
+# Açıq enerji/sərfiyyat adları (birinci pillə). «Güc (kVt)», «Power (kW)» kimi güc sütunları buraya uymur — onlar yalnız
+# başqa namizəd yoxdursa (köhnə nümunələrlə) seçilir və geniş formatda ayrıca bina sayılmır (precheck).
+KWH_STRONG = [r"elektrik.*sərfiyyat", r"elektrik.*serfiyyat", r"sərfiyyat", r"serfiyyat", r"istehlak", r"consumption", r"aktiv", r"active", r"kwh", r"\bwh\b",
+              r"vt\s*[·.\-]?\s*saat", r"enerji", r"energy"]
+_REACTIVE = re.compile(r"reakt|reactive|kvar|\bvar\b|cos\s*phi|cosφ")
+
+
+def _match_kwh_col(cols: list[str]) -> str | None:
+    """T19: aktiv sərfiyyat sütunu. Reaktiv enerji (kVAr·s) "enerji/energy" nümunəsinə uyur və əvvəl gəlsə seçilirdi.
+    Əvvəl açıq aktiv/sərfiyyat adları, sonra qalan nümunələr; reaktiv sütunlar heç vaxt (A/B-də bir sütun var — dəyişmir)."""
+    act = [c for c in cols if not _REACTIVE.search(norm_text(c))]
+    return _match_col(act, KWH_STRONG) or _match_col(act, COL_PATTERNS["kwh"])
+
+
+def kwh_unit_from_name(name: str) -> str | None:
+    """T19: sütun adından vahid — "kVt"/"MVt"/"Vt" və ya None (adda vahid yoxdur)."""
+    n = norm_text(name)
+    if re.search(r"kvt|kwh|\bkw\b|kilovat", n):
+        return "kVt"
+    if re.search(r"mvt|mwh|\bmw\b|megavat", n):
+        return "MVt"
+    if re.search(r"\(\s*vt|\bvt\b|vt\s*[·.\-]?\s*saat|\bwh\b|\(\s*w\s*\)|\bvat\b|\bwatt", n):
+        return "Vt"
+    return None
+
+
+KWH_UNIT_FACTOR = {"kVt": 1.0, "Vt": 0.001, "MVt": 1000.0}
+
+
+def _calendar_workdays(dates: pd.Series) -> tuple[np.ndarray, int, int]:
+    """Təqvim ehtiyatı: B.e.–Cümə; `data/teqvim/bayramlar.csv` varsa bayramlar qeyri-iş, köçürülmüş iş günləri iş (T19).
+    (iş günü massivi, qeyri-iş edilən həftəiçi gün sayı, iş edilən həftəsonu gün sayı)."""
+    from . import teqvim  # dövri import yoxdur; lazım olanda yüklənir
+    return teqvim.calendar_flags(dates)
 
 
 def _extract_excel_metadata(raw_top: pd.DataFrame) -> dict[str, Any]:
@@ -261,10 +306,10 @@ def load_building_dataset(
     ts_col = _match_col(cols, COL_PATTERNS["ts"])
     date_col = _match_col(cols, COL_PATTERNS["date"])
     hour_col = _match_col(cols, COL_PATTERNS["hour"])
-    kwh_col = _match_col(cols, COL_PATTERNS["kwh"])
+    kwh_col = _match_kwh_col(cols)
     temp_col = _match_col(cols, COL_PATTERNS["temp"])
     occ_col = _match_col(cols, COL_PATTERNS["occ"])
-    work_col = _match_col(cols, COL_PATTERNS["work"])
+    work_col = _match_work_col(cols)
 
     shown = ", ".join(f"«{c.strip()}»" for c in cols[:12]) + (" …" if len(cols) > 12 else "")
     if kwh_col is None:
@@ -288,11 +333,16 @@ def load_building_dataset(
         ts = dates + pd.to_timedelta(hours, unit="h")
 
     kwh = _to_num(df_raw[kwh_col])
+    unit = kwh_unit_from_name(kwh_col)
+    if unit in ("Vt", "MVt"):  # T19: adda Vt·s/MVt·s yazılıbsa kVt·s-ə çevrilir (əvvəl 1000× səhv oxunurdu)
+        kwh = kwh * KWH_UNIT_FACTOR[unit]
     temp = _to_num(df_raw[temp_col])
     occ = _to_num(df_raw[occ_col]).fillna(0.0) if occ_col else pd.Series(0.0, index=df_raw.index)
 
-    calendar_work = (dates.dt.day_of_week < 5).to_numpy()
+    calendar_work, n_hol, n_moved = _calendar_workdays(dates)
     data_warnings: list[dict[str, str]] = []
+    if unit in ("Vt", "MVt"):
+        data_warnings.append({"code": "UNIT_CONVERTED", "text": f"Sərfiyyat sütunu «{kwh_col.strip()}» {unit}·saat-dadır — kVt·saat-a çevrildi (×{KWH_UNIT_FACTOR[unit]:g})"})
     if occ_col is None:
         _LOG.warning("insan sayı sütunu tapılmadı — 0 qəbul edildi: %s", p.name)
         data_warnings.append({"code": "OCC_MISSING", "text": WARN_OCC_MISSING})
@@ -314,7 +364,10 @@ def load_building_dataset(
         _LOG.warning("iş günü sütunu tapılmadı — təqvimdən götürüldü (B.e.–Cümə): %s", p.name)
     if work is None:
         work = calendar_work
-        data_warnings.append({"code": "WORKDAY_CALENDAR", "text": WARN_WORKDAY_CALENDAR})
+        extra = [f"{n_hol} həftəiçi bayram/istirahət günü qeyri-iş"] if n_hol else []
+        extra += [f"{n_moved} köçürülmüş iş günü (həftəsonu) iş"] if n_moved else []
+        txt = WARN_WORKDAY_CALENDAR + (f" (bayram təqvimindən: {', '.join(extra)} sayıldı)" if extra else "")
+        data_warnings.append({"code": "WORKDAY_CALENDAR", "text": txt})
 
     clean = pd.DataFrame({
         "ts": ts,

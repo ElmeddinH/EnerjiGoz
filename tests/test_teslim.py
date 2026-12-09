@@ -1,0 +1,388 @@
+"""T19: təhvil boru kəməri — bayram təqvimi, ingest düzəlişləri (məşqdə tapılan buglar), ön yoxlama, TESLIM çıxışları,
+Telegram mesajı (kataloq), paket sirr skanı. Aşkarlama nəticəsi dəyişmir: A → 7 tapıntı, 93 964 kVt·s."""
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+import zipfile
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from voltiz import baseline, forensics, ingest, komanda, precheck, telegram_gateway, teqvim, teslim  # noqa: E402
+
+A = ROOT / "data" / "Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx"
+A_COLS = ["Tarix", "Saat", "Elektrik enerjisi sərfiyyatı (kVt·saat)", "İş / qeyri-iş günü", "İş / qeyri-iş saatı",
+          "Xarici temperatur (°C)", "İşçi / istifadəçi sayı (mövcuddursa)"]
+_A_CACHE: dict[str, pd.DataFrame] = {}
+
+
+def a_table(days: int | None = None) -> pd.DataFrame:
+    if "a" not in _A_CACHE:
+        df = pd.read_excel(A, header=9)[A_COLS].copy()
+        df["Tarix"] = pd.to_datetime(df["Tarix"]).dt.strftime("%Y-%m-%d")
+        df["Saat"] = df["Saat"].astype(str).str.slice(0, 5)
+        _A_CACHE["a"] = df
+    df = _A_CACHE["a"]
+    return (df.iloc[: days * 24] if days else df).copy()
+
+
+def _load_paket():
+    spec = importlib.util.spec_from_file_location("paket", ROOT / "scripts" / "paket.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TestTeqvim(unittest.TestCase):
+    def setUp(self) -> None:
+        self.td = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.tmp = Path(self.td.name)
+
+    def tearDown(self) -> None:
+        self.td.cleanup()
+
+    def _csv_without_work(self) -> Path:
+        p = self.tmp / "isgunu_yox.csv"
+        a_table(120).drop(columns=["İş / qeyri-iş günü", "İş / qeyri-iş saatı"]).to_csv(p, index=False, encoding="utf-8")
+        return p
+
+    def test_fayl_yoxdursa_kohne_teqvim(self) -> None:
+        with mock.patch.object(teqvim, "BAYRAM_FILE", self.tmp / "yoxdur.csv"):
+            bds = ingest.load_building_dataset(self._csv_without_work())
+        day = bds.df.groupby("date")["work"].first()
+        self.assertTrue(bool(day[pd.Timestamp("2025-01-01")]))  # çərşənbə — köhnə təqvimdə iş günü
+        self.assertEqual(int((~day).sum()), int((day.index.day_of_week >= 5).sum()))
+        self.assertNotIn("bayram", bds.data_warnings[-1]["text"] if bds.data_warnings else "")
+
+    def test_fayl_varsa_bayram_qeyri_is(self) -> None:
+        f = self.tmp / "bayramlar.csv"
+        f.write_text("tarix,ad,tip,il,menbe\n2025-01-01,Yeni il,bayram,2025,test\n2025-01-20,Hüzn günü,hüzn günü,2025,test\n", encoding="utf-8")
+        with mock.patch.object(teqvim, "BAYRAM_FILE", f):
+            bds = ingest.load_building_dataset(self._csv_without_work())
+        day = bds.df.groupby("date")["work"].first()
+        self.assertFalse(bool(day[pd.Timestamp("2025-01-01")]))
+        self.assertFalse(bool(day[pd.Timestamp("2025-01-20")]))
+        self.assertTrue(bool(day[pd.Timestamp("2025-01-21")]))
+        txt = next(w["text"] for w in bds.data_warnings if w["code"] == "WORKDAY_CALENDAR")
+        self.assertIn("2 həftəiçi bayram/istirahət günü qeyri-iş", txt)
+
+    def test_kocurulmus_is_gunu(self) -> None:
+        # şənbə (04.01.2025) köçürülmüş iş günü → iş; cümə (03.01.2025) köçürülmüş istirahət → qeyri-iş
+        f = self.tmp / "bayramlar.csv"
+        f.write_text("tarix,ad,tip,il,menbe\n2025-01-04,Köçürülmüş iş günü,kocurulmus_is_gunu,2025,NK\n"
+                     "2025-01-03,Köçürülmüş istirahət günü,kocurulmus_istirahet,2025,NK\n", encoding="utf-8")
+        with mock.patch.object(teqvim, "BAYRAM_FILE", f):
+            bds = ingest.load_building_dataset(self._csv_without_work())
+        day = bds.df.groupby("date")["work"].first()
+        self.assertTrue(bool(day[pd.Timestamp("2025-01-04")]))
+        self.assertFalse(bool(day[pd.Timestamp("2025-01-03")]))
+        self.assertFalse(bool(day[pd.Timestamp("2025-01-05")]))
+        txt = next(w["text"] for w in bds.data_warnings if w["code"] == "WORKDAY_CALENDAR")
+        self.assertIn("1 köçürülmüş iş günü", txt)
+        self.assertFalse(teqvim.is_workday_type("Qeyri-iş günü"))
+
+    def test_is_gunu_sutunu_varsa_teqvim_tesir_etmir(self) -> None:
+        # A-da iş günü sütunu var → bayram faylı nəticəyə təsir etmir (qızıl nüsxə)
+        bds = ingest.load_building_dataset(A)
+        self.assertEqual(int(bds.df["work"].sum()), 5760)
+        self.assertFalse(any(w["code"] == "WORKDAY_CALENDAR" for w in bds.data_warnings))
+
+    def test_repo_fayli_ve_ehate(self) -> None:
+        # Komanda faylı (məzmunu komandanındır): oxunur, xəbərdarlıqsız, hər sətrin mənbəyi var, 2025-i əhatə edir
+        hol = teqvim.load_holidays()
+        self.assertEqual(hol["status"], "ok")
+        self.assertEqual(hol["warnings"], [])
+        self.assertIn(2025, hol["years"])
+        self.assertTrue(all(v["menbe"] for v in hol["dates"].values()))
+        out_year = max(hol["years"]) + 1
+        cov = teqvim.coverage([2025, out_year], hol)
+        self.assertFalse(cov["ok"])
+        self.assertEqual(cov["missing"], [out_year])
+        chk = precheck.calendar_check([out_year])
+        self.assertEqual(chk["seviyye"], precheck.WARN)
+        self.assertIn(str(out_year), chk["metn"])
+        self.assertEqual(precheck.calendar_check([2025])["seviyye"], precheck.OK)
+
+    def test_qusurlu_setir_atilir(self) -> None:
+        f = self.tmp / "b.csv"
+        f.write_text("tarix,ad,tip,il,menbe\n2025-13-01,səhv,bayram,2025,x\n2025-05-28,Müstəqillik,bayram,2025,x\n", encoding="utf-8")
+        hol = teqvim.load_holidays(f)
+        self.assertEqual(hol["status"], "ok")
+        self.assertEqual(len(hol["dates"]), 1)
+        self.assertTrue(hol["warnings"])
+
+
+class TestIngestT19(unittest.TestCase):
+    """Məşqdə tapılan buglar: «İş / qeyri-iş saatı» iş günü kimi seçilirdi, «Day type» tanınmırdı, Vt·s 1000× oxunurdu,
+    reaktiv enerji sütunu sərfiyyat kimi seçilə bilərdi."""
+
+    def test_is_gunu_saat_sutunu_secilmir(self) -> None:
+        self.assertEqual(ingest._match_work_col(["Tarix", "İş / qeyri-iş saatı", "İş / qeyri-iş günü"]), "İş / qeyri-iş günü")
+        self.assertEqual(ingest._match_work_col(["DATE", "Hour", "İş / qeyri-iş saatı", "Day type"]), "Day type")
+        self.assertEqual(ingest._match_work_col(["Tarix", "İş günü"]), "İş günü")
+        self.assertIsNone(ingest._match_work_col(["Tarix", "İş / qeyri-iş saatı"]))
+
+    def test_reaktiv_ve_vt(self) -> None:
+        self.assertEqual(ingest._match_kwh_col(["Reaktiv enerji (kVAr·saat)", "Aktiv enerji sərfiyyatı (Vt·saat)"]),
+                         "Aktiv enerji sərfiyyatı (Vt·saat)")
+        self.assertEqual(ingest.kwh_unit_from_name("Elektrik enerjisi sərfiyyatı (kVt·saat)"), "kVt")
+        self.assertEqual(ingest.kwh_unit_from_name("Energy (Wh)"), "Vt")
+        self.assertEqual(ingest.kwh_unit_from_name("kwh"), "kVt")
+        self.assertIsNone(ingest.kwh_unit_from_name("Sərfiyyat"))
+        # güc sütunu (kVt) sərfiyyat kimi seçilmir və geniş formatda «ikinci bina» sayılmır
+        cols = ["Tarix", "Saat", "Güc (kVt)", "Elektrik enerjisi sərfiyyatı (kVt·saat)", "Xarici temperatur (°C)"]
+        m = precheck.auto_columns(cols)
+        self.assertEqual(m["kwh"], "Elektrik enerjisi sərfiyyatı (kVt·saat)")
+        self.assertEqual(precheck.kwh_candidates(cols, m), ["Elektrik enerjisi sərfiyyatı (kVt·saat)"])
+        wide = ["Tarix", "Saat", "A binası (kVt·saat)", "B binası (kVt·saat)", "Temperatur"]
+        self.assertEqual(len(precheck.kwh_candidates(wide, precheck.auto_columns(wide))), 2)
+
+    def test_qarisiq_sutunlar_vt_ile_eyni_netice(self) -> None:
+        base = a_table(60)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            p0, p1 = Path(td) / "a.csv", Path(td) / "b.csv"
+            base.to_csv(p0, index=False, encoding="utf-8")
+            mixed = pd.DataFrame({"Outdoor temp, °C": base["Xarici temperatur (°C)"], "DATE": base["Tarix"], "Hour": base["Saat"],
+                                  "İş / qeyri-iş saatı": base["İş / qeyri-iş saatı"],
+                                  "Reaktiv enerji (kVAr·saat)": base["Elektrik enerjisi sərfiyyatı (kVt·saat)"] * 0.3,
+                                  "Day type": base["İş / qeyri-iş günü"].map({"İş günü": "Workday", "Qeyri-iş günü": "Non-workday"}),
+                                  "People": base["İşçi / istifadəçi sayı (mövcuddursa)"],
+                                  "Aktiv enerji (Vt·saat)": base["Elektrik enerjisi sərfiyyatı (kVt·saat)"] * 1000.0})
+            mixed.to_csv(p1, index=False, sep=";", decimal=",", encoding="utf-8")
+            a, b = ingest.load_building_dataset(p0), ingest.load_building_dataset(p1)
+        np.testing.assert_allclose(a.df["kwh"].to_numpy(), b.df["kwh"].to_numpy(), rtol=1e-9)
+        np.testing.assert_array_equal(a.df["work"].to_numpy(), b.df["work"].to_numpy())
+        self.assertTrue(any(w["code"] == "UNIT_CONVERTED" for w in b.data_warnings))
+        self.assertFalse(any(w["code"] == "WORKDAY_CALENDAR" for w in b.data_warnings))
+
+
+class TestPrecheck(unittest.TestCase):
+    def setUp(self) -> None:
+        self.td = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.tmp = Path(self.td.name)
+        self.map = self.tmp / "sutun_xeritesi.json"
+
+    def tearDown(self) -> None:
+        self.td.cleanup()
+
+    def test_A_ok_birbasa(self) -> None:
+        rep = precheck.run(A, map_file=self.map)
+        self.assertEqual(rep["status"], precheck.OK)
+        self.assertTrue(rep["birbasa"])
+        self.assertEqual(len(rep["binalar"]), 1)
+        st = rep["binalar"][0]["stats"]
+        self.assertEqual((st["setir"], st["catismayan_saat"], st["dublikat"], st["addim_deq"]), (8760, 0, 0, 60.0))
+        self.assertEqual(rep["binalar"][0]["spec"]["ad"], "A binası")
+        self.assertTrue(self.map.exists())
+        self.assertFalse(json.loads(self.map.read_text(encoding="utf-8"))["el_ile"])
+
+    def test_iki_vereq_bosluq_dublikat_vt(self) -> None:
+        base = a_table(40)
+        gap = base.drop(index=range(100, 148)).reset_index(drop=True)
+        dup = pd.concat([gap, gap.iloc[[5, 6, 7]]]).sort_index(kind="stable").reset_index(drop=True)
+        y = base.rename(columns={"Elektrik enerjisi sərfiyyatı (kVt·saat)": "Sərfiyyat (Vt·saat)"})
+        y["Sərfiyyat (Vt·saat)"] = y["Sərfiyyat (Vt·saat)"] * 1000
+        p = self.tmp / "iki.xlsx"
+        with pd.ExcelWriter(p) as xw:
+            dup.to_excel(xw, sheet_name="X", index=False)
+            y.to_excel(xw, sheet_name="Y", startrow=4, index=False)
+        rep = precheck.run(p, map_file=self.map)
+        self.assertEqual(len(rep["binalar"]), 2)
+        self.assertFalse(rep["birbasa"])
+        sx, sy = rep["binalar"][0]["stats"], rep["binalar"][1]["stats"]
+        self.assertEqual((sx["catismayan_saat"], sx["dublikat"]), (48, 3))
+        self.assertEqual(rep["binalar"][1]["spec"]["kwh_vahid"], "Vt")
+        self.assertAlmostEqual(sy["kwh_cemi"], round(float(base["Elektrik enerjisi sərfiyyatı (kVt·saat)"].sum()), 1), delta=0.5)
+        self.assertEqual(rep["status"], precheck.WARN)
+        canon = precheck.canonical_frame(precheck.building_frame(precheck.read_sheets(p), rep["binalar"][1]["spec"]), rep["binalar"][1]["spec"])
+        self.assertIn("Elektrik enerjisi sərfiyyatı (kVt·saat)", canon.columns)
+        self.assertAlmostEqual(float(canon["Elektrik enerjisi sərfiyyatı (kVt·saat)"].sum()),
+                               float(base["Elektrik enerjisi sərfiyyatı (kVt·saat)"].sum()), places=4)
+
+    def test_bina_sutunu_uzun_format(self) -> None:
+        a, b = a_table(20).assign(Bina="Şimal"), a_table(20).assign(Bina="Cənub")
+        p = self.tmp / "uzun.csv"
+        pd.concat([a, b]).to_csv(p, index=False, encoding="utf-8")
+        rep = precheck.run(p, map_file=self.map)
+        self.assertEqual(sorted(x["spec"]["ad"] for x in rep["binalar"]), ["Cənub", "Şimal"])
+        self.assertTrue(all(x["stats"]["dublikat"] == 0 for x in rep["binalar"]))
+
+    def test_dst_izi(self) -> None:
+        df = a_table()
+        ts = pd.to_datetime(df["Tarix"]) + pd.to_timedelta(df["Saat"].str.slice(0, 2).astype(int), unit="h")
+        p = self.tmp / "dst.csv"
+        df[ts != pd.Timestamp("2025-03-30 04:00")].to_csv(p, index=False, encoding="utf-8")
+        rep = precheck.run(p, map_file=self.map)
+        self.assertIn("30.03.2025 04:00", str(rep["binalar"][0]["stats"]["dst"]))
+
+    def test_temperatur_yoxdur_xeta_ve_ne_etmeli(self) -> None:
+        p = self.tmp / "temp_yox.csv"
+        a_table(10).drop(columns=["Xarici temperatur (°C)"]).to_csv(p, index=False, encoding="utf-8")
+        rep = precheck.run(p, map_file=self.map)
+        self.assertEqual(rep["status"], precheck.ERR)
+        err = [r for r in precheck.as_rows(rep) if r["seviyye"] == precheck.ERR]
+        self.assertTrue(err and err[0]["ne_etmeli"])
+        with self.assertRaises(teslim.TeslimError):
+            teslim.run(p, out_root=self.tmp / "out", stamp="x", map_file=self.map)
+
+    def test_el_ile_xerite(self) -> None:
+        base = a_table(30)
+        p = self.tmp / "el.csv"
+        base.rename(columns={"Elektrik enerjisi sərfiyyatı (kVt·saat)": "Sərfiyyat"}).assign(
+            Sərfiyyat=lambda d: d["Sərfiyyat"] * 1000).to_csv(p, index=False, encoding="utf-8")
+        rep = precheck.run(p, map_file=self.map)
+        self.assertEqual(rep["binalar"][0]["spec"]["kwh_vahid"], "kVt")  # adda vahid yoxdur → fərz
+        doc = json.loads(self.map.read_text(encoding="utf-8"))
+        doc["el_ile"] = True
+        doc["binalar"][0]["kwh_vahid"] = "Vt"
+        doc["binalar"][0]["sahe_m2"] = 9000
+        self.map.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        rep2 = precheck.run(p, map_file=self.map)
+        self.assertEqual(rep2["xerite"]["menbe"], "əl ilə")
+        self.assertEqual(rep2["binalar"][0]["spec"]["kwh_vahid"], "Vt")
+        self.assertFalse(rep2["birbasa"])
+        self.assertAlmostEqual(rep2["binalar"][0]["stats"]["kwh_median"], float(np.median(base["Elektrik enerjisi sərfiyyatı (kVt·saat)"])), delta=0.01)
+
+
+class TestTeslimA(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.td = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.tmp = Path(cls.td.name)
+        cls.res = teslim.run(A, out_root=cls.tmp, stamp="A", map_file=cls.tmp / "map.json")
+        cls.out = cls.res["out_dir"]
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.td.cleanup()
+
+    def test_fayllar(self) -> None:
+        for f in ("tapintilar.xlsx", "tapintilar.csv", "qisa_hesabat.html", "run_log.txt", "dataset_yoxlama.md", "teslim_manifest.json"):
+            self.assertTrue((self.out / f).exists(), f)
+        self.assertFalse((self.out / "_giris").exists())  # A — birbaşa yol (cli.py ilə eyni)
+
+    def test_resmi_reqemler_deyismir(self) -> None:
+        tab = pd.read_csv(self.out / "tapintilar.csv", encoding="utf-8-sig")
+        self.assertEqual(len(tab), 7)
+        self.assertAlmostEqual(float(sum(r["_kwh"] for r in self.res["rows"])), 93964.4, delta=1.0)
+        self.assertEqual(list(tab.columns), teslim.COLS)
+        self.assertAlmostEqual(float(tab["AZN"].sum()), 11745.5, delta=2.0)
+
+    def test_resmi_cedvel_cli_ile_eyni(self) -> None:
+        bds = ingest.load_building_dataset(A)
+        bundle = forensics.run_forensics(bds, baseline.fit_baseline_cached(bds.df, teslim.MODEL_CACHE_DIR)[0])
+        ref = bundle.official_dataframe()
+        got = pd.read_excel(self.out / "tapintilar.xlsx", sheet_name="Rəsmi cədvəl")
+        self.assertEqual(list(got.columns), list(ref.columns))
+        pd.testing.assert_frame_equal(got.astype(str), ref.astype(str), check_dtype=False)
+
+    def test_csv_formati(self) -> None:
+        raw = (self.out / "tapintilar.csv").read_bytes()
+        self.assertTrue(raw.startswith(b"\xef\xbb\xbf"))
+        head = raw.decode("utf-8-sig").splitlines()[0]
+        self.assertEqual(head.split(",")[0], "№")
+        self.assertNotIn(";", head)
+
+    def test_vereqler_ve_metod(self) -> None:
+        import openpyxl
+        wb = openpyxl.load_workbook(self.out / "tapintilar.xlsx", read_only=True)
+        self.assertEqual(wb.sheetnames, ["Tapıntılar", "Rəsmi cədvəl", "Metod", "Dataset keyfiyyəti"])
+        metod = " ".join(str(c.value) for row in wb["Metod"].iter_rows() for c in row if c.value)
+        for s in ("CV(RMSE)", "NMBE", "0.384", "UNFCCC", "0.125", "≤ 25"):
+            self.assertIn(s, metod)
+
+    def test_kime_ilk_addim_kataloqdan(self) -> None:
+        kat = komanda.read_katalog(ROOT / "data")
+        tab = pd.read_csv(self.out / "tapintilar.csv", encoding="utf-8-sig")
+        r = tab.iloc[0]
+        e = kat["items"]["WEEKEND"]
+        self.assertEqual(r["Kimə"], e["kime"])
+        self.assertEqual(r["İlk addım"], e["ne_etmeli"][0])
+        self.assertTrue(tab["Analitik qeyd"].isna().all())
+
+    def test_run_log(self) -> None:
+        log = (self.out / "run_log.txt").read_text(encoding="utf-8")
+        for k in ("git_commit:", "versiya:", "muddet_san:", "python: 3.", "dataset_sha1:"):
+            self.assertIn(k, log)
+
+
+class TestCombine(unittest.TestCase):
+    @staticmethod
+    def _row(i: int, conf: str, kwh: float, bina: str = "X") -> dict:
+        return {"№": i, "Bina": bina, "Növ": "Dövri yük", "Etibarlılıq": conf, "_kwh": kwh}
+
+    def test_25den_cox_etibarliliga_gore(self) -> None:
+        rows = [self._row(i, ["aşağı", "orta", "yüksək"][i % 3], 1000 - i) for i in range(30)]
+        out, cut = teslim.combine(rows, 2)
+        self.assertEqual(len(out), 25)
+        self.assertEqual(cut["kesildi"], 5)
+        self.assertEqual([r["Etibarlılıq"] for r in out[:10]], ["yüksək"] * 10)
+        self.assertEqual(sum(r["Etibarlılıq"] == "aşağı" for r in out), 5)
+        self.assertTrue(cut["qayda"] and cut["hedd_kwh"])
+        self.assertEqual(out[0]["Sıra"], 1)
+
+    def test_25_ve_az_sira_deyismir(self) -> None:
+        rows = [self._row(i, "orta" if i % 2 else "yüksək", 10 * i) for i in range(7)]
+        out, cut = teslim.combine(rows, 1)
+        self.assertEqual([r["№"] for r in out], list(range(7)))
+        self.assertEqual(cut["kesildi"], 0)
+        self.assertNotIn("Sıra", out[0])
+
+    def test_anomaliya_yoxdur_setri(self) -> None:
+        class B:
+            findings: list = []
+            verdict = "Əhəmiyyətli enerji israfı aşkarlanmadı"
+        rows = teslim.finding_rows({"bundle": B(), "spec": {"ad": "Təmiz bina"}}, {"items": {}})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["Növ"], teslim.NO_ANOMALY)
+        out, cut = teslim.combine(rows, 1)
+        self.assertEqual(len(out), 1)
+
+
+class TestTelegramKatalog(unittest.TestCase):
+    def test_mesaj_kataloqdan_ve_vergul_qalir(self) -> None:
+        kat = komanda.read_katalog(ROOT / "data")
+        os_ = komanda.owner_and_steps("HEATER", "köhnə məsul", ["köhnə addım"], ROOT / "data", kat=kat)
+        self.assertEqual(os_["source"], "komanda faylı")
+        msg = telegram_gateway.incident_message("A binası", 2, "2025-01-21 → 2025-01-31", "iş saatları", 5355.4, "Qızdırıcılar",
+                                                os_["kime"], os_["ne_etmeli"])
+        self.assertIn(f"Məsul: {kat['items']['HEATER']['kime']}", msg)
+        self.assertIn(f"İlk addım: {kat['items']['HEATER']['ne_etmeli'][0]}", msg)
+        self.assertIn("5 355 kVt·saat", msg)
+        self.assertIn(",", kat["items"]["HEATER"]["ne_etmeli"][0])  # vergüllər artıq silinmir
+
+    def test_kataloq_yoxdursa_tapintinin_oz_deyeri(self) -> None:
+        os_ = komanda.owner_and_steps("HEATER", "Baş energetik", ["Yoxla"], ROOT / "data", kat={"items": {}})
+        self.assertEqual((os_["kime"], os_["ne_etmeli"], os_["source"]), ("Baş energetik", ["Yoxla"], "Voltİz kataloqu"))
+
+
+class TestPaketSkan(unittest.TestCase):
+    def test_token_ve_qadagan_fayl_tapilir(self) -> None:
+        paket = _load_paket()
+        fake = ("7" * 10 + ":" + "Q" * 35).encode()  # token formalı sətir koda yazılmır (test_07), işləmə vaxtı qurulur
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            z = Path(td) / "p.zip"
+            with zipfile.ZipFile(z, "w") as zf:
+                zf.writestr("voltiz/ok.py", "print('salam')\n")
+                zf.writestr("voltiz/conf.py", b"T = '" + fake + b"'\n")
+                zf.writestr("voltiz/.env", "X=1\n")
+                zf.writestr("voltiz/data/voltiz.db", "x")
+            found, files = paket.scan(z)
+        self.assertEqual(len(files), 4)
+        self.assertTrue(any("Telegram" in f and "conf.py" in f for f in found))
+        self.assertTrue(any(".env" in f for f in found))
+        self.assertTrue(any("voltiz.db" in f for f in found))
+        self.assertFalse(any("ok.py" in f for f in found))
+
+
+if __name__ == "__main__":
+    unittest.main()

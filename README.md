@@ -40,7 +40,7 @@ Bu əmr avtomatik olaraq rəsmi 7-sütunlu **`Tapintilar_cedveli.xlsx`** (≤25 
 
 1. Qovluqdakı `.env` faylını açın və öz bot tokeninizi yazın:
    ```env
-   ENERJIGOZ_TG_TOKEN=123456789:ABCDEF...
+   ENERJIGOZ_TG_TOKEN=<bot_tokeni>
    ```
 2. Botunuza Telegram-da `/start` göndərin, sonra Voltİz üst panelində **«↻ Telegram Sinxron»** düyməsini sıxın.
 3. İnsident cədvəlindən istənilən tapıntını bir kliklə məsul mühəndisə göndərə və `/hell_edildi 1 2025-05-07` cavabı ilə IPMVP aktını yeniləyə bilərsiniz.

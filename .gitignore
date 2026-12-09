@@ -19,3 +19,9 @@ tests/fixtures/*.xlsx
 
 # T15-2: oflayn quraşdırma paketi (scripts/oflayn_paket.bat)
 wheels/
+
+# T19: təhvil boru kəməri (TESLIM.bat, PAKET.bat çıxışları; sütun xəritəsi datasetə görədir)
+teslim/
+data/teslim/
+voltiz_menbe_kodu.zip
+voltiz_menbe_kodu.fayllar.txt

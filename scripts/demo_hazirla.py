@@ -109,6 +109,7 @@ def main() -> int:
           f"{sm['verified']}-i tədbirlə təsdiqli · tədbirlə təsdiqlənmiş qənaət {sm['verified_savings_kwh']} kVt·s")
     for a in mv["acts"]:
         print(f"    №{a['no']} {a['code']}: {a['status']}")
+    print(f"  canlı insident: {store.count_live_incidents()}")  # T17-0d: təmiz bazada 0 (canlı axın № ≥ 1001)
     print("✓ Demo bazası hazırdır. Serveri işə sal (VoltIz_BASLAT.bat), brauzerdə Ctrl+F5.")
     return 0
 

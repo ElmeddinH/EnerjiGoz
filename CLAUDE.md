@@ -13,7 +13,7 @@ Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.p
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
 .venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
-python -m unittest discover -s tests    # 89 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
+python -m unittest discover -s tests    # 92 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
 python scripts/qizil_nusxe.py --muqayise  # nəticə dəyişməyibmi? → "FƏRQ YOX"
 python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
 python scripts/portfel_qur.py    # Nazirlik DEMO portfeli → data/portfel/ (bir dəfə, ~75 san)
@@ -21,7 +21,7 @@ python scripts/kor_test.py --engine enerjigoz   # kor test (EnerjiGöz bench met
 python tests/fixtures/qur.py     # T9: A-dan 8 yeni-dataset variantı (testlər özü də qurur)
 python scripts/final_mesq.py     # (FINAL_MESQ.bat) T15-1: görünməmiş bina (3–6 nasazlıq) → keşsiz cli.py → rəsmi cədvəl ↔ həqiqət, 3 seed ≈1.5 dəq → exports/final_mesq/
 scripts\oflayn_paket.bat         # T15-2: internetli kompüterdə wheels/ (lock .venv-dən); internetsiz: QURASDIRMA_OFLAYN.bat (Python 3.12 ayrıca lazımdır)
-python scripts/canli_sayqac.py --nasazliq gece_ac --kvt 25   # (CANLI_SAYQAC.bat) F1: datasetdən saatları /live-a POST edir (server işləməlidir); --suret, --tarix, --baslangic
+python scripts/canli_sayqac.py --nasazliq gece_ac --kvt 25   # (CANLI_SAYQAC.bat) F1: datasetdən saatları /live-a POST edir (server işləməlidir); --bina (pəncərə avtomatik: ilk 14 günlük tapıntısız), --pencere, --suret, --baslangic
 python scripts/demo_hazirla.py   # (DEMO_HAZIRLA.bat) nümayiş bazası: köhnə data/voltiz.db → data/_arxiv/, A №3 və №4 tədbirlə; server bağlı olmalıdır
 ```
 Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım deyil, brauzerdə **Ctrl+F5** kifayətdir
@@ -51,7 +51,7 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `voltiz/komanda.py` | T13: komanda faylları (opsional): `data/norma/cihaz_normalari.csv`, `data/norma/sensorlar.csv`, `data/kalibrasiya/ferziyye.json`, `data/tovsiye/katalog.json`, `data/qaz/qaz_parametrleri.json` (T17: komandanın G1–G6 faylları) — oxuyucu + validasiya, yoxdursa "gözlənilir"; tövsiyə kartları (`/tovsiye`: katalog + sensor + HEATER qaz müqayisəsi, `VOLTIZ_QAZ`), `/komanda` (`norm_panel`). Sxem: `docs/KOMANDA_FAYLLARI.md` |
 | `voltiz/bina_qur.py` | Parametrik 3D bina (yalnız stdlib): sahə/mərtəbə/otaq → GLB + bina.json; keş `data/bina_cache/`. Sxem: `docs/BINA_JSON.md` |
 | `voltiz/portfel.py` | DEMO portfel (T6): A-nın baza modelindən sintetik obyektlər (küy: A-nın təmiz gün qalıqlarından 7 günlük blok bootstrap; sahə, şəhər temperaturu, səmərəlilik, `mv_esco.inject_fault`), seed 2025; hər biri tam pipeline-dan keçir. `scripts/portfel_qur.py` → `data/portfel/portfel.json`; API `/api/portfolio`, `/api/portfolio/{id}/open` |
-| `voltiz/storage.py` | SQLite (`data/voltiz.db`, gitignore) — insidentlər, yoxlama siyahısı, audit; F1: `live_readings`, `live_alerts`; canlı insidentlər № ≥ 1001 (`LIVE_NO_BASE`, `sync_incidents` silmir, qızıl nüsxəyə düşmür) |
+| `voltiz/storage.py` | SQLite (`data/voltiz.db`, gitignore) — insidentlər, yoxlama siyahısı, audit; F1: `live_readings`, `live_alerts`; canlı insidentlər № ≥ 1001 (`LIVE_NO_BASE`, `sync_incidents` silmir, qızıl nüsxəyə, M&V-yə və sayğaclara düşmür) |
 | `voltiz/live.py` | F1: canlı axın — `validate` (aydın 400), `process` (baza modeli proqnozu, refit yox; Page CUSUM σ vahidində, σ = təmiz qalıq std rejim üzrə, k 0.5σ, h 5σ, xəbərdarlıqdan sonra sıfırlanır; eyni tip ≤ 36 sim-saat → birləşir), `guess_kind` (fərziyyə, kVt·s çəkisi ilə), `snapshot`. API `POST/GET /api/workspaces/{id}/live` (`?reset=1`, `?hours=`) |
 | `voltiz/telegram_gateway.py` | Telegram bot (yalnız `.env` tokeni ilə) |
 | `voltiz/exporter.py` | Rəsmi 7 sütunlu cədvəl və tam M&V Excel |
@@ -67,7 +67,7 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `tests/test_engine.py` | 11 test: mühərrik seçimi, kopya başlıqları, A = main (7 sətir, ±1%, rəsmi cədvəl main CSV ilə eyni), voltiz ehtiyatı, paralel = ardıcıl, keş, `/api/kor-test` (fayl yoxdursa 404, 61.3 UI-da yox) |
 | `tests/test_twin_seffaf.py` | 13 test (T13): tapıntısız → indeks 0, israf invariantı, floor_load qaydaları, hər dəyərdə mənşə, replay forması/400/< 2 san, saatlıq uzlaşma, tövsiyə kartı, katalog şablonu, qüsurlu komanda faylı, what-if yalnız proqnoz |
 | `tests/test_data_files.py` | 8 test (T17): G1–G6 sxemi, boş norma ≠ 0, katalog 15 kod, sensor 10 kod, ferziyye/qaz diapazonları, F3 (X=1000 → 89.2/125.0 AZN, yalnız HEATER, `VOLTIZ_QAZ=0`), norma paneli (A 21.0 / 23.3) |
-| `tests/test_live.py` | 5 test (F1): validasiya, tapıntısız 14 gün → 0 xəbərdarlıq, gecə +25 kVt ≤ 48 sim-saat + insident (sync-dən sonra qalır), token yoxdur → Telegram cəhdi yox, POST < 200 ms |
+| `tests/test_live.py` | 8 test (F1, T17-0): validasiya, tapıntısız 14 gün → 0 xəbərdarlıq, gecə +25 kVt ≤ 48 sim-saat + insident (sync-dən sonra qalır), token yoxdur → Telegram cəhdi yox, POST < 200 ms; qeyri-iş günü → WEEKEND; avtomatik pəncərə; 3 canlı insident → rəsmi say 7 |
 | `tests/test_resmi_cedvel.py` | 3 test: rəsmi cədvəl 7 sütun (ad, sıra, vahid), format, ≤25 sətir (`forensics.OFFICIAL_MAX_ROWS`) |
 | `scripts/kor_test.py` | Kor test — EnerjiGöz `tests/bench.py` metodikası (main, oxunub), Voltİz mühərriki; zəif nasazlıq və səbəb təsnifatı əlavəsi |
 | `tests/test_ingest_norm.py` | 7 test: "İş günü"/"İŞ GÜNÜ" normallaşdırma (`norm_text`), sütun nümunələri kiçik hərflə, iş günü sütunu yoxdur/eyni dəyər → təqvim + `data_warnings` |

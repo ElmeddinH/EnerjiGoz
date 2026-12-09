@@ -98,20 +98,34 @@ def validate(payload: Any) -> list[dict[str, Any]]:
     return out
 
 
+KIND_WEEKEND = "qeyri-iş günü yükü — həftəsonu/bayram rejimi? (fərziyyə)"
+KIND_NIGHT = "gecə yükü — kondisioner/işıq söndürülmür? (fərziyyə)"
+KIND_CODE = {KIND_WEEKEND: "WEEKEND", KIND_NIGHT: "NIGHT"}  # tapıntı kataloqunun kodu (T17-0c: WEEKEND)
+
+
+def is_non_workday(ts: Any, work: Any) -> bool:
+    """Şənbə, bazar və ya bayram (datasetin iş günü bayrağı = yox)."""
+    return pd.Timestamp(ts).weekday() >= 5 or not bool(work)
+
+
 def guess_kind(run: pd.DataFrame, tc: float, th: float) -> str:
     """Güman edilən tip (fərziyyə): artıq kVt·s-in çox hissəsi hansı saatlardadır (saat sayına yox, həcmə görə —
-    nasazlıq bitəndən sonra CUSUM-un "quyruğu" bir-iki normal saatda həddi keçəndə tip dəyişməsin)."""
+    nasazlıq bitəndən sonra CUSUM-un "quyruğu" bir-iki normal saatda həddi keçəndə tip dəyişməsin).
+    T17-0c: xəbərdarlıq saatı (run-un son sətri) şənbə, bazar və ya bayramdırsa — WEEKEND, gecə saatı olsa belə."""
     if run.empty:
         return "naməlum (fərziyyə)"
+    last = run.sort_values("ts").iloc[-1]
+    if is_non_workday(last["ts"], last["work"]):
+        return KIND_WEEKEND
     pos = run[run["resid"] > 0]
     if pos.empty:
         pos = run.assign(resid=1.0)
     w = pos["resid"].astype(float)
     w = w / w.sum()
     if float(w[pos["h"].isin(NIGHT_HOURS)].sum()) > 0.5:
-        return "gecə yükü — kondisioner/işıq söndürülmür? (fərziyyə)"
+        return KIND_NIGHT
     if float(w[~pos["work"].astype(bool)].sum()) > 0.5:
-        return "qeyri-iş günü yükü — həftəsonu/bayram rejimi? (fərziyyə)"
+        return KIND_WEEKEND
     t = float((pos["temp"] * w).sum())
     if t > tc:
         return "soyutma — setpoint və ya səmərəlilik? (fərziyyə)"
@@ -173,6 +187,7 @@ def process(store: Any, ws_id: str, model: baseline.BaselineModel, sigmas: dict[
             # davam edən epizod — yeni insident və Telegram yox, mövcud xəbərdarlıq yenilənir
             merged = store.live_merge_alert(prev["id"], a["ts"], len(hist), excess_kwh)
             merged["merged"] = True
+            merged["code"] = KIND_CODE.get(kind, "LIVE")
             results.append(merged)
             continue
         alert = {"ws_id": ws_id, "ts": a["ts"], "run_start": a["run_start"], "run_hours": int(len(hist)),
@@ -182,6 +197,7 @@ def process(store: Any, ws_id: str, model: baseline.BaselineModel, sigmas: dict[
             alert.update(on_alert(alert))
         alert["id"] = store.live_add_alert({k: v for k, v in alert.items() if k != "id"})
         alert["merged"] = False
+        alert["code"] = KIND_CODE.get(kind, "LIVE")
         results.append(alert)
     return {"accepted": len(out_rows), "alerts": results, "last": out_rows[-1]}
 

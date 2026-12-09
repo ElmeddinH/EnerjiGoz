@@ -203,8 +203,9 @@ class OperationalStore:
     def interventions_map(self, ws_id: str) -> dict[int, dict[str, Any]]:
         with self._conn() as con:
             rows = con.execute(
-                "SELECT finding_no, intervention_date, actor, status FROM incidents WHERE ws_id=? AND status='fixed'",
-                (ws_id,),
+                # T17-0a: canlı insidentlər (№ ≥ LIVE_NO_BASE) M&V aktlarına və sayğaclara düşmür
+                "SELECT finding_no, intervention_date, actor, status FROM incidents WHERE ws_id=? AND status='fixed' AND finding_no < ?",
+                (ws_id, LIVE_NO_BASE),
             ).fetchall()
             out = {}
             for r in rows:
@@ -304,6 +305,15 @@ class OperationalStore:
         with self._conn() as con:
             rows = con.execute("SELECT * FROM live_alerts WHERE ws_id = ? ORDER BY id DESC LIMIT ?", (ws_id, int(limit))).fetchall()
             return [dict(r) for r in rows]
+
+    def count_live_incidents(self, ws_id: str | None = None) -> int:
+        """Canlı axının insidentləri (№ ≥ LIVE_NO_BASE) — rəsmi saylara düşmür; DEMO_HAZIRLA 0 çap edir."""
+        with self._conn() as con:
+            if ws_id is None:
+                r = con.execute("SELECT COUNT(*) FROM incidents WHERE finding_no >= ?", (LIVE_NO_BASE,)).fetchone()
+            else:
+                r = con.execute("SELECT COUNT(*) FROM incidents WHERE ws_id = ? AND finding_no >= ?", (ws_id, LIVE_NO_BASE)).fetchone()
+            return int(r[0])
 
     def create_live_incident(self, ws_id: str, title: str, period: str, part: str, waste_kwh: float, owner: str) -> int:
         """Canlı xəbərdarlıqdan insident: № = LIVE_NO_BASE + n (sync_incidents onu silmir)."""

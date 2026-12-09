@@ -183,3 +183,9 @@ Qərarlar: forensika qızıl nüsxə dəyişikliyi (T13-0 WEEKEND) QƏBUL; düym
 - ✅ F3-mini HEATER kartında qaz müqayisəsi (VOLTIZ_QAZ), X=1000 → 89.2/125.0 AZN.
 - ⏸ CO₂ 0.632 → 0.384: mənbəsizdir, amma M&V qızıl nüsxəsini dəyişir (yalnız CO₂ sahələri) — istifadəçi qərarı gözlənilir.
 
+
+## T17-0 + T18 — claude.ai (9.12) · mühərrikə və h = 5σ-ya toxunma · kor test və rəsmi rəqəmlər dəyişməz · F2-yə keçmə
+- ✅ T17-0a Canlı insidentlər (№ ≥ 1001) heç bir sayğaca/M&V-yə düşmür (`interventions_map` filtri); test: 3 insident → rəsmi say 7.
+- ✅ T17-0b `canli_sayqac.py --bina`: ilk 14 günlük tapıntısız pəncərə avtomatik (xroniki tapıntı nəzərə alınmır), tapılmazsa aydın xəta; `--pencere` əl ilə.
+- ✅ T17-0c Xəbərdarlıq saatı şənbə/bazar/bayram → növ WEEKEND (gecə olsa belə); test.
+- ✅ T17-0d DEMO_HAZIRLA sonda "canlı insident: 0".

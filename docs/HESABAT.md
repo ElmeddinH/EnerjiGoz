@@ -568,3 +568,14 @@ Mənbə: `voltiz-data-G1-G6.zip` → `data/norma/cihaz_normalari.csv`, `data/nor
 
 **CO₂:** repoda elektrik əmsalı `voltiz/forensics.py: CO2_KG_PER_KWH = 0.632` kq/kVt·s — **mənbəsizdir** (kodda və git tarixində mənbə yoxdur; ilk dəfə 844c635). Tapşırığa görə 0.384 (UNFCCC IFI v3.2 CM) qoyulmalı idi, lakin bu, M&V qızıl nüsxəsində 16 CO₂ sahəsini dəyişir (A ssenariləri 23.07/38.97/59.39 → 14.02/23.68/36.08 t; akt mətnlərindəki "t CO₂"; portfel `saved_co2_t_yr` A 2 985.5 → 1 814.0; B analoji). kVt·s/AZN dəyişmir. "Qızıl nüsxə FƏRQ YOX" qırmızı xətti ilə toqquşduğu üçün **tətbiq edilmədi — qərar gözlənilir**. Qaz CO₂ əmsalı (1.94 kq/m³, IPCC 2006) faylda var, istifadə olunmur.
 Testlər: `tests/test_data_files.py` (8); `test_twin_seffaf.test_07` şablon yoxlamasından "katalog qalib gəlir" yoxlamasına dəyişdi; `/komanda` faylları siyahısına `qaz` əlavə olundu.
+
+## T17-0 — F1 canlı axın düzəlişləri (9.12) · mühərrikə və h = 5σ-ya toxunulmayıb · qızıl nüsxə FƏRQ YOX
+
+| Alt-tapşırıq | Nə edildi | Yoxlama |
+|---|---|---|
+| a) Sayğaclar | Bütün "N tapıntı" sayğacları (hero, loop-step, nav, forensika, rəsmi cədvəl, Excel ixracı, portfel) `bundle.findings`-dən gəlir — insident cədvəlini saymırdı. PDF/HTML hesabat funksiyası yoxdur. Yeganə sızma yolu: `storage.interventions_map` canlı insident "tədbir görüldü" olsa onu M&V-yə ötürərdi → `finding_no < LIVE_NO_BASE` filtri | `test_live.TestLiveNotCounted`: 3 canlı insident + biri "fixed" (tarix + icraçı) → dashboard 7 tapıntı, kVt·s/AZN, aktlar eyni; forensika 7, rəsmi cədvəl 7, `official.xlsx` 7 sətir; insident API: 7 + 3 |
+| b) Pəncərə | `canli_sayqac.py --bina <ws>` (`--ws` da işləyir): dataset serverin iş mühitindən; pəncərə avtomatik — `/forensics` tapıntılarının [start, end] dövrləri ilə kəsişməyən ilk tam 14 günlük ardıcıl pəncərə. Datasetin ≥ 90%-ni əhatə edən xroniki tapıntı (A №1 həftəsonu, 01.01–31.12) nəzərə alınmır — əks halda A-da heç bir pəncərə qalmır. Tapılmazsa aydın xəta (`--pencere` və ya `--saat` təklifi). `--pencere` (`--tarix`) əl ilə | A → 2025-01-01, B → 2025-01-01. `test_06_auto_window` (A + sintetik: 21-dən / None / qısa dataset) |
+| c) Növ | Xəbərdarlıq saatı (run-un son saatı) şənbə, bazar və ya bayram (iş günü bayrağı = yox) → növ WEEKEND ("qeyri-iş günü yükü"), gecə saatı olsa belə; API `code` sahəsi (WEEKEND / NIGHT / LIVE) | `test_05_weekend_kind_even_at_night`: şənbə 01–03, bazar 23:00, bayram cümə axşamı, cümə→şənbə keçidi → WEEKEND; iş günü gecəsi → gecə |
+| d) DEMO_HAZIRLA | Sonda "canlı insident: N" (`storage.count_live_incidents`) — təmiz bazada 0 | test: boş baza → 0, 3 insident → 3 |
+
+**Avtomatik pəncərədə yanlış xəbərdarlıq (P17 davam edir):** A 01.01–14.01 pəncərəsində 3 xəbərdarlıq: 01.01 və 03.01 — WEEKEND (bayram günləri; xroniki №1-in özü — həqiqi israf), 09.01 — isitmə (yanlış). B pəncərəsində 0. Köhnə sabit pəncərə (A 15.10) 0 verirdi — nümayişdə təmiz axın lazımdırsa `--pencere "2025-10-15 00"`.

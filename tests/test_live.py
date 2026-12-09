@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 import numpy as np
+import pandas as pd
 import requests
 
 import server
@@ -129,6 +130,119 @@ class TestLive(unittest.TestCase):
             server.STORE = old
         self.assertEqual(out["telegram"], "Telegram qoşulmayıb")
         self.assertGreater(out["incident_no"], storage.LIVE_NO_BASE)
+
+    def test_05_weekend_kind_even_at_night(self) -> None:
+        """T17-0c: xəbərdarlıq saatı şənbə/bazar/bayramdırsa növ = WEEKEND, gecə saatı olsa belə."""
+        def run(ts_list, work):
+            return pd.DataFrame({"ts": ts_list, "resid": [20.0] * len(ts_list), "temp": [15.0] * len(ts_list),
+                                 "work": [work] * len(ts_list), "h": [int(t[11:13]) for t in ts_list]})
+        night_sat = run(["2025-03-01 01:00", "2025-03-01 02:00", "2025-03-01 03:00"], 0)   # şənbə gecəsi
+        self.assertEqual(live.guess_kind(night_sat, 22.5, 9.0), live.KIND_WEEKEND)
+        self.assertEqual(live.KIND_CODE[live.guess_kind(night_sat, 22.5, 9.0)], "WEEKEND")
+        night_sun = run(["2025-03-02 23:00"], 0)                                             # bazar 23:00
+        self.assertEqual(live.guess_kind(night_sun, 22.5, 9.0), live.KIND_WEEKEND)
+        holiday = run(["2025-03-20 02:00", "2025-03-20 03:00"], 0)                           # cümə axşamı, bayram (work=0)
+        self.assertEqual(live.guess_kind(holiday, 22.5, 9.0), live.KIND_WEEKEND)
+        # gecə cümə axşamından başlayıb, xəbərdarlıq şənbə 01:00-da — xəbərdarlıq saatı həlledicidir
+        cross = run(["2025-02-28 23:00", "2025-03-01 00:00", "2025-03-01 01:00"], 1)
+        cross.loc[1:, "work"] = 0
+        self.assertEqual(live.guess_kind(cross, 22.5, 9.0), live.KIND_WEEKEND)
+        # iş günü gecəsi — gecə yükü olaraq qalır
+        weekday = run(["2025-03-04 01:00", "2025-03-04 02:00"], 1)                           # çərşənbə axşamı
+        self.assertEqual(live.guess_kind(weekday, 22.5, 9.0), live.KIND_NIGHT)
+        self.assertEqual(live.KIND_CODE[live.KIND_NIGHT], "NIGHT")
+
+    def test_06_auto_window(self) -> None:
+        """T17-0b: ilk 14 günlük tapıntısız pəncərə; xroniki (bütün il) tapıntı nəzərə alınmır; tapılmazsa None."""
+        import sys
+        sys.path.insert(0, str(Path(server.ROOT) / "scripts"))
+        import canli_sayqac as cs
+
+        days = list(self.ctx["bds"].df["ts"].dt.date.unique())
+        fnd = [(f"{f.start:%Y-%m-%d}", f"{f.end:%Y-%m-%d}") for f in self.ctx["bundle"].findings]
+        d0 = cs.find_clean_window(cs.full_days(self.ctx["bds"].df), fnd, 14)
+        self.assertIsNotNone(d0)
+        win = set(pd.date_range(d0, periods=14).date)
+        chronic = [(a, b) for a, b in fnd if (pd.Timestamp(b) - pd.Timestamp(a)).days + 1 >= cs.CHRONIC_FRAC * len(days)]
+        self.assertEqual(len(chronic), 1)   # A №1 həftəsonu, bütün il
+        for a, b in fnd:
+            if (a, b) in chronic:
+                continue
+            self.assertFalse(win & set(pd.date_range(a, b).date), (d0, a, b))
+        # sintetik: 40 gün, 3–20 arası tapıntı → 21-dən; 30 gündə 10–12 və 24–26 tapıntı → None; 10 gün → None
+        import datetime as dt
+        base = [dt.date(2026, 1, 1) + dt.timedelta(days=i) for i in range(40)]
+        self.assertEqual(cs.find_clean_window(base, [("2026-01-03", "2026-01-20")], 14), dt.date(2026, 1, 21))
+        self.assertIsNone(cs.find_clean_window(base[:30], [("2026-01-10", "2026-01-12"), ("2026-01-24", "2026-01-26")], 14))
+        self.assertIsNone(cs.find_clean_window(base[:10], [], 14))
+
+
+def _start_server(tmp: str):
+    old = server.STORE
+    server.STORE = storage.OperationalStore(Path(tmp) / "api.db")
+    server.STORE.upsert_workspace(**{k: old.get_workspace(WS)[k] for k in ("ws_id", "name", "data_path", "equip_path", "area_m2", "floors", "rooms_per_floor")})
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    import uvicorn
+
+    uv = uvicorn.Server(uvicorn.Config(server.app, host="127.0.0.1", port=port, log_level="error"))
+    th = threading.Thread(target=uv.run, daemon=True)
+    th.start()
+    for _ in range(200):
+        if uv.started:
+            break
+        time.sleep(0.05)
+    return old, uv, th, f"http://127.0.0.1:{port}/api/workspaces/{WS}"
+
+
+class TestLiveNotCounted(unittest.TestCase):
+    def test_live_incidents_not_in_official_counts(self) -> None:
+        """T17-0a: simulyator 3 insident yazandan sonra rəsmi say 7 qalır (hero, M&V, rəsmi cədvəl, ixrac)."""
+        import io
+
+        import openpyxl
+
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        old, uv, th, base = _start_server(tmp.name)
+        try:
+            before = requests.get(f"{base}/dashboard", timeout=900).json()["kpis"]
+            self.assertEqual(before["findings_count"], 7)
+            ctx = server._get_analyzed_workspace(WS)
+            with mock.patch.object(telegram_gateway, "load_bot_token", return_value=None):
+                for i in range(3):
+                    a = {"ts": f"2025-03-0{i + 1} 02:00", "run_start": f"2025-03-0{i + 1} 00:00", "run_hours": 3,
+                         "excess_kw": 25.0, "excess_kwh": 75.0, "kind": live.KIND_NIGHT}
+                    server._live_on_alert(WS, ctx)(a)
+            inc = requests.get(f"{base}/incidents", timeout=60).json()["incidents"]
+            live_nos = [i["finding_no"] for i in inc if i["finding_no"] > storage.LIVE_NO_BASE]
+            self.assertEqual(len(live_nos), 3)
+            self.assertEqual(server.STORE.count_live_incidents(), 3)
+            self.assertEqual(storage.OperationalStore(Path(tmp.name) / "bos.db").count_live_incidents(), 0)  # DEMO_HAZIRLA: 0
+            self.assertEqual(len([i for i in inc if i["finding_no"] < storage.LIVE_NO_BASE]), 7)
+            # canlı insident "tədbir görüldü" olsa belə M&V aktına düşmür
+            r = requests.post(f"{base}/incidents/{live_nos[0]}/action", timeout=60,
+                              json={"status": "fixed", "intervention_date": "2025-03-02", "actor": "Test"})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(r.json()["acts_summary"]["total"], before["total_acts"])
+            after = requests.get(f"{base}/dashboard", timeout=60).json()["kpis"]
+            for k in ("findings_count", "detected_waste_kwh", "detected_waste_azn", "total_acts", "confirmed_acts",
+                      "verified_acts", "normalized_acts", "verified_savings_kwh", "normalized_kwh"):
+                self.assertEqual(after[k], before[k], k)
+            self.assertEqual(after["findings_count"], 7)
+            fo = requests.get(f"{base}/forensics", timeout=60).json()
+            self.assertEqual(len(fo["findings"]), 7)
+            self.assertEqual(len(fo["official_table"]), 7)
+            self.assertEqual(len(requests.get(f"{base}/mv", timeout=60).json()["acts"]), before["total_acts"])
+            xl = requests.get(f"{base}/export/official.xlsx", timeout=60)
+            ws = openpyxl.load_workbook(io.BytesIO(xl.content)).active
+            data_rows = [r for r in ws.iter_rows(min_row=2, values_only=True) if any(v not in (None, "") for v in r)]
+            self.assertEqual(len(data_rows), 7)
+        finally:
+            uv.should_exit = True
+            th.join(timeout=10)
+            server.STORE = old
+            tmp.cleanup()
 
 
 class TestLiveApi(unittest.TestCase):

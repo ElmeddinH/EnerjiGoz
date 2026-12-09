@@ -636,3 +636,28 @@ Test: `test_data_files.TestCo2Factor` (3) — dəyər + mənbə, köhnə əmsal 
 **D11 diaqnozu:** bütün gün, dövr 4 saat, mühərrikin ACF +0.16 (hədd > 0.15; Voltİz qalığı ilə 0.153), CV gün/saat 0.05 / 0.15, r 0.16. CYCLING imzası (ACF ≥ hədd) var → prinsip onu UNEXPLAINED-ə aparmır; mühərrik CYCLING-i yalnız bu şərtlə seçdiyi üçün CYCLING şaxəsi ölü kod olardı — əlavə edilmədi. D11 CYCLING qalır.
 
 Qırmızı komanda (`hamisini_yoxla.ps1 -Only d1,d9,d10,d11,d12,d14`): 6/6 KEÇDİ, recall və həcm xətası əvvəlki kimi. UI↔Excel tip (API, ayrı baza): A 7/7, D14 9/9 uyğun. Kor test (`--engine enerjigoz`) xam `engine.eg_rows` oxuyur (tipi də ölçür — 68.9%), qat ona təsir etmir: 94.3 / 90.2 / 0.10 / 0.42 / 68.9% eyni. 182 test.
+
+## T24 — BUG-2b + əminlik bir qatda (10.12) · aşkarlama, pəncərə dəyişmir · golden FƏRQ YOX · kor test eyni
+**1. BUG-2b** (335334c, `forensics._dedup_overlap_hours`): ortaq saatda p_big = artıq sayılmış pay, p_small = kiçiyin payı, M = `forensics.measured_excess` = max(0, sayğac − baza) (BUG-5 ölçüsü, `teslim.orta_maks_kw` və `twin.finding_waste_series` də ondan). Yekun = max(p_big, min(p_big + p_small, M)) (`overlap_total`): böyükdə p_big, kiçiyə yekun − p_big; kiçiyin cəmi 0 → əlaqəli səbəb. `related`-də `kept_kwh` və `excluded` (kiçiyin heç nə saxlamadığı saatlar, yığcam bloklar) — `finding_hours`, twin, mv_esco eyni maska. Testlər: invariant (5 000 təsadüfi saat), sintetik M < S → əlaqəli səbəb, M > S → qalıq saxlanır, cəm ≤ max(p_big, M).
+
+**D9 diaqnozu — dəyişmir, səbəb dedup deyil:**
+
+| Ölçü | kVt·s |
+|---|---|
+| CYCLING (mühərrik, 03.03–03.19) | 3 156 |
+| Həmin pəncərədə ΣM (bütün ölçülən artıq) | 3 146 |
+| M > p_big olan saat | 0 |
+| Pəncərədən kənar 03.20–03.23 (ΣM) | 720 |
+| Həqiqət 3 780 − bizim 3 160 | 620 |
+
+OVERHEAT-ı qaytarmaq ikiqat sayma olardı. −16.4% mühərrikin epizodu 4 gün tez bağlamasındandır (pəncərə — qırmızı xətt). README_TESLIM §6: «Pəncərənin sonu».
+
+**2. Əminlik bir qatda** (52e5726): `teslim.alternativ_tip` → `forensics.alternativ_tip` + `_apply_alternative_type` (build_bundle, imza qaydasından sonra). CONSTANT ↔ CYCLING, ACF 0.15 ± 0.075 → confidence «aşağı», Sübut-a «tip qəti deyil — alternativ: …»; Excel İzah `forensics.alternative_code`-dan. UI-da «Aşağı» pill. D14 №2: əvvəl UI «yüksək» ↔ Excel «aşağı», indi hər ikisi «aşağı».
+
+| Yoxlama | Nəticə |
+|---|---|
+| Qırmızı komanda d1 / d9 / d11 / d12 / d14 həcm xətası (əvvəl = sonra) | +0.0 / −16.4 / +4.2 / −2.0 / −2.3% (D14 CHILLER −2.46, NIGHT_AC +3.1) |
+| UI (API, ayrı baza) ↔ Excel: tip + Əminlik + kVt·s + qənaət CƏM | A 7/7, D9 1/1, D14 9/9 uyğun; A 4 563 / 7 707 AZN = Excel |
+| A və B Əminlik | dəyişmir (test, golden) |
+| Kor test (`--engine enerjigoz`) | 94.3% / 90.2% / 0.10 — eyni |
+| Testlər | 185, `yoxla.py --tests` 0 xəta |

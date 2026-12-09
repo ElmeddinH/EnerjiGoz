@@ -13,7 +13,7 @@ Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.p
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
 .venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
-python -m unittest discover -s tests    # 182 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
+python -m unittest discover -s tests    # 185 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
 python scripts/qizil_nusxe.py --muqayise  # nəticə dəyişməyibmi? → "FƏRQ YOX"
 python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
 python scripts/portfel_qur.py    # Nazirlik DEMO portfeli → data/portfel/ (bir dəfə, ~75 san)
@@ -81,11 +81,11 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `tests/test_data_files.py` | 13 test (T17, P18 CO₂, P19 katalog binadan asılı deyil): G1–G6 sxemi, boş norma ≠ 0, katalog 15 kod, sensor 10 kod, ferziyye/qaz diapazonları, F3 (X=1000 → 89.2/125.0 AZN, yalnız HEATER, `VOLTIZ_QAZ=0`), norma paneli (A 21.0 / 23.3) |
 | `tests/test_live.py` | 8 test (F1, T17-0): validasiya, tapıntısız 14 gün → 0 xəbərdarlıq, gecə +25 kVt ≤ 48 sim-saat + insident (sync-dən sonra qalır), token yoxdur → Telegram cəhdi yox, POST < 200 ms; qeyri-iş günü → WEEKEND; avtomatik pəncərə; 3 canlı insident → rəsmi say 7 |
 | `tests/test_tarix.py` | 8 test (T21 BUG-1): tək tarix parseri `ingest.parse_datetimes` (GG.AA.İİİİ gün ≤/> 12, ISO, Tarix+Saat köhnə yol), qoruyucu `date_order_problem`, precheck/ingest/dataset_yoxla eyni hökm |
-| `tests/test_ustuste.py` | 5 test (T21 BUG-2): üst-üstə düşən saatlar bir dəfə (`forensics._dedup_overlap_hours`, `finding_hours`), D9 forması, twin/mv_esco eyni maska |
-| `tests/test_tesnifat.py` | 7 test (T23): imza qaydası (qutu → UNEXPLAINED, hava ilə dəyişən/az gün/başqa tiplər qalır, İzah qeydi), A və B tipləri dəyişmir |
+| `tests/test_ustuste.py` | 8 test (T21 BUG-2, T24 BUG-2b): üst-üstə düşən saatlar bir dəfə (`forensics._dedup_overlap_hours`, `finding_hours`), ortaq saatda cəm ≤ ölçülən artıq (`overlap_total` invariantı, sintetik M < S / M > S), D9 forması, twin/mv_esco eyni maska |
+| `tests/test_tesnifat.py` | 9 test (T23, T24): imza qaydası (qutu → UNEXPLAINED, hava ilə dəyişən/az gün/başqa tiplər qalır, İzah qeydi), alternativ tip bir qatda (CONSTANT ↔ CYCLING → «aşağı»), A və B tipləri + Əminlik dəyişmir |
 | `tests/test_resmi_cedvel.py` | 3 test: rəsmi cədvəl 7 sütun (ad, sıra, vahid), format, ≤25 sətir (`forensics.OFFICIAL_MAX_ROWS`) |
 | `tests/test_qenaet_izah.py` | 18 test: Qənaət/izah/Xülasə vərəqləri |
-| `tests/test_teslim.py` | 37 test (T23: VERSION — zip nüsxədə run_log hash) (T19, T20 format: 5 vərəq, ilk 8 sütun, cli ilə eyni, boş/NaN yox, Qənaət CƏM = UI, qoruyucu, təqvim MƏLUMAT, Forma/saat aralığı): bayram təqvimi (fayl yox/var, köçürülmüş iş günü, ehatə), ingest buqları (saatı ≠ iş günü, Day type, Vt·s, reaktiv), ön yoxlama (A OK, 2 vərəq + boşluq + dublikat + Vt, «Bina» sütunu, DST, xəta + nə etməli, əl ilə xəritə), TESLIM A (7 sətir, 93 964, rəsmi cədvəl = cli), >25 kəsmə, «anomaliya yoxdur», Telegram kataloqdan, paket skanı |
+| `tests/test_teslim.py` | 35 test (T23: VERSION — zip nüsxədə run_log hash) (T19, T20 format: 5 vərəq, ilk 8 sütun, cli ilə eyni, boş/NaN yox, Qənaət CƏM = UI, qoruyucu, təqvim MƏLUMAT, Forma/saat aralığı): bayram təqvimi (fayl yox/var, köçürülmüş iş günü, ehatə), ingest buqları (saatı ≠ iş günü, Day type, Vt·s, reaktiv), ön yoxlama (A OK, 2 vərəq + boşluq + dublikat + Vt, «Bina» sütunu, DST, xəta + nə etməli, əl ilə xəritə), TESLIM A (7 sətir, 93 964, rəsmi cədvəl = cli), >25 kəsmə, «anomaliya yoxdur», Telegram kataloqdan, paket skanı |
 | `scripts/kor_test.py` | Kor test — EnerjiGöz `tests/bench.py` metodikası (main, oxunub), Voltİz mühərriki; zəif nasazlıq və səbəb təsnifatı əlavəsi |
 | `tests/test_ingest_norm.py` | 7 test: "İş günü"/"İŞ GÜNÜ" normallaşdırma (`norm_text`), sütun nümunələri kiçik hərflə, iş günü sütunu yoxdur/eyni dəyər → təqvim + `data_warnings` |
 | `scripts/tustu_testi.py`, `scripts/mesq.py`, `scripts/paket.py` | T19: tüstü testi (server env: `VOLTIZ_DB`, `VOLTIZ_PORT`, `VOLTIZ_LOG_DIR`, `VOLTIZ_UPLOAD_DIR`, `VOLTIZ_DEFAULTS=0`), məşq, mənbə paketi |
@@ -126,5 +126,6 @@ T20: qenaet-izah merge, TESLIM KhanVision formatı (5 vərəq, Qənaət CƏM A: 
 T22: `--tarix-formati auto|dmy|mdy|iso` (TESLIM.bat, cli.py, dataset_yoxla.py; `VOLTIZ_TARIX_FORMATI`), README_TESLIM (zip sınağı keçdi), təsnifat: tip dəyişmir, qonşu tip yaxındırsa eksportda Əminlik «aşağı» + «alternativ» (`teslim.alternativ_tip`). 173 test.
 T23: `VERSION` faylı (paket.py → zip; run_log .git yoxdursa ondan), təsnifat imza qaydası `forensics._apply_signature_rules` (imzasız SIMUL_HC → UNEXPLAINED, bir yer: UI = Excel; D14 №5 düzəldi, D11 CYCLING qalır — ACF 0.16 > 0.15). 182 test.
 T21 (qırmızı komanda AG Məşq 1): BUG-1 tarix parseri + qoruyucu, BUG-2 üst-üstə düşən saatlar, BUG-3 başlıq norm_text, BUG-5 maks ≤ ölçülən artıq, UI-1 dövr etiketi. 166 test.
+T24: BUG-2b ortaq saatda cəm ≤ ölçülən artıq (`forensics.overlap_total`, `measured_excess` bir funksiya; D9 −16.4% pəncərə sonundandır, dedup-dan deyil), əminlik bir qatda (`forensics._apply_alternative_type`: UI = rəsmi cədvəl = Excel, D14 №2). 185 test.
 Qalır: `.env`-ə Telegram tokeni (dövrənin 2-ci addımı), №1 (həftəsonu) üçün tədbir/ölçmə, Python 3.12 quraşdırıcısı fleşkaya, real ekranda nümayiş məşqi; final sonrası P15/P16; qırmızı komandanın qalan datasetləri (hamisini_yoxla.ps1).
 Nümayiş axını: Hero → "İsraf haradan gəlir?" → №4 Çiller (3D fokus) → M&V "Tədbir işlədimi?" → Nazirlik Portfeli. Əvvəlcə `DEMO_HAZIRLA.bat` (server bağlı), sonra `VoltIz_BASLAT.bat`.

@@ -5,7 +5,8 @@
     PAKET.bat
 
 Paketə yalnız commit olunmuş fayllar düşür (.gitignore-dakılar — .env, data/voltiz.db, logs/, .venv/, wheels/ — onsuz da yoxdur);
-əlavə olaraq tərtibatçı mühiti (.claude/, .vscode/) çıxarılır. Skan: qadağan olunmuş adlar (.env, *.db, server.log, venv, açar faylları)
+əlavə olaraq tərtibatçı mühiti (.claude/, .vscode/) çıxarılır. T23: zip-ə `voltiz/VERSION` yazılır (commit, commit tarixi,
+versiya, branch, paketləmə vaxtı) — .git olmayan nüsxədə run_log `git_commit`-i oradan oxuyur (`teslim.version_info`). Skan: qadağan olunmuş adlar (.env, *.db, server.log, venv, açar faylları)
 və məzmunda token/açar nümunələri (Telegram bot tokeni, ENERJIGOZ_TG_TOKEN=<dəyər>, özəl açar, GitHub/AWS/Anthropic açarları).
 Çıxış kodu: 0 hazır, 2 DAYAN (sirr və ya qadağan fayl tapıldı), 1 git xətası.
 """
@@ -16,6 +17,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import zipfile
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -36,6 +38,20 @@ SECRET_PATTERNS = [
     ("Slack tokeni", re.compile(rb"xox[baprs]-[A-Za-z0-9-]{10,}")),
 ]
 BINARY_EXT = {".xlsx", ".png", ".jpg", ".glb", ".ico", ".woff", ".woff2", ".zip"}
+
+
+def _git(*args: str) -> str:
+    cp = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+    return cp.stdout.strip() if cp.returncode == 0 else ""
+
+
+def version_text(commit: str) -> str:
+    """VERSION faylının mətni («açar: dəyər»; oxuyan — voltiz/teslim.py `read_version_file`)."""
+    return (f"commit: {commit}\n"
+            f"tarix: {_git('show', '-s', '--format=%cI', commit) or '?'}\n"
+            f"versiya: {_git('describe', '--tags', '--always', commit) or '?'}\n"
+            f"branch: {_git('rev-parse', '--abbrev-ref', 'HEAD') or '?'}\n"
+            f"paketlendi: {time.strftime('%Y-%m-%dT%H:%M:%S')}\n")
 
 
 def scan(zpath: Path) -> tuple[list[str], list[tuple[str, int]]]:
@@ -78,6 +94,9 @@ def main() -> int:
     if cp.returncode != 0:
         print(f"XƏTA: git archive: {cp.stderr.strip()}", file=sys.stderr)
         return 1
+    commit = head.stdout.strip()
+    with zipfile.ZipFile(out, "a", compression=zipfile.ZIP_DEFLATED) as zf:  # T23: versiya faylı
+        zf.writestr(f"{PREFIX}VERSION", version_text(commit))
     found, files = scan(out)
     if found:
         out.unlink(missing_ok=True)
@@ -93,7 +112,7 @@ def main() -> int:
         tops[top][0] += 1
         tops[top][1] += s
     print(f"Paket: {out}")
-    print(f"Commit: {head.stdout.strip()}" + ("  (DİQQƏT: commit olunmamış dəyişikliklər pakete DÜŞMÜR)" if dirty else ""))
+    print(f"Commit: {commit} (VERSION faylı paketdədir)" + ("  (DİQQƏT: commit olunmamış dəyişikliklər pakete DÜŞMÜR)" if dirty else ""))
     print(f"Fayl: {len(files)} · açılmış ölçü {total / 1024 / 1024:.1f} MB · zip {out.stat().st_size / 1024 / 1024:.1f} MB · sirr skanı: təmiz")
     for top, (n, s) in sorted(tops.items()):
         print(f"  {top:24s} {n:4d} fayl  {s / 1024:9.1f} KB")

@@ -164,6 +164,38 @@ def _git(*args: str) -> str:
         return ""
 
 
+VERSION_FILE = ROOT / "VERSION"  # T23: scripts/paket.py zip-ə yazır (commit, tarix, versiya, branch) — .git olmayan nüsxə üçün
+
+
+def read_version_file(path: Path | None = None) -> dict[str, str]:
+    """VERSION faylı («açar: dəyər» sətirləri) → dict; yoxdursa və ya oxunmursa — boş."""
+    try:
+        txt = (path or VERSION_FILE).read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    out = {}
+    for line in txt.splitlines():
+        k, sep, v = line.partition(":")
+        if sep and k.strip():
+            out[k.strip()] = v.strip()
+    return out
+
+
+def version_info() -> dict[str, str]:
+    """run_log üçün git_commit / versiya / branch. Mənbə: bu qovluğun öz git repozitoriyası (kök = ROOT; zip başqa repo
+    içində açılıbsa, həmin repo sayılmır), yoxdursa VERSION faylı (paket.py yazır), o da yoxdursa «?»."""
+    top = _git("rev-parse", "--show-toplevel")
+    if top and Path(top).resolve() == ROOT.resolve():
+        dirty = _git("status", "--porcelain", "--untracked-files=no")
+        return {"git_commit": (_git("rev-parse", "HEAD") or "?") + (" (+ commit olunmamış dəyişikliklər)" if dirty else ""),
+                "versiya": _git("describe", "--tags", "--always") or "?", "branch": _git("rev-parse", "--abbrev-ref", "HEAD") or "?"}
+    v = read_version_file()
+    if v.get("commit"):
+        return {"git_commit": f"{v['commit']} (VERSION faylından, commit tarixi {v.get('tarix', '?')})",
+                "versiya": v.get("versiya", "?"), "branch": v.get("branch", "?")}
+    return {"git_commit": "? (.git və VERSION faylı yoxdur)", "versiya": "?", "branch": "?"}
+
+
 def _n(x: float) -> str:
     return f"{x:,.0f}".replace(",", " ")
 
@@ -499,7 +531,6 @@ def run(dataset: str | Path, out_root: Path = OUT_ROOT, stamp: str | None = None
 
     secs = time.perf_counter() - t0
     import numpy, openpyxl as _ox, starlette  # noqa: E401 — versiyalar jurnal üçün
-    dirty = _git("status", "--porcelain", "--untracked-files=no")
     info = {
         "status": "OK", "baslandi": started, "muddet_san": f"{secs:.1f}",
         "merheleler": f"ön yoxlama {t_pre:.1f} san · " + " · ".join(
@@ -512,8 +543,7 @@ def run(dataset: str | Path, out_root: Path = OUT_ROOT, stamp: str | None = None
         "fayllar": f"{XLSX_NAME} ({', '.join(SHEETS)}), {CSV_NAME}",
         "qenaet_cem_kvts": " / ".join(_n(x) for x in xinfo["qenaet_cem_kwh"]) + " (aşağı / mərkəz / yuxarı)",
         "qenaet_cem_azn": " / ".join(_n(x) for x in xinfo["qenaet_cem_azn"]),
-        "git_commit": (_git("rev-parse", "HEAD") or "?") + (" (+ commit olunmamış dəyişikliklər)" if dirty else ""),
-        "versiya": _git("describe", "--tags", "--always") or "?", "branch": _git("rev-parse", "--abbrev-ref", "HEAD") or "?",
+        **version_info(),
         "muherrik": f"{voltiz_engine.engine_name()} (engine_eg {voltiz_engine.SOURCE_COMMIT[:7]})",
         "python": f"{platform.python_version()} ({sys.executable})", "platforma": platform.platform(),
         "paketler": f"numpy {numpy.__version__}, pandas {pd.__version__}, openpyxl {_ox.__version__}, starlette {starlette.__version__}",

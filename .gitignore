@@ -25,3 +25,6 @@ teslim/
 data/teslim/
 voltiz_menbe_kodu.zip
 voltiz_menbe_kodu.fayllar.txt
+
+# T23: VERSION yalnız paketdə (scripts/paket.py yazır); işçi qovluqda .git əsasdır
+/VERSION

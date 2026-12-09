@@ -493,6 +493,49 @@ class TestPaketSkan(unittest.TestCase):
         self.assertFalse(any("ok.py" in f for f in found))
 
 
+class TestVersiyaZip(unittest.TestCase):
+    """T23: paket.py zip-ə VERSION yazır; .git olmayan (zip-dən açılmış) nüsxədə TESLIM-in run_log-unda commit hash var."""
+
+    def test_zipden_qurulan_nusxede_hash(self) -> None:
+        import subprocess
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        if not head:
+            self.skipTest("git repozitoriyası yoxdur")
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            td = Path(td)
+            z = td / "p.zip"
+            cp = subprocess.run([sys.executable, str(ROOT / "scripts" / "paket.py"), "--out", str(z)], cwd=ROOT,
+                                capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(cp.returncode, 0, cp.stderr)
+            with zipfile.ZipFile(z) as zf:
+                ver = zf.read("voltiz/VERSION").decode("utf-8")
+                zf.extractall(td / "x")
+            self.assertIn(f"commit: {head}", ver)
+            self.assertRegex(ver, r"tarix: \d{4}-\d\d-\d\dT")
+            copy = td / "x" / "voltiz"
+            self.assertFalse((copy / ".git").exists())
+            # nüsxə heç bir git repozitoriyasının içində deyil (temp qovluq) → mənbə yalnız VERSION
+            cp = subprocess.run([sys.executable, str(copy / "scripts" / "teslim.py"), str(copy / "data" / A.name),
+                                 "--out", str(td / "out"), "--stamp", "t"], cwd=copy, capture_output=True, text=True,
+                                encoding="utf-8", timeout=300)
+            self.assertEqual(cp.returncode, 0, cp.stderr[-2000:])
+            log = (td / "out" / "t" / "run_log.txt").read_text(encoding="utf-8")
+        line = next(x for x in log.splitlines() if x.startswith("git_commit:"))
+        self.assertIn(head, line)
+        self.assertIn("VERSION faylından", line)
+
+    def test_version_info_fayldan(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            p = Path(td) / "VERSION"
+            p.write_text("commit: abc123\ntarix: 2026-12-09T10:00:00+04:00\nversiya: x-1\nbranch: b\n", encoding="utf-8")
+            with mock.patch.object(teslim, "VERSION_FILE", p), mock.patch.object(teslim, "_git", return_value=""):
+                v = teslim.version_info()
+            self.assertTrue(v["git_commit"].startswith("abc123 (VERSION faylından"))
+            self.assertEqual((v["versiya"], v["branch"]), ("x-1", "b"))
+            with mock.patch.object(teslim, "VERSION_FILE", Path(td) / "yox"), mock.patch.object(teslim, "_git", return_value=""):
+                self.assertTrue(teslim.version_info()["git_commit"].startswith("?"))
+
+
 if __name__ == "__main__":
     unittest.main()
 

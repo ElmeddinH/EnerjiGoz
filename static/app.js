@@ -71,6 +71,13 @@
     const parts = String(iso).split("-");
     return `${Number(parts[2])} ${AZ_MONTHS[Number(parts[1]) - 1] || parts[1]}`;
   }
+  // T21 UI-1: dövr etiketi — illər eynidirsə "1 Yan – 31 Dek 2025", fərqlidirsə "31 Dek 2025 – 30 Dek 2026"
+  function fmtPeriod(startIso, endIso) {
+    const y0 = String(startIso || "").slice(0, 4);
+    const y1 = String(endIso || "").slice(0, 4);
+    if (y0 && y1 && y0 !== y1) return `${fmtDay(startIso)} ${y0} – ${fmtDay(endIso)} ${y1}`;
+    return `${fmtDay(startIso)} – ${fmtDay(endIso)}${y1 ? ` ${y1}` : ""}`;
+  }
   // GG.AA.İİİİ ↔ API-nin İİİİ-AA-GG formatı (API dəyişmir)
   function isoToAz(iso) {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
@@ -614,11 +621,10 @@
     warnEl.hidden = !warns.length;
 
     const vEl = $("#wbVerdictText");
-    const yr = String(b.date_end || "").slice(0, 4);
     if ((k.findings_count || 0) > 0) {
       vEl.innerHTML = `<b>${k.findings_count} problem</b> tapıldı → <b>${fmtNum(k.detected_waste_kwh)} kVt·s</b> artıq sərfiyyat
         (illik yükün <b>${fmtNum(k.detected_waste_pct, 1)}%</b>-i, ≈ <b>${fmtNum(k.detected_waste_azn)} AZN</b>)
-        <span class="verdict-chip">${esc(b.name)} · ${fmtNum(b.area_m2)} m² · ${b.floors} mərtəbə · ${fmtDay(b.date_start)} – ${fmtDay(b.date_end)} ${yr} · ${fmtNum(b.total_hours)} saat</span>`;
+        <span class="verdict-chip">${esc(b.name)} · ${fmtNum(b.area_m2)} m² · ${b.floors} mərtəbə · ${fmtPeriod(b.date_start, b.date_end)} · ${fmtNum(b.total_hours)} saat</span>`;
     } else {
       vEl.innerHTML = `${esc(k.verdict)} <span class="verdict-chip">${esc(b.name)} · ${fmtNum(b.total_hours)} saat</span>`;
     }

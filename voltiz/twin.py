@@ -547,11 +547,19 @@ def replay(series: dict[str, Any], floors: int, start: str | None, days: int) ->
             return round(100.0 * float(s[i]) * pf["shares"][main_sys] / e, 1) if e > 0.5 else None
 
         days_on = pd.Series(on).groupby(hw["date"].to_numpy()[on]).agg(list)
+        # T14-4: "başladı"/"son gün" yalnız tapıntının start/end tarixi pəncərənin içindədirsə; əks halda pəncərədə ilk/son görünmə
+        starts_in = t0 <= pd.Timestamp(f.start).normalize() < t1
+        ends_in = t0 <= pd.Timestamp(f.end).normalize() < t1
         for k, (d, hrs) in enumerate(days_on.items()):
-            # gündə bir hadisə: israfın ən böyük olduğu saat; ilk gün "başladı", son gün "bitdi"
+            # gündə bir hadisə: israfın ən böyük olduğu saat
             i_max = max(hrs, key=lambda i: float(s[i]))
-            kind = "start" if k == 0 else ("end" if k == len(days_on) - 1 else "peak")
-            i_ev = hrs[0] if kind == "start" else (hrs[-1] if kind == "end" else i_max)
+            if k == 0:
+                kind = "start" if starts_in else "first_seen"
+            elif k == len(days_on) - 1:
+                kind = "end" if ends_in else "last_seen"
+            else:
+                kind = "peak"
+            i_ev = hrs[0] if kind in ("start", "first_seen") else (hrs[-1] if kind in ("end", "last_seen") else i_max)
             events.append({"i": int(i_ev), "no": f.no, "code": f.code, "system": main_sys, "node": SYSTEM_NODE.get(main_sys),
                            "kind": kind, "waste_kw": round(float(s[i_ev]), 1), "pct_vs_expected": pct_at(int(i_ev)),
                            "prov": {"waste_kw": ["olculub", "ferziyye"], "pct_vs_expected": ["olculub", "model", "pay", "ferziyye"]}})

@@ -162,6 +162,17 @@ class TestWasteMap(unittest.TestCase):
         self.assertTrue(all(len(e["kw"]) == n for e in r["equipment"]))
         self.assertTrue(all(0 <= e["i"] < n for e in r["events"]))
         self.assertIn(4, {no for a in r["active"] for no in a})  # №4 çiller bu pəncərədədir
+        # T14-4: №4 23.06-da başlayır (pəncərədə), 16.07-də bitir (pəncərədən kənar) → "son gün" yox, "pəncərədə son görünmə"
+        k4 = [e["kind"] for e in r["events"] if e["no"] == 4]
+        self.assertEqual(k4[0], "start")
+        self.assertEqual(k4[-1], "last_seen")
+        self.assertNotIn("end", k4)
+        for e in r["events"]:
+            f = next(x for x in r["findings"] if x["no"] == e["no"])
+            if e["kind"] == "start":
+                self.assertTrue("2025-06-23" <= f["start"] < "2025-07-07")
+            if e["kind"] == "end":
+                self.assertTrue("2025-06-23" <= f["end"] < "2025-07-07")
         for k in ("actual_kw", "model_kw", "excess_kw", "waste_kw", "floors.kw", "equipment.kw", "events"):
             self.assertTrue(set(r["prov"][k]) <= PROV_KEYS)
         # pəncərədə node israfı cəmi = sistem israfı cəmi

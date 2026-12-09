@@ -544,6 +544,7 @@ input[type=file]::file-selector-button {
 .feed-row { display: grid; grid-template-columns: 82px 1fr; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
 .feed-row:last-child { border-bottom: 0; }
 .feed-row.kind-start { border-left: 3px solid var(--terra); }
+.feed-row.kind-first_seen, .feed-row.kind-last_seen { border-left: 3px dashed var(--line-strong, #B9C4BC); }
 .feed-row.kind-end { border-left: 3px solid var(--save); }
 .feed-t { font-variant-numeric: tabular-nums; color: var(--ink-3); font-weight: 600; }
 .feed-todo { color: var(--ink-3); }

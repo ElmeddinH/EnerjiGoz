@@ -2168,7 +2168,7 @@
     if (evs.length === rp.shownEvents && box.dataset.ws === state.wsId) return;
     rp.shownEvents = evs.length;
     box.dataset.ws = state.wsId;
-    const KIND = { start: "başladı", peak: "günün zirvəsi", end: "son gün" };
+    const KIND = { start: "başladı", peak: "günün zirvəsi", end: "son gün", first_seen: "pəncərədə ilk görünmə", last_seen: "pəncərədə son görünmə" };
     box.innerHTML = evs.length
       ? evs.slice(-40).reverse().map((e) => {
           const c = cards.get(e.no);

@@ -122,31 +122,21 @@ def orta_maks_kw(hourly: pd.DataFrame, f: Any) -> tuple[float, float]:
     return orta, max(orta, maks)
 
 
-# T22-5: tip mühərrikdə seçilir (engine_eg/findings.py `_cause`, dəyişdirilmir). Qonşu tip yaxındırsa — yalnız eksportda
-# Əminlik «aşağı» + İzah-da «alternativ: …». Tip, kVt·s, rəsmi cədvəl dəyişmir.
+# T22-5: tip mühərrikdə seçilir (engine_eg/findings.py `_cause`, dəyişdirilmir). CONSTANT ↔ CYCLING yaxındırsa — yalnız eksportda
+# Əminlik «aşağı» + İzah-da «alternativ: …». Tip, kVt·s, rəsmi cədvəl dəyişmir. T23: SIMUL_HC → UNEXPLAINED artıq buradan deyil,
+# forensics imza qaydasından gəlir (bir yer, UI = Excel).
 CYCLING_ACF = 0.15        # engine_eg/findings.py `_cause`: bütün gün + dövr ≥ 2 saat + ACF > 0.15 → CYCLING, əks halda CONSTANT
 CYCLING_ACF_NEAR = 0.075  # |ACF − 0.15| < bu → iki tip yaxındır (hədd yarısı qədər)
-BOX_CV = 0.10             # SIMUL_HC (yalnız temperatur zonası ilə seçilir): gündən-günə və saatdan-saata CV < 0.10 olan «qutu» artıq
-                          # havadan asılı deyil → UNEXPLAINED da yaxındır
 
 
 def alternativ_tip(hourly: pd.DataFrame, f: Any) -> str | None:
-    """Mühərrikin seçdiyi tipə yaxın ikinci namizəd (kod) və ya None. Ümumi qaydalar, Voltİz baza modelinin qalığı ilə:
-    CONSTANT ↔ CYCLING: mühərrikin öz periodiklik ölçüsü (`_periodicity`, gecikmə 2/3/4/6 saat) həddə yaxındır;
-    SIMUL_HC → UNEXPLAINED: artıq gündən-günə və saat üzrə demək olar sabitdir (CV < 0.10)."""
+    """Mühərrikin seçdiyi tipə yaxın ikinci namizəd (kod) və ya None. CONSTANT ↔ CYCLING: mühərrikin öz periodiklik ölçüsü
+    (`_periodicity`, gecikmə 2/3/4/6 saat, Voltİz baza modelinin qalığı ilə) həddə yaxındır."""
     try:
         if f.code in ("CONSTANT", "CYCLING"):
             _, acf = eg_findings._periodicity(hourly, pd.Timestamp(f.start), pd.Timestamp(f.end))
             if abs(acf - CYCLING_ACF) < CYCLING_ACF_NEAR:
                 return "CYCLING" if f.code == "CONSTANT" else "CONSTANT"
-        elif f.code == "SIMUL_HC":
-            m = twin.finding_mask(hourly, f)
-            w = hourly.loc[m, ["date", "h", "res"]]
-            daily = w.groupby("date")["res"].sum()
-            prof = w.groupby("h")["res"].mean()
-            if len(daily) >= 5 and daily.mean() > 0 and prof.mean() > 0 \
-                    and daily.std() / daily.mean() < BOX_CV and prof.std() / prof.mean() < BOX_CV:
-                return "UNEXPLAINED"
     except Exception:  # köməkçi qeyddir — alınmasa, sətir dəyişmir
         return None
     return None
@@ -237,6 +227,9 @@ def finding_rows(res: dict[str, Any], kat: dict[str, Any]) -> list[dict[str, Any
         azn = round(kwh_off * TARIFF, 2)
         izah = izah_cumlesi({"no": f.no, "code": f.code, "start": f.start, "end": f.end,
                              "part": f"{part}, saat {saat_araligi(f.hours_list)}", "waste_kwh": kwh_off, "waste_azn": azn})
+        sig = forensics.signature_note(f)  # T23: imza qaydası (forensics) — UI sübutundakı eyni qeyd
+        if sig:
+            izah = f"{izah} Tip: {sig}."
         alt = alternativ_tip(b.hourly, f)
         conf = f.confidence or DASH
         if alt:  # T22-5: tip dəyişmir, yalnız eksport qeydi
@@ -359,8 +352,11 @@ def method_rows(results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[st
         ["Əminlik", f"Mühərrikin öz qiyməti: «yüksək» — epizodun yığılmış sübutu S ≥ {2 * eg_findings.S_MIN:g} və ya günlük z ≥ {2 * eg_findings.Z_DAY:g}, "
                         "əks halda «orta» (engine_eg/findings.py). «aşağı» — tip qəti deyil, qonşu tip yaxındır (İzah-da «alternativ»): "
                         f"daimi yük ↔ dövri yük, əgər mühərrikin periodiklik ölçüsü (ACF) {CYCLING_ACF:g} həddinə {CYCLING_ACF_NEAR:g}-dən yaxındır; "
-                        f"eyni anda isitmə-soyutma → izahsız artım, əgər artıq gündən-günə və saat üzrə sabitdir (CV < {BOX_CV:g}). "
-                        "Tip, kVt·s və rəsmi cədvəl dəyişmir. >25 sətirdə sıralama: yüksək → orta → aşağı, sonra kVt·s"],
+                        "tip, kVt·s və rəsmi cədvəl dəyişmir. >25 sətirdə sıralama: yüksək → orta → aşağı, sonra kVt·s"],
+        ["Tip imza qaydası", "Spesifik səbəb imza tələb edir, imza yoxdursa «izahsız artım» (voltiz/forensics.py, UI və rəsmi cədvəllə eyni): "
+                             f"«eyni anda isitmə və soyutma» — |r(artıq, temperatur)| < {forensics.SIG_TEMP_R:g} və gündən-günə CV < {forensics.SIG_CV_DAY:g} "
+                             f"və saat üzrə CV < {forensics.SIG_CV_HOUR:g} (≥ {forensics.SIG_MIN_DAYS} gün) olanda imza yoxdur → «izahsız artım», Əminlik «orta», "
+                             "İzah-da rəqəmlər. Aşkarlama, pəncərə və kVt·s dəyişmir"],
         ["Ön yoxlama", f"Status {rep.get('status')}; sütun xəritəsi: {rep.get('xerite', {}).get('menbe', '—')}; giriş: "
                        + ("orijinal fayl (cli.py ilə eyni yol)" if rep.get("birbasa") else "kanonik CSV (_giris/) — sütun adları/vahid/bina filtri normallaşdırıldı")],
         ["Səbəb", "Fərziyyədir (sübut sütununa bax); 3D əkiz və avadanlıq bölgüsü simulyasiyadır"],

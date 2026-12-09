@@ -651,6 +651,65 @@ def _dedup_overlap_hours(items: list[dict[str, Any]], hourly: pd.DataFrame) -> l
     return [it for k, it in enumerate(items) if k not in drop]
 
 
+# ----------------------------------------------------------------------------------------------- T23: imza qaydası
+# Prinsip: spesifik səbəb imza tələb edir; imza yoxdursa — UNEXPLAINED («izahsız artım»). Tip mühərrikdə seçilir
+# (engine_eg/findings.py `_cause`, dəyişdirilmir); bu qat ondan sonra, cəmləmə qatında (build_bundle) BİR dəfə işləyir —
+# UI, rəsmi cədvəl, Excel, M&V, Telegram eyni FindingRecord-u oxuyur. Aşkarlama, pəncərə, saatlar, kVt·s dəyişmir.
+#   SIMUL_HC: mühərrik onu yalnız temperatur zonası ilə seçir (findings.py `_cause`, zone == 'deadband'). İsitmə+soyutma
+#     imzası = artıq hava ilə dəyişir. |r(artıq, temperatur)| < 0.20 VƏ gündən-günə CV < 0.06 VƏ saat üzrə CV < 0.06
+#     («qutu» — hər gün, hər saat eyni artıq) → imza yoxdur → UNEXPLAINED, əminlik «orta».
+#   CYCLING: imza = mühərrikin öz ACF ölçüsü > 0.15 (`_periodicity`); mühərrik CYCLING-i yalnız bu şərtlə seçir, yəni CYCLING
+#     sətrində imza həmişə var — ayrıca şaxə ölü kod olardı, əlavə edilmir (T23 D11 diaqnozu, HESABAT).
+SIG_TEMP_R = 0.20
+SIG_CV_DAY = 0.06
+SIG_CV_HOUR = 0.06
+SIG_MIN_DAYS = 5          # CV üçün ən az gün (az gündə CV mənasızdır — qayda işləmir)
+SIG_NOTE_PREFIX = "tip imza qaydası: "
+UNEXPLAINED_CAUSE = ("İnsan sayı və temperaturla izah olunmayan sabit artım: iş saatlarında əl ilə qoşulmuş "
+                     "əlavə avadanlıq və ya idarəetmə xətası")  # engine_eg/findings.py `_cause` UNEXPLAINED mətni ilə eyni
+
+
+def signature_stats(hourly: pd.DataFrame, mask: np.ndarray) -> dict[str, float] | None:
+    """Tapıntının saatlarında Voltİz baza modelinin artığı (res): r(artıq, temperatur) saatlıq, gündən-günə CV (gündəlik cəm),
+    saat üzrə CV (saatın orta artığı). Hesablanmırsa None."""
+    w = hourly.loc[mask, ["date", "h", "res", "temp"]]
+    if w.empty:
+        return None
+    daily = w.groupby("date")["res"].sum()
+    prof = w.groupby("h")["res"].mean()
+    if len(daily) < 2 or daily.mean() <= 0 or prof.mean() <= 0 or w["res"].std() == 0 or w["temp"].std() == 0:
+        return None
+    return {"r": float(np.corrcoef(w["res"], w["temp"])[0, 1]), "cv_day": float(daily.std() / daily.mean()),
+            "cv_hour": float(prof.std() / prof.mean()) if len(prof) > 1 else 0.0, "days": int(len(daily))}
+
+
+def _apply_signature_rules(items: list[dict[str, Any]], hourly: pd.DataFrame) -> list[dict[str, Any]]:
+    """T23: imzasız spesifik tip → UNEXPLAINED (yuxarıdakı qayda). Maska = tapıntının öz saatları (üst-üstə düşənlər çıxılmış,
+    finding_hours ilə eyni). Dəyişən: code, cause, confidence, evidence (qeyd + rəqəmlər); qalan hər şey eynidir."""
+    out = []
+    for it in items:
+        if it["code"] == "SIMUL_HC":
+            f = type("F", (), {"start": it["start"], "end": it["end"], "hours_list": it["hours"], "wd_in": it["wd_in"],
+                               "nw_in": it["nw_in"], "related": it.get("related", [])})()
+            st = signature_stats(hourly, finding_hours(hourly, f))
+            if st and st["days"] >= SIG_MIN_DAYS and abs(st["r"]) < SIG_TEMP_R \
+                    and st["cv_day"] < SIG_CV_DAY and st["cv_hour"] < SIG_CV_HOUR:
+                note = (f"{SIG_NOTE_PREFIX}isitmə+soyutma imzası yoxdur (r={st['r']:.2f}, CV={st['cv_day']:.2f}/{st['cv_hour']:.2f}, "
+                        f"hədd |r| < {SIG_TEMP_R}, CV < {SIG_CV_DAY}/{SIG_CV_HOUR}) — tip «izahsız artım», "
+                        f"mühərrikin ilkin tipi «{FAULT_CATALOG['SIMUL_HC']['title']}»")
+                it = {**it, "code": "UNEXPLAINED", "cause": UNEXPLAINED_CAUSE, "confidence": "orta",
+                      "evidence": f"{it['evidence']}; {note}"}
+        out.append(it)
+    return out
+
+
+def signature_note(f: Any) -> str:
+    """Tapıntının imza qaydası qeydi (sübut mətnindən; yoxdursa boş) — Excel İzah sütunu UI ilə eyni mətni göstərir."""
+    ev = getattr(f, "evidence_text", "") or ""
+    i = ev.find(SIG_NOTE_PREFIX)
+    return ev[i + len(SIG_NOTE_PREFIX):].split("; ")[0] if i >= 0 else ""
+
+
 def run_forensics(bds: BuildingDataset, model: BaselineModel, engine: str | None = None) -> ForensicsBundle:
     """Aşkarlama mühərriki (T11): VOLTIZ_ENGINE=enerjigoz (defolt) | voltiz. Hər ikisi eyni ForensicsBundle sxemini verir;
     qrafiklər, M&V və 3D Voltİz baza modeli ilə hesablanır."""
@@ -1002,6 +1061,7 @@ def build_bundle(filtered: list[dict[str, Any]], hourly: pd.DataFrame, aux: dict
         )
 
     filtered = _dedup_overlap_hours([dict(x) for x in filtered], hourly)  # T21 BUG-2: hər saat bir dəfə
+    filtered = _apply_signature_rules(filtered, hourly)  # T23: imzasız spesifik tip → UNEXPLAINED
     records: list[FindingRecord] = []
     rooms_total = max(bds.floors * bds.rooms_per_floor, 1)
     for idx, item in enumerate(filtered, start=1):

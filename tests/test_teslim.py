@@ -403,12 +403,11 @@ class TestAlternativTip(unittest.TestCase):
         return type("F", (), {"code": code, "start": pd.Timestamp("2025-10-02"), "end": pd.Timestamp("2025-10-20"),
                               "hours_list": list(hours), "wd_in": True, "nw_in": nw, "related": []})()
 
-    def test_simul_hc_qutu(self) -> None:
+    def test_simul_hc_burada_deyil(self) -> None:
+        """T23: SIMUL_HC → UNEXPLAINED artıq eksport qeydi deyil — forensics imza qaydasıdır (tests/test_tesnifat.py)."""
         rng = np.random.default_rng(1)
         box = self._h(48.0 + rng.normal(0, 0.5, 24 * 25))
-        self.assertEqual(teslim.alternativ_tip(box, self._f("SIMUL_HC")), "UNEXPLAINED")
-        days = np.repeat(rng.uniform(10, 90, 25), 24)  # gündən-günə dəyişir (hava ilə)
-        self.assertIsNone(teslim.alternativ_tip(self._h(days), self._f("SIMUL_HC")))
+        self.assertIsNone(teslim.alternativ_tip(box, self._f("SIMUL_HC")))
 
     def test_constant_cycling_hedde_yaxin(self) -> None:
         h = self._h(np.full(24 * 25, 12.0))

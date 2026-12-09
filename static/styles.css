@@ -574,3 +574,4 @@ input[type=file]::file-selector-button {
 .tv-src { display: inline-block; margin-left: 4px; color: var(--ink-3); font-size: 11px; }
 .tv-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding-top: 8px; }
 .replay-bar [hidden] { display: none !important; }
+.whatif-badge { display: inline-block; margin-bottom: 8px; padding: 4px 10px; border-radius: var(--pill); background: var(--amber-soft); color: var(--amber); border: 1px solid #F1D9A6; font-size: 11px; font-weight: 700; letter-spacing: .04em; }

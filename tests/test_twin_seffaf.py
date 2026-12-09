@@ -97,6 +97,26 @@ class TestWasteMap(unittest.TestCase):
             self.assertAlmostEqual(r["diff_pp"], r["sim_share_pct"] - r["submeter_share_pct"], delta=0.02)
             _check_prov(self, r, ["submeter_share_pct", "sim_share_pct", "diff_pp"], r["system"])
 
+    def test_09_whatif_is_prediction_only(self) -> None:
+        """T13-5: what-if yalnız proqnozdur — model dəyişmir (yeni fit yox), işarələr fiziki məntiqə uyğundur."""
+        before = {k: (r.th, r.tc, r.beta.copy()) for k, r in self.model.regimes.items()}
+        w = twin.whatif(self.model, self.bundle.hourly, forensics.TARIFF_COMMERCIAL,
+                        {"soyutma_setpoint_c": {"min": -0.5, "max": 1.5}})
+        for k, r in self.model.regimes.items():
+            self.assertEqual((r.th, r.tc), before[k][:2])
+            np.testing.assert_array_equal(r.beta, before[k][2])
+        self.assertAlmostEqual(w["base_kwh"], round(float(np.sum(self.model.predict(self.bundle.hourly))), 0), delta=1)
+        rows = {(r["parametr"], r["delta_c"]): r for r in w["rows"]}
+        self.assertLess(rows[("soyutma_setpoint_c", 1.0)]["delta_kwh"], 0)   # soyutma setpointi yuxarı → az enerji
+        self.assertGreater(rows[("soyutma_setpoint_c", -1.0)]["delta_kwh"], 0)
+        self.assertLess(rows[("isitme_setpoint_c", -1.0)]["delta_kwh"], 0)    # isitmə setpointi aşağı → az enerji
+        self.assertTrue(rows[("soyutma_setpoint_c", 1.5)]["from_team_file"])  # komanda diapazonu əlavə olunur
+        for r in w["rows"]:
+            self.assertIn("ferziyye", r["prov"]["delta_kwh"])
+            self.assertIn("model", r["prov"]["delta_kwh"])
+        self.assertIn("ölçülməyib", w["note"])
+        self.assertTrue(w["g14"]["regimes"])
+
     def test_04_provenance_everywhere(self) -> None:
         t = self.twin
         _check_prov(self, t["building_meta"], ["area_m2", "floors", "eui_kwh_m2_yr", "share_fit_max_abs_pp", "floor_area_m2"], "building_meta")
@@ -246,6 +266,9 @@ class TestReplayApi(unittest.TestCase):
             self.assertTrue(tv["cards"])
             km = requests.get(f"{base}/komanda", timeout=60).json()
             self.assertEqual(set(km["files"]), {"cihaz_normalari", "sensorlar", "ferziyye", "katalog"})
+            wi = requests.get(f"{base}/whatif", timeout=60)
+            self.assertEqual(wi.status_code, 200)
+            self.assertTrue(wi.json()["rows"])
             tw = requests.get(f"{base}/twin", timeout=60).json()
             self.assertIn("waste_map", tw)
             self.assertIn("provenance", tw)

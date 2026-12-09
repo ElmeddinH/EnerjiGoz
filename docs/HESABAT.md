@@ -331,3 +331,48 @@ Faiz həmişə faktiki: №2 "569 → 26 kVt·s/gün · **−95%**" (əvvəl "�
 ### setPointerCapture jurnal qeydləri
 `logs/client_errors.log`-dakı 6 "setPointerCapture … No active pointer" xətası ekran yoxlamasında JS-dən göndərilmiş **süni** `PointerEvent`-lərdən idi (OrbitControls həmin pointerId-ni tapmır). Jurnal arxivləndi (`logs/_arxiv/20261209_095253/`), yoxlama CDP `Input.dispatchMouseEvent` ilə **real siçan klikləri** ilə təkrarlandı: Mərtəbə 12, Mərtəbə 5 və "Çiller + VRF · dam" klikləri "Bu rəqəm necə alındı?" panelini açdı (Çiller: gözlənilən 288 832, israf 52 875 kVt·s, indeks 18.3%, 4 tapıntı zənciri) — `client_errors.log` yaranmadı (0 qeyd).
 Klik zəncirində "baza modeli × alt-sayğac payı 32.6%" mətni P0-dan sonra yanlış idi → "baza modeli hər saat sistemlərə bölünüb (illik pay: simulyasiyada 25.7%, alt-sayğacda 32.6%)" (rəqəmlər `share_fit`-dən).
+
+## T13-5 — What-if və model etibarlılığı kartı · 09.12.2026
+| Bənd | Nəticə |
+|---|---|
+| What-if | `GET /api/workspaces/{id}/whatif` (`twin.whatif`): baza modelinin Th/Tc balans nöqtələri sürüşdürülür, β əmsalları eyni — **yeni fit yoxdur** (test: model dəyişmir). Addımlar ±1, ±2 °C; `ferziyye.json`-da komanda diapazonu varsa onun min/max-ı da əlavə olunur (nişan "norma"). Nişan: "MODEL PROQNOZU — ÖLÇÜLMƏYİB", mənşə model + fərziyyə (balans nöqtəsi setpoint ilə 1:1 sürüşür). 0.04 san |
+| A nəticəsi | soyutma +1 °C → **−25 187 kVt·s/il (−2.24%, ≈ −3 148 AZN)**; +2 °C → −48 004; isitmə −1 °C → −14 151 (−1.26%); baza 1 123 853 kVt·s/il |
+| B nəticəsi | soyutma +1 °C → −12 579 (−2.61%); isitmə −1 °C → −7 872 (−1.63%) |
+| İş qrafiki | ±saat üçün proqnoz **verilmir** — baza modelində iş saatları rejim sərhədidir, sürüşdürmək yeni fit tələb edir (UI-da yazılıb) |
+| G14 kartı | Rejimlər üzrə CV(RMSE), NMBE, R², saat, keçir/keçmir — mövcud `model.validation` dəyərləri (A: iş saatları 7.37% / 0.015%, bütün saatlar 10.78% / 0.002%, hamısı keçir); hədlər baseline.py ilə eyni (CV ≤ 30%, |NMBE| ≤ 10%) |
+
+## T13 — yekun (7 bənd)
+**1) Commit-lər**
+| Addım | Commit |
+|---|---|
+| T13-1..4 (şəffaflıq, təkrar, tövsiyə, komanda faylları) | `364d8ff` |
+| T13-0 (audit: saatlıq uzlaşma, WEEKEND, "indi/canlı", M&V faiz) | `eca151f` |
+| T13-5 (what-if, G14) + sənədlər | bu commit |
+
+**2) anomaly_index əvvəl / sonra (A, mərtəbə × qanad)**
+| Mərtəbə | Şimal | Cənub | Şərq | Qərb/Server | → T13-1 (hamısı) | → T13-0 (hamısı) |
+|---|---|---|---|---|---|---|
+| 1 | 35.3 | 75.8 | 36.2 | 12.0 | 1.48 | **1.26** |
+| 2 | 36.1 | 77.5 | 36.2 | 36.2 | 4.99 | **4.18** |
+| 6 | 39.0 | 84.5 | 36.2 | 36.2 | 4.99 | **4.18** |
+| 12 | 43.5 | 95.0 | 36.2 | 36.2 | 4.99 | **4.18** |
+Əvvəl 12–95 arası sabitlərlə uydurulmuş "bal" idi; indi israf ÷ gözlənilən, % — mərtəbədə yalnız WEEKEND (AHU payı 1/13) və HEATER (qızdırıcı payı 1/12) var, çiller/qazan israfı dam/zirzəmi node-larındadır (çiller 18.3%, qazanxana 12.4%). Qanadlar eynidir: qanad üzrə bölgü üçün məlumat yoxdur (`index_basis`). 1-ci mərtəbə aşağıdır — gözlənilən yükə server otağı daxildir.
+
+**3) Təkrar vaxtı** — `/replay?start=2025-06-23&days=14`: 336 saat, 77 KB, 0.02 san (hədd < 2 san); 32 gün → 400.
+
+**4) Klik zənciri nümunəsi (real siçan, Çiller + VRF · dam)** — gözlənilən 288 832 kVt·s [model, pay, fərziyyə], israf 52 875 [ölçülüb, fərziyyə], indeks 18.3%:
+№3 Eyni anda isitmə və soyutma 13 583 kVt·s [ölçülüb: faktiki − baza] → sistem çiller × 50% [fərziyyə] → bu node-a 100% [fərziyyə: bina.json "damdakı çiller/VRF markerinə"] = 6 791; №4 22 557 → 100% → 100% = 22 557; №5 4 946; №6 18 580; cəmi 52 875 · hər birində "Forensika-da aç →".
+
+**5) Komanda faylları** — oxunur: `data/tovsiye/katalog.json` (status "şablon": 15 kod, mənbə boş). Gözlənilir (yalnız başlıq): `data/norma/cihaz_normalari.csv`, `data/norma/sensorlar.csv`, `data/kalibrasiya/ferziyye.json`. Qüsurlu fayl testlə yoxlanıb (rədd + xəbərdarlıq, çökmə yox).
+
+**6) Nə edilmədi və niyə**
+| Nə | Niyə |
+|---|---|
+| "Σ ≤ sayğac ortası × 1.05" testi | A-da iş günü axşamları (20–23) baza modeli sayğacdan 3–9% yüksəkdir (Σ sim = baza). Həddi yumşaltmaq qadağan, baza modelini dəyişmək rəqəmləri dəyişir → qərar komandada (P15) |
+| Otaq səviyyəsi | tapşırıq üzrə yox — "sensor lazımdır" |
+| Qanad üzrə bölgü | məlumat yoxdur; voxel qanadları mərtəbə dəyərini təkrarlayır |
+| İş qrafiki what-if | yeni fit tələb edir (T13-5 "yeni fit yox") |
+| Norma müqayisəsi, sensor planı | kod hazırdır; komanda faylları boşdur → UI "gözlənilir" |
+| Forensics qızıl nüsxəsi "FƏRQ YOX" | P1 WEEKEND mətni və qrafik datasını dəyişməyi özü tələb edir — tapıntı rəqəmləri eyni |
+
+**7) Dürüstlük** — UI-da "ölçülüb" nişanı yalnız baş sayğac dəyərlərində (faktiki, faktiki − model) var; mərtəbə/avadanlıq israfı həmişə "ölçülüb + **fərziyyə**" (test: hər node-da fərziyyə). Qalan risklər: (a) israfın saatlara paylanması Voltİz baza modelinin artığına mütənasibdir, kVt·s isə EnerjiGöz mühərrikindəndir — cəm dəqiq eynidir, saat forması Voltİz modelindəndir; (b) hadisə lentindəki "gözləniləndən +N%" sistem səviyyəsində simulyasiya payına nisbətdir (gecə saatlarında böyük faiz çıxa bilər, məs. WEEKEND 02:00 +235%) — nişanı "ölçülüb, model, pay, fərziyyə"; (c) SIMUL_HC 50/50 bölgüsü fərziyyədir; (d) what-if "1:1 balans nöqtəsi" fərziyyəsidir; (e) 3D bina parametrikdir, "SİMULYASİYA" nişanı və banner qalır.

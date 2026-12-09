@@ -496,6 +496,19 @@ async def api_tovsiye(request: Request) -> JSONResponse:
     return JSONResponse(out)
 
 
+async def api_whatif(request: Request) -> JSONResponse:
+    """T13-5: setpoint what-if — yalnız baza modelinin proqnozu (yeni fit yox), ASHRAE G14 kartı."""
+    ws_id = request.path_params["ws_id"]
+    try:
+        ctx = await _analyzed(ws_id)
+    except KeyError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    ranges = komanda.read_ferziyye(DATA_DIR).get("values", {})
+    out = twin.whatif(ctx["model"], ctx["bundle"].hourly, forensics.TARIFF_COMMERCIAL, ranges)
+    out["tariff_azn"] = forensics.TARIFF_COMMERCIAL
+    return JSONResponse(out)
+
+
 async def api_komanda(request: Request) -> JSONResponse:
     """T13-4: komanda fayllarının statusu, norma müqayisəsi, sensor planı, what-if diapazonları."""
     ws_id = request.path_params["ws_id"]
@@ -775,6 +788,7 @@ routes = [
     Route("/api/workspaces/{ws_id}/replay", api_replay, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/tovsiye", api_tovsiye, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/komanda", api_komanda, methods=["GET"]),
+    Route("/api/workspaces/{ws_id}/whatif", api_whatif, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/incidents", api_incidents, methods=["GET"]),
     Route("/api/workspaces/{ws_id}/incidents/{finding_no:int}/action", api_incident_action, methods=["POST"]),
     Route("/api/workspaces/{ws_id}/mv", api_mv_whatif, methods=["GET", "POST"]),

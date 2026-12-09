@@ -566,3 +566,48 @@ def replay(series: dict[str, Any], floors: int, start: str | None, days: int) ->
         "banner": ("SİMULYASİYA — 2025 sayğac datasını saat-saat təkrar oynadır. Mərtəbə/avadanlıq bölgüsü fərziyyədir; "
                    "real vaxtda otaq səviyyəsi üçün sensorlar lazımdır."),
     }
+
+
+# ---------------------------------------------------------------------------
+# T13-5: what-if (yalnız model proqnozu — yeni fit yox) və ASHRAE G14 kartı
+# ---------------------------------------------------------------------------
+WHATIF_STEPS = (-2.0, -1.0, 1.0, 2.0)  # UI ssenari addımları, °C (ferziyye.json diapazonu varsa onun min/max-ı əlavə olunur)
+G14_HOURLY = {"cvrmse_pct_max": 30.0, "nmbe_pct_abs_max": 10.0}  # baseline.py-dəki ashrae_pass meyarı ilə eyni
+
+
+def whatif(model: BaselineModel, hourly: pd.DataFrame, tariff_azn: float, ranges: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Setpoint dəyişikliyi → baza modelinin illik proqnozu nə qədər dəyişir (ΔkVt·s).
+
+    Fərziyyə: binanın balans nöqtəsi setpoint ilə 1:1 sürüşür (soyutma +1 °C → Tc +1 °C; isitmə −1 °C → Th −1 °C).
+    Əmsallar (β) eyni qalır — yeni fit yoxdur. Nəticə model proqnozudur, ölçülməyib.
+    """
+    import dataclasses
+
+    base = float(np.sum(model.predict(hourly)))
+
+    def total(dtc: float = 0.0, dth: float = 0.0) -> float:
+        regs = {k: dataclasses.replace(r, tc=r.tc + dtc, th=r.th + dth) for k, r in model.regimes.items()}
+        return float(np.sum(dataclasses.replace(model, regimes=regs).predict(hourly)))
+
+    ranges = ranges or {}
+    out = []
+    for key, label, kw in (("soyutma_setpoint_c", "Soyutma setpointi", "dtc"), ("isitme_setpoint_c", "İsitmə setpointi", "dth")):
+        steps = set(WHATIF_STEPS)
+        rg = ranges.get(key)
+        if rg:
+            steps |= {float(rg["min"]), float(rg["max"])}
+        for d in sorted(s for s in steps if s != 0):
+            new = total(**{kw: d})
+            out.append({"parametr": key, "label": label, "delta_c": d, "from_team_file": bool(rg and d in (rg["min"], rg["max"])),
+                        "delta_kwh": round(new - base, 0), "delta_azn": round((new - base) * tariff_azn, 0),
+                        "delta_pct": round(100.0 * (new - base) / base, 2) if base else 0.0,
+                        "prov": {"delta_kwh": ["model", "ferziyye"], "delta_azn": ["model", "ferziyye"], "delta_pct": ["model", "ferziyye"]}})
+    return {
+        "base_kwh": round(base, 0),
+        "rows": out,
+        "note": "Model proqnozu, ölçülməyib. Fərziyyə: balans nöqtəsi setpoint ilə 1:1 sürüşür; əmsallar dəyişmir (yeni fit yoxdur).",
+        "schedule_note": "İş qrafiki (±saat) üçün proqnoz verilmir: baza modelində iş saatları rejim sərhədidir, onu sürüşdürmək yeni fit tələb edir.",
+        "coefficients": {k: {"Th_c": round(r.th, 2), "Tc_c": round(r.tc, 2)} for k, r in model.regimes.items()},
+        "g14": {"limits": G14_HOURLY, "regimes": model.validation, "prov": ["model"]},
+        "prov": {"base_kwh": ["model"]},
+    }

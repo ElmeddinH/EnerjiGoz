@@ -13,7 +13,7 @@ Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.p
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
 .venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
-python -m unittest discover -s tests    # 63 test, ≈5 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
+python -m unittest discover -s tests    # 76 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
 python scripts/qizil_nusxe.py --muqayise  # nəticə dəyişməyibmi? → "FƏRQ YOX"
 python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
 python scripts/portfel_qur.py    # Nazirlik DEMO portfeli → data/portfel/ (bir dəfə, ~75 san)
@@ -44,7 +44,8 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `voltiz/engine_eg/` | main `fe414f6`-dəki EnerjiGöz mühərrikinin **dəyişdirilməmiş** kopyası (baseline, building, detect, findings) — redaktə etmə |
 | `voltiz/forensics.py` | Voltİz-in 6 detektoru (ehtiyat mühərrik), tapıntı kataloqu, `build_bundle`, tapıntı kodları (`WEEKEND`, `HEATER`, `SIMUL_HC`, `CHILLER_DEGRADE`, `COOL_SETPOINT`, `OVERHEAT`, …) |
 | `voltiz/mv_esco.py` | IPMVP Seçim C qənaət aktları, 3 ssenari, portfel, BES pasportu |
-| `voltiz/twin.py` | Avadanlıq simulyasiyası; `compute_floor_load` yükü mərtəbələrə/avadanlığa bölür (`/floor_load`) |
+| `voltiz/twin.py` | Avadanlıq simulyasiyası: illik pay şablonu, **hər saat Σ sistemlər = baza modeli** (T13-0), `share_fit`; `compute_floor_load` (`/floor_load`); T13: `waste_map` — israf yalnız tapıntılardan, `node_shares` (= floor_load qaydaları), indeks = israf ÷ gözlənilən, hər dəyərdə `prov` (olculub/model/pay/ferziyye/norma/giris); `replay` (`/replay?start&days≤31`); `whatif` (`/whatif`, yalnız proqnoz) |
+| `voltiz/komanda.py` | T13: komanda faylları (opsional): `data/norma/cihaz_normalari.csv`, `data/norma/sensorlar.csv`, `data/kalibrasiya/ferziyye.json`, `data/tovsiye/katalog.json` — oxuyucu + validasiya, yoxdursa "gözlənilir"; tövsiyə kartları (`/tovsiye`), `/komanda`. Sxem: `docs/KOMANDA_FAYLLARI.md` |
 | `voltiz/bina_qur.py` | Parametrik 3D bina (yalnız stdlib): sahə/mərtəbə/otaq → GLB + bina.json; keş `data/bina_cache/`. Sxem: `docs/BINA_JSON.md` |
 | `voltiz/portfel.py` | DEMO portfel (T6): A-nın baza modelindən sintetik obyektlər (küy: A-nın təmiz gün qalıqlarından 7 günlük blok bootstrap; sahə, şəhər temperaturu, səmərəlilik, `mv_esco.inject_fault`), seed 2025; hər biri tam pipeline-dan keçir. `scripts/portfel_qur.py` → `data/portfel/portfel.json`; API `/api/portfolio`, `/api/portfolio/{id}/open` |
 | `voltiz/storage.py` | SQLite (`data/voltiz.db`, gitignore) — insidentlər, yoxlama siyahısı, audit |
@@ -60,6 +61,7 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `tests/test_portfel.py` | 11 test: sərhəd nöqtələri, səpələmə (≤0.08°, quruda), sabit seed + anonim adlar, anomaliyalı/təmiz obyekt real pipeline, CV 8–12%, Obyekt-076 epizodu bir tapıntı, dedup (`forensics._dedup_candidates`), portfel API |
 | `tests/test_yeni_dataset.py` | 6 test (T9): 8 variant (başlıq 3/10-cu sətir, ingiliscə, `;`/onluq vergül, 15 dəq, 48 saat boşluq, insan/iş günü/temperatur yoxdur) — ingest + `cli.py` (≤60 san) + server upload/dashboard, `data_warnings` |
 | `tests/test_engine.py` | 11 test: mühərrik seçimi, kopya başlıqları, A = main (7 sətir, ±1%, rəsmi cədvəl main CSV ilə eyni), voltiz ehtiyatı, paralel = ardıcıl, keş, `/api/kor-test` (fayl yoxdursa 404, 61.3 UI-da yox) |
+| `tests/test_twin_seffaf.py` | 13 test (T13): tapıntısız → indeks 0, israf invariantı, floor_load qaydaları, hər dəyərdə mənşə, replay forması/400/< 2 san, saatlıq uzlaşma, tövsiyə kartı, katalog şablonu, qüsurlu komanda faylı, what-if yalnız proqnoz |
 | `tests/test_resmi_cedvel.py` | 3 test: rəsmi cədvəl 7 sütun (ad, sıra, vahid), format, ≤25 sətir (`forensics.OFFICIAL_MAX_ROWS`) |
 | `scripts/kor_test.py` | Kor test — EnerjiGöz `tests/bench.py` metodikası (main, oxunub), Voltİz mühərriki; zəif nasazlıq və səbəb təsnifatı əlavəsi |
 | `tests/test_ingest_norm.py` | 7 test: "İş günü"/"İŞ GÜNÜ" normallaşdırma (`norm_text`), sütun nümunələri kiçik hərflə, iş günü sütunu yoxdur/eyni dəyər → təqvim + `data_warnings` |
@@ -92,7 +94,7 @@ Köhnə UI ehtiyat nüsxəsi: `_backup_ui_v1/` (gitignore-dadır, yalnız lokal)
 8. UI mətni münsif üçün sadə olmalıdır: texniki termin lazımdırsa, yanına `tip("açar")` ilə izah qoy; kod adları (`WEEKEND`) əvəzinə `codeLabel()` / `codeShort()`.
 9. Yeni paket əlavə etmə (nümayiş noutbuku internetsizdir); lazımdırsa, əvvəl soruş.
 
-## Vəziyyət (09.12.2026, 09:15)
-Görülüb: dizayn, oxunaqlılıq qatı; T1–T9; T10 (brauzer auditi düzəlişləri), T11 (EnerjiGöz mühərriki Voltİz-in içində, kor test 94.3%), T12 (kor test kartı). 63 test. Ətraflı: `docs/HESABAT.md`.
+## Vəziyyət (09.12.2026, T13)
+Görülüb: dizayn, oxunaqlılıq qatı; T1–T9; T10 (brauzer auditi düzəlişləri), T11 (EnerjiGöz mühərriki Voltİz-in içində, kor test 94.3%), T12 (kor test kartı). T13 (3D şəffaflıq qatı, saat-saat təkrar, tövsiyə kartı, komanda faylları, audit T13-0, what-if). 76 test. Ətraflı: `docs/HESABAT.md`.
 Qalır: `.env`-ə Telegram tokeni (dövrənin 2-ci addımı), №1 (həftəsonu) üçün tədbir/ölçmə, 3D və portfelin brauzerdə vizual yoxlanışı, internetsiz quraşdırma sınağı (P11), nümayiş məşqi.
 Nümayiş axını: Hero → "İsraf haradan gəlir?" → №4 Çiller (3D fokus) → M&V "Tədbir işlədimi?" → Nazirlik Portfeli. Əvvəlcə `DEMO_HAZIRLA.bat` (server bağlı), sonra `VoltIz_BASLAT.bat`.

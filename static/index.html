@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Voltİz Enterprise — Analitik Enerji İş Masası &amp; IPMVP M&amp;V</title>
-  <link rel="stylesheet" href="/static/styles.css?v=23" />
+  <link rel="stylesheet" href="/static/styles.css?v=24" />
   <script src="/static/vendor/plotly.min.js"></script>
   <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js","three/addons/":"/static/vendor/three/addons/"}}</script>
 </head>
@@ -333,6 +333,27 @@
                 <div class="chart-cap"><b>Bu rəqəm necə alındı?</b><span>3D-də mərtəbəyə (Daxili görünüş) və ya avadanlığa klikləyin</span></div>
                 <div id="twinExplainBody" class="muted">Hələ heç nə seçilməyib.</div>
               </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel" id="whatifCard">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">What-if: setpoint dəyişsə?</h2>
+                  <p class="panel-subtitle">Baza modelinin proqnozu — yeni fit yoxdur, ölçülməyib</p>
+                </div>
+              </div>
+              <div id="whatifBody" class="muted">Hesablanır…</div>
+            </div>
+            <div class="panel" id="g14Card">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Baza modelinə nə qədər etibar etmək olar?</h2>
+                  <p class="panel-subtitle">ASHRAE Guideline 14 yoxlaması — rejimlər üzrə</p>
+                </div>
+              </div>
+              <div id="g14Body"></div>
             </div>
           </div>
 
@@ -679,6 +700,6 @@
     <div class="boot-status" id="bootStatus">Fiziki baza modeli qurulur…</div>
     <div class="boot-foot">ENERGY &amp; AI HACKATHON 2026 · ON-PREM</div>
   </div>
-  <script src="/static/app.js?v=29"></script>
+  <script src="/static/app.js?v=31"></script>
 </body>
 </html>

@@ -36,6 +36,7 @@
   const GLOSSARY = {
     eui: "EUI — 1 m² sahəyə düşən illik enerji. Binaları ölçüsündən asılı olmadan müqayisə etməyə imkan verir.",
     ipmvp: "IPMVP Seçim C — beynəlxalq qənaət ölçmə protokolu. Tədbirdən sonra əsas sayğacla real qənaəti ölçür, təxmin etmir.",
+    nmbe: "Modelin sistematik meyli (NMBE): il ərzində proqnoz faktikidən orta hesabla nə qədər çox və ya az göstərir. 0-a yaxın olmalıdır.",
     cvrmse: "Modelin orta xətası (CV(RMSE)). ASHRAE Guideline 14 saatlıq model üçün ≤30% tələb edir — nə qədər aşağıdırsa, model o qədər dəqiqdir.",
     bes: "BES — binanın enerji sinfi (A ən yaxşı, G ən pis). 1 m²-yə düşən illik sərfiyyata görə təyin olunur.",
     pfconf: "Əminlik bütün obyektlərdə eyni formula ilə hesablanır: hər tapıntının etibarlılıq səviyyəsi (yüksək / orta / aşağı) onun israfına görə çəkilib orta götürülür.",
@@ -530,11 +531,18 @@
           if (state.forensics) renderForensicsDetail();
         })
         .catch(() => {});
+      state.whatif = null;
       apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/komanda`)
         .then((km) => {
           if (state.wsId !== wsId) return;
           state.komanda = km;
           renderSensorPlan();
+          return apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/whatif`);
+        })
+        .then((wi) => {
+          if (!wi || state.wsId !== wsId) return;
+          state.whatif = wi;
+          renderWhatif();
         })
         .catch(() => {});
 
@@ -2217,6 +2225,33 @@
         }
       });
     }
+  }
+
+  // T13-5: what-if (yalnız baza modelinin proqnozu) və ASHRAE G14 kartı — /whatif
+  const REGIME_AZ = { WH: "İş saatları", WO: "İş günü, iş vaxtından kənar", NW: "Qeyri-iş günü", overall: "Bütün saatlar" };
+  function renderWhatif() {
+    const w = state.whatif;
+    const box = $("#whatifBody");
+    const g = $("#g14Body");
+    if (!box || !g) return;
+    if (!w) {
+      box.innerHTML = `<span class="muted">Hesablanır…</span>`;
+      g.innerHTML = "";
+      return;
+    }
+    const rows = w.rows.map((r) => `<tr><td>${esc(r.label)} ${r.delta_c > 0 ? "+" : "−"}${fmtNum(Math.abs(r.delta_c), 1)} °C${r.from_team_file ? ` ${provChips(["norma"])}` : ""}</td>
+      <td style="font-weight:700;color:${r.delta_kwh < 0 ? "#2E7D4F" : "#B8502F"}">${r.delta_kwh > 0 ? "+" : "−"}${fmtNum(Math.abs(r.delta_kwh))} kVt·s/il</td>
+      <td>${r.delta_azn > 0 ? "+" : "−"}${fmtNum(Math.abs(r.delta_azn))} AZN/il</td><td>${r.delta_pct > 0 ? "+" : "−"}${fmtNum(Math.abs(r.delta_pct), 2)}%</td><td>${provChips(r.prov.delta_kwh)}</td></tr>`).join("");
+    box.innerHTML = `<div class="whatif-badge">MODEL PROQNOZU — ÖLÇÜLMƏYİB</div>
+      <table class="data-table"><thead><tr><th>Dəyişiklik</th><th>İllik istehlak dəyişir</th><th>Dəyəri</th><th>Faiz</th><th>Mənşə</th></tr></thead><tbody>${rows}</tbody></table>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">${esc(w.note)} Baza: ${fmtNum(w.base_kwh)} kVt·s/il ${provChips(w.prov.base_kwh)}. ${esc(w.schedule_note)}
+      ${state.komanda && state.komanda.ferziyye && Object.keys(state.komanda.ferziyye).length ? "" : " Komandanın diapazon faylı gözlənilir (data/kalibrasiya/ferziyye.json)."}</p>`;
+    const lim = w.g14.limits;
+    const regs = Object.entries(w.g14.regimes || {});
+    g.innerHTML = `<table class="data-table"><thead><tr><th>Rejim</th><th>CV(RMSE) ${tip("cvrmse")}</th><th>NMBE ${tip("nmbe")}</th><th>R²</th><th>Saat</th><th>G14</th></tr></thead><tbody>
+      ${regs.map(([k, v]) => `<tr><td>${esc(REGIME_AZ[k] || k)}</td><td>${fmtNum(v.cvrmse_pct, 2)}%</td><td>${fmtNum(v.nmbe_pct, 3)}%</td><td>${fmtNum(v.r2, 3)}</td><td>${fmtNum(v.hours)}</td>
+        <td>${v.ashrae_pass ? '<span class="pill pill-green">keçir</span>' : '<span class="pill pill-red">keçmir</span>'}</td></tr>`).join("")}</tbody></table>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">ASHRAE Guideline 14, saatlıq: CV(RMSE) ≤ ${fmtNum(lim.cvrmse_pct_max)}%, |NMBE| ≤ ${fmtNum(lim.nmbe_pct_abs_max)}% ${provChips(w.g14.prov)} — dəyərlər baza modelinin öz yoxlamasıdır (təmiz günlərdə).</p>`;
   }
 
   function renderTwin3d() {

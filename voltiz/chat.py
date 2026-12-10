@@ -348,6 +348,7 @@ INTENTS: list[tuple[str, tuple[str, ...], Any]] = [
     ("sebeb", ("sebeb", "niye", "niye "), answer_cause),
     ("kim", ("kim ", "kime", "ne etmeli", "ne edim", "ne edek", "mesul", "ilk addim", "hansi addim", "tovsiye"), answer_who),
     ("manat", ("manat", "azn", "qenaet", "pul", "xerc", "deyer", "ne qeder"), answer_money),
+    ("umumi", ("umumi veziyyet", "umumi netice", "xulase", "veziyyet nec", "netice nedir"), answer_count),
     ("say", ("nece tapinti", "tapinti say", "nece hal", "nece anomaliya", "nece israf", "nece setir", "say "), answer_count),
 ]
 
@@ -456,7 +457,16 @@ async def api_sual(request: Any) -> Any:
         data = tehvil.load()
         if data.get("mövcud"):
             def work_audit() -> dict[str, Any]:
-                return {**ask(q, tehvil.chat_context(data)), "teslim": "audit"}
+                # 1) audit modulunun öz oflayn köməkçisi (tarix/ay/rüb/qənaət/pul…); 2) tanımasa — təhvil cədvəli qaydaları
+                # Əvvəl təhvil cədvəli (rəsmi rəqəmlər bir yerdən: 25 sətir, 181 544 kVt·s); cədvəl sualı
+                # tanımasa — audit modulunun öz oflayn köməkçisi (gün/ay/rüb üzrə istehlak və normal səviyyə).
+                out = {**ask(q, tehvil.chat_context(data)), "teslim": "audit"}
+                if out.get("cavab") == UNKNOWN:
+                    eg = tehvil.eg_answer(q)
+                    if eg:
+                        return {"cavab": "Audit modulunun gündəlik analizi:\n" + eg, "rejim": MODE_OFFLINE,
+                                "menbe": "audit modulu", "teslim": "audit"}
+                return out
             try:
                 return JSONResponse(await run_in_threadpool(work_audit))
             except Exception as exc:

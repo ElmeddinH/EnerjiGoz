@@ -935,4 +935,5 @@ app = Starlette(debug=False, routes=routes, exception_handlers={Exception: _unha
 if __name__ == "__main__":
     _bootstrap_default_workspaces()
     _prewarm_default_workspaces()
+    tehvil.eg_warm()  # demo-11: chatbot üçün audit modulunun köməkçisi (arxa planda, ~1 dəq)
     uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("VOLTIZ_PORT") or 8090), log_level="info")

@@ -6,6 +6,9 @@ GET /api/tehvil → {mövcud, fayl, sütunlar, sətirlər, say, cəm_kvts, azn, 
 """
 from __future__ import annotations
 
+import logging
+import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +19,10 @@ TEHVIL_XLSX = ROOT / "enerjigoz_v3" / "netice" / "Tapintilar_cedveli_KhanVision.
 TARIF_AZN = 0.125  # AZN/kVt·saat — rəsmi cədvəldə və slaydlarda istifadə olunan tarif
 COLS = ["№", "Başlanğıc tarixi", "Son tarix", "Günün hissəsi", "Artıq istehlak, kVt·saat", "Ehtimal olunan səbəb", "Sübut (qısa)"]
 KWH = "Artıq istehlak, kVt·saat"
+EG_DIR = ROOT / "enerjigoz_v3"
+EG_DATASET = EG_DIR / "data" / "Dataset_2025_ENERGY_AI_HACKATHON_v3.xlsx"
+EG_BUILDING = "Yeni dataset (v3)"
+LOG = logging.getLogger("voltiz.tehvil")
 
 
 def load(path: Path | None = None) -> dict[str, Any]:
@@ -73,3 +80,56 @@ def chat_context(data: dict[str, Any] | None = None) -> dict[str, Any]:
            ["İtki, AZN (tarif 0.125)", data.get("azn", 0)]]
     return {"teslim": "audit modulu (təhvil cədvəli)", "Tapıntılar": tap, "Qənaət": [], "Qənaət_qeyd": "",
             "Xülasə": xul, "Data_problemi": [], "hissələr": data.get("hissələr", {}), "mənbə": "audit"}
+
+
+# ------------------------------------------------------------------ audit modulunun öz oflayn köməkçisi (İlkin)
+# enerjigoz_v3/enerjigoz/assistant.py → offline_answer(r, sual): tarix, aralıq, ay, rüb, qənaət, pul, həftə sonu …
+# r = pipeline.run(v3 dataseti) bir dəfə, arxa planda hesablanır (~40–60 san) və yaddaşda saxlanılır.
+_EG: dict[str, Any] = {"r": None, "err": None, "busy": False}
+_EG_LOCK = threading.Lock()
+
+
+def _eg_modules():
+    p = str(EG_DIR)
+    if p not in sys.path:
+        sys.path.insert(0, p)
+    from enerjigoz import assistant, pipeline  # noqa: PLC0415
+    return assistant, pipeline
+
+
+def _eg_compute() -> None:
+    try:
+        _assistant, pipeline = _eg_modules()
+        _EG["r"] = pipeline.run(str(EG_DATASET), EG_BUILDING)
+    except Exception as exc:  # noqa: BLE001
+        _EG["err"] = type(exc).__name__
+        LOG.warning("audit modulu köməkçisi hazırlanmadı: %s", type(exc).__name__)
+    finally:
+        _EG["busy"] = False
+
+
+def eg_warm() -> None:
+    """Arxa planda bir dəfə hesablayır (server açılanda çağırılır)."""
+    with _EG_LOCK:
+        if _EG["r"] is not None or _EG["busy"] or _EG["err"] or not EG_DATASET.is_file():
+            return
+        _EG["busy"] = True
+    threading.Thread(target=_eg_compute, name="eg-assistant", daemon=True).start()
+
+
+def eg_ready() -> bool:
+    return _EG["r"] is not None
+
+
+def eg_answer(question: str) -> str | None:
+    """İlkinin oflayn köməkçisinin cavabı; hazır deyilsə və ya sualı tanımırsa None."""
+    if _EG["r"] is None:
+        eg_warm()
+        return None
+    try:
+        assistant, _pipeline = _eg_modules()
+        ans = assistant.offline_answer(_EG["r"], question, EG_BUILDING)
+        return ans.strip() if isinstance(ans, str) and ans.strip() else None
+    except Exception as exc:  # noqa: BLE001
+        LOG.warning("audit köməkçisi xətası: %s", type(exc).__name__)
+        return None

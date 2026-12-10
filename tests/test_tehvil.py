@@ -64,5 +64,23 @@ class TestTehvil(unittest.TestCase):
         self.assertNotIn("innerHTML", js)
 
 
+@unittest.skipUnless(tehvil.EG_DATASET.is_file(), "v3 dataseti yoxdur")
+class TestAuditKomekci(unittest.TestCase):
+    """İlkinin oflayn köməkçisi (enerjigoz_v3/enerjigoz/assistant.py) chatbotun birinci mənbəyidir."""
+
+    @classmethod
+    def setUpClass(cls):
+        tehvil._eg_compute()
+
+    def test_01_hazir_ve_cavab(self):
+        self.assertTrue(tehvil.eg_ready(), tehvil._EG.get("err"))
+        for q in ("Ən böyük itki hansıdır?", "Mart ayında nə olub?", "Həftə sonu nə qədər itki var?"):
+            a = tehvil.eg_answer(q)
+            self.assertTrue(a and len(a) > 20, q)
+
+    def test_02_tanimadigi_sual(self):
+        self.assertIsNone(tehvil.eg_answer("Hava necədir?"))
+
+
 if __name__ == "__main__":
     unittest.main()

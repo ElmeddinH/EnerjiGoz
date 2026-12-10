@@ -1,16 +1,28 @@
-## İşə salma (3 addım)
+## Hakatona təhvil — necə yoxlamaq
 
-1. **Quraşdırma (bir dəfə, internetsiz):** `QURASDIRMA_OFLAYN.bat` (Python 3.12 əvvəlcədən quraşdırılmalıdır).
-2. **Tapıntılar:** `TESLIM.bat <dataset.xlsx> --equipment <avadanlıq.xlsx>`
-   məs.: `TESLIM.bat Dataset_2025_ENERGY_AI_HACKATHON_v3.xlsx --equipment Avadanliqlar_Uzre_Illik_Istehlak_2025_v3.xlsx`
-3. **Nümayiş (veb iş masası):** `NUMAYIS_BASLAT.bat teslim\<tarix_saat>` → brauzer `http://127.0.0.1:8091`.
+Məhsulun adı **EnerjiGöz**-dür (komanda Khan Vision). Platformanın kodu tarixən `voltiz/` qovluğundadır və UI-da, skriptlərdə «Voltİz» adı qalıb.
+Tələb: Windows, Python 3.12 (`py -3.12`). Əmrlər `cmd`-də, repo kökündən başlayır.
 
-**Hakatona TƏHVİL edilən cədvəl:** `enerjigoz_v3\netice\Tapintilar_cedveli_KhanVision.xlsx` (25 sətir).
-Voltİz TESLIM-in öz çıxışı (`teslim\<tarix>\tapintilar_resmi_KhanVision.xlsx`) platformanın müstəqil analizidir.
-Ətraflı (5 vərəq: Tapıntılar, Qənaət, Xülasə, Metod, Dataset keyfiyyəti): `tapintilar_KhanVision.xlsx`.
+**1. Təhvil cədvəli:** `enerjigoz_v3\netice\Tapintilar_cedveli_KhanVision.xlsx` (25 sətir, eyni məzmunlu `.csv` yanındadır).
 
-Rəsmi tapıntılar cədvəli (v3): `enerjigoz_v3\netice\Tapintilar_cedveli_KhanVision.xlsx` (yaradılması: `enerjigoz_v3\README.md`).
-Voltİz platforması (UI, 3D, canlı nəzarət, çat): `TESLIM.bat` / `NUMAYIS_BASLAT.bat`.
+**2. Cədvəli yaradan audit modulu (ƏSAS):**
+```bat
+cd enerjigoz_v3
+py -3.12 -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python run.py data\Dataset_2025_ENERGY_AI_HACKATHON_v3.xlsx --table outputs\Tapintilar_cedveli.xlsx
+```
+Təxminən 1–1,5 dəqiqə çəkir. Çıxış 25 sətirdir. Təhvil cədvəlində bundan yalnız 1 düzəliş var (`enerjigoz_v3\README.md`-nin ən əvvəlində yazılıb).
+
+**3. Platforma (veb UI, 3D, xəbərdarlıq),** repo kökündə:
+```bat
+py -3.12 -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+TESLIM.bat enerjigoz_v3\data\Dataset_2025_ENERGY_AI_HACKATHON_v3.xlsx --equipment enerjigoz_v3\data\Avadanliqlar_Uzre_Illik_Istehlak_2025_v3.xlsx
+NUMAYIS_BASLAT.bat teslim\<tarix_saat>
+```
+`TESLIM.bat` nəticəni `teslim\<tarix_saat>\`-ə yazır (≈1 dəq). `NUMAYIS_BASLAT.bat` serveri ayrıca pəncərədə açır, brauzerdə `http://127.0.0.1:8091` görünür. Serveri dayandırmaq üçün həmin pəncərədə istənilən düyməni basın.
+`QURASDIRMA_OFLAYN.bat` yalnız `wheels\` qovluğu olan paketdə işləyir (internetsiz kompüter üçün). GitHub klonunda o qovluq yoxdur, yuxarıdakı `pip install` yolunu işlədin.
 
 ---
 

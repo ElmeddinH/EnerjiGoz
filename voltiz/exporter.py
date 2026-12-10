@@ -123,15 +123,16 @@ def build_full_enterprise_xlsx(
     # 5. EEİS & BES Pasport
     ws5 = wb.create_sheet("EEİS_BES_Pasport")
     pp = mv_data["passport"]
+    ag = bool(getattr(bds, "area_given", True))  # T32 Q4: sahə verilməyibsə m²-dən asılı göstəricilər «—» (şərti 18 600-dən deyil)
     p_rows = [
         ("Obyekt", pp["building_name"]),
-        ("Sahə, m²", pp["area_m2"]),
+        ("Sahə, m²", pp["area_m2"] if ag else "— (verilməyib)"),
         ("İllik elektrik sərfiyyatı, kVt·saat", pp["annual_kwh"]),
         ("Neft ekvivalenti, ton n.e.", pp["ton_oil_equiv"]),
-        ("Cari EUI, kVt·saat/m²·il", pp["current_eui"]),
-        ("Cari BES Sinifi", pp["current_grade"]),
-        ("Optimallaşmış EUI, kVt·saat/m²·il", pp["optimized_eui"]),
-        ("Optimallaşmış BES Sinifi", pp["optimized_grade"]),
+        ("Cari EUI, kVt·saat/m²·il", pp["current_eui"] if ag else "—"),
+        ("Cari BES Sinifi", pp["current_grade"] if ag else "—"),
+        ("Optimallaşmış EUI, kVt·saat/m²·il", pp["optimized_eui"] if ag else "—"),
+        ("Optimallaşmış BES Sinifi", pp["optimized_grade"] if ag else "—"),
         ("Qanun 359-VIQ Enerji Meneceri", "Bəli" if pp["law_359_mandatory_manager"] else "Xeyr"),
         ("Qanun 359-VIQ Əsas", pp["law_359_reason"]),
         ("Enerji Effektivliyi Fondu", pp["eef_20pct_analysis"]["recommendation"]),

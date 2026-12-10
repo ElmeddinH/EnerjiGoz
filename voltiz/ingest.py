@@ -41,6 +41,14 @@ class BuildingDataset:
     equip_source: str = "standart inzibati bina profili"
     source_filename: str = ""
     data_warnings: list[dict[str, str]] = field(default_factory=list)
+    # T32 Q4: sahə real verilib (arqument və ya fayl metadatası); False → area_m2 yalnız 3D üçün şərti dəyərdir,
+    # kVt·s/m² (EUI) ondan hesablanmır — hesabatlarda «—»
+    area_given: bool = True
+
+
+def name_from_file(path: Any) -> str:
+    """T32 Q4: bina adı fayl adından — uzantısız, «_» → boşluq («C_binasi_2026» → «C binasi 2026»)."""
+    return " ".join(Path(str(path)).stem.replace("_", " ").split()) or "Bina"
 
 
 def norm_text(value: Any) -> str:
@@ -599,14 +607,16 @@ def load_building_dataset(
             eq_shares = parsed_eq
             eq_src = f"alt-sayğac illik balansı ({Path(equipment_path).name})"
 
-    b_name = building_name or meta.get("building_name") or "A binası"
-    b_area = float(area_m2 if area_m2 and area_m2 > 0 else meta.get("area_m2", 18600.0))
+    b_name = building_name or meta.get("building_name") or name_from_file(p)  # T32 Q4: «A binası» defoltu yox
+    area_given = bool(area_m2 and area_m2 > 0) or bool(meta.get("area_m2"))
+    b_area = float(area_m2 if area_m2 and area_m2 > 0 else meta.get("area_m2", 18600.0))  # 18 600 — yalnız 3D üçün şərti
     b_staff = int(meta.get("staff_capacity", 1600))
 
     return BuildingDataset(
         df=clean,
         building_name=b_name,
         area_m2=b_area,
+        area_given=area_given,
         floors=int(floors),
         rooms_per_floor=int(rooms_per_floor),
         staff_capacity=b_staff,

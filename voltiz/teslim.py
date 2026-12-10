@@ -597,7 +597,7 @@ def run(dataset: str | Path, out_root: Path = OUT_ROOT, stamp: str | None = None
     write_html(out / "qisa_hesabat.html", rows, results, cut, rep, started)
     manifest = {"dataset": str(p.resolve()), "birbasa": rep["birbasa"], "stamp": stamp,
                 "binalar": [{"no": r["spec"]["no"], "ad": r["spec"]["ad"], "giris": str(Path(r["input"]).resolve()),
-                             "sahe_m2": r["bds"].area_m2, "tapinti": len(r["bundle"].findings),
+                             "sahe_m2": r["bds"].area_m2 if getattr(r["bds"], "area_given", True) else None, "tapinti": len(r["bundle"].findings),
                              "israf_kvts": round(sum(float(f.waste_kwh) for f in r["bundle"].findings), 1)} for r in results]}
     (out / "teslim_manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     t_write = time.perf_counter() - t_w

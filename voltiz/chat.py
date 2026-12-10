@@ -99,12 +99,16 @@ def _rows(ws: Any) -> list[list[Any]]:
     return [[_clean(c) for c in r] for r in ws.iter_rows(values_only=True)]
 
 
+# T36: Tapıntılar-ın ilk 7 sütunu texniki tapşırığın adları ilə — daxili açarlar köhnə qalır
+HDR_ALIAS = {"Başlanğıc tarixi": "Başlanğıc", "Son tarix": "Son", "Artıq istehlak, kVt·saat": "Artıq kVt·s", "Sübut (qısa)": "Sübut"}
+
+
 def load_context(teslim_dir: Path) -> dict[str, Any]:
     """Excel → JSON konteksti. Tapıntılar ≤ 25 sətir (bütün sütunlar, boş «Analitik qeyd» və s. daxil), Qənaət, Xülasə, data problemi."""
     wb = openpyxl.load_workbook(Path(teslim_dir) / XLSX_NAME, data_only=True, read_only=True)
     try:
         t = _rows(wb["Tapıntılar"])
-        hdr = [str(h) for h in t[0]]
+        hdr = [HDR_ALIAS.get(str(h), str(h)) for h in t[0]]  # T36 başlıqları → köhnə açarlar (hər ikisi qəbul)
         tap = []
         for r in t[1:MAX_ROWS + 1]:
             if all(c in (None, "") for c in r):

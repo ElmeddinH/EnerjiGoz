@@ -28,12 +28,12 @@ FAKE_KEY = "AIza" + "Sy" + "x" * 33  # birləşdirilir ki, bu fayl özü skaner�
 HOURLY_KEYS = {"kwh", "temp", "occ", "ts", "hourly"}
 
 
-def _make_xlsx(path: Path, n_find: int = 4) -> None:
-    """TESLIM formatında kiçik Excel (sütunlar teslim.COLS ilə — format dəyişsə test qırılır)."""
+def _make_xlsx(path: Path, n_find: int = 4, header: list[str] | None = None) -> None:
+    """TESLIM formatında kiçik Excel (başlıq teslim.OUT_COLS — T36 faylındakı kimi; header=teslim.COLS → köhnə başlıqlar)."""
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Tapıntılar"
-    ws.append(teslim.COLS)
+    ws.append(header or teslim.OUT_COLS)
     data = [
         (1, "2025-01-21", "2025-01-31", "iş saatları", 5360, "HEATER", "Soyuqda fərdi qızdırıcılar (fərziyyə)", "Fərdi qızdırıcılar", 670.0,
          "İnzibati-təsərrüfat şöbəsi", "Qızdırıcıları aşkarlayın"),
@@ -103,6 +103,17 @@ class ChatBase(unittest.TestCase):
 
 class TestOflayn(ChatBase):
     QUESTIONS = ["Neçə tapıntı var?", "Ən böyük israf hansıdır?", "Kim nə etməli?", "Neçə manat itirilir?"]
+
+    def test_kohne_ve_t36_basliqlari_eyni(self) -> None:
+        """T36 başlıqları («Başlanğıc tarixi», «Artıq istehlak, kVt·saat» …) və köhnə başlıqlar eyni kontekst verir."""
+        old = self.tmp / "kohne"
+        old.mkdir()
+        _make_xlsx(old / chat.XLSX_NAME, header=teslim.COLS)
+        ctx_old = chat.load_context(old)
+        self.assertEqual(ctx_old["Tapıntılar"], self.ctx["Tapıntılar"])
+        self.assertEqual(self.ctx["Tapıntılar"][0]["Artıq kVt·s"], 5360)
+        for q in self.QUESTIONS:
+            self.assertEqual(chat.ask(q, ctx_old, key="")["cavab"], chat.ask(q, self.ctx, key="")["cavab"])
 
     def test_dord_sual(self) -> None:
         a = {q: chat.ask(q, self.ctx, key="") for q in self.QUESTIONS}

@@ -1772,6 +1772,7 @@
       const st = replayDefaultStart();
       if (st) rs.value = st;
     }
+    replaySyncEnd(false);
 
     const tbody = $("#twinEquipTable tbody");
     tbody.innerHTML = (t.equipment_table || [])
@@ -2206,14 +2207,42 @@
     if (!d || !d.hourly_series) return null;
     return hourlyDefaultRange(d)[0].slice(0, 10);
   }
+  // demo-11: aralıq seçimi — «başlanğıc → son» (ən çox 31 gün, API limiti); son boşdursa 14 gün
+  const REPLAY_DEFAULT_DAYS = 14, REPLAY_MAX_DAYS = 31;
+  function isoAddDays(iso, n) {
+    const d = new Date(iso + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+  function replayDays(start) {
+    const end = ($("#replayEnd") && $("#replayEnd").value) || "";
+    if (!start || !end) return REPLAY_DEFAULT_DAYS;
+    const n = Math.round((Date.parse(end + "T00:00:00Z") - Date.parse(start + "T00:00:00Z")) / 86400000) + 1;
+    return Math.max(1, Math.min(REPLAY_MAX_DAYS, n || REPLAY_DEFAULT_DAYS));
+  }
+  // Son tarixi başlanğıca uyğunlaşdırır: boşdursa start+13, start-dan əvvəldirsə start, 31 gündən uzundursa kəsir
+  function replaySyncEnd(notify) {
+    const rs = $("#replayStart"), re = $("#replayEnd");
+    if (!rs || !re || !rs.value) return;
+    re.min = rs.value;
+    re.max = isoAddDays(rs.value, REPLAY_MAX_DAYS - 1);
+    if (!re.value) re.value = isoAddDays(rs.value, REPLAY_DEFAULT_DAYS - 1);
+    else if (re.value < rs.value) re.value = rs.value;
+    else if (re.value > re.max) {
+      re.value = re.max;
+      if (notify) showToast(`Aralıq ən çox ${REPLAY_MAX_DAYS} gün ola bilər — son tarix ${isoToAz(re.max)} edildi.`);
+    }
+  }
   async function loadReplay(start) {
     const rp = state.replay;
     if (!state.wsId || rp.loading) return null;
     rp.loading = true;
     try {
-      const data = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/replay?start=${encodeURIComponent(start)}&days=14`);
+      const days = replayDays(start);
+      const data = await apiFetch(`/api/workspaces/${encodeURIComponent(state.wsId)}/replay?start=${encodeURIComponent(start)}&days=${days}`);
       rp.data = data;
       rp.start = start;
+      rp.key = `${start}|${days}`;
       rp.i = 0;
       rp.acc = 0;
       rp.shownEvents = 0;
@@ -2236,6 +2265,9 @@
     state.twinExplainId = null;
     const rs = $("#replayStart");
     if (rs) rs.value = "";
+    const re = $("#replayEnd");
+    if (re) re.value = "";
+    rp.key = null;
     const ex = $("#replayExit");
     if (ex) ex.hidden = true;
     const nw = $("#replayNow");
@@ -2272,7 +2304,7 @@
     const start = $("#replayStart").value || replayDefaultStart();
     if (!start) return;
     try {
-      if (!rp.data || rp.start !== start) await loadReplay(start);
+      if (!rp.data || rp.key !== `${start}|${replayDays(start)}`) await loadReplay(start);
     } catch (err) {
       showToast(err.message, true);
       return;
@@ -3887,8 +3919,21 @@
       stopReplay();
       seekReplay(Number(e.target.value)).catch((err) => showToast(err.message, true));
     });
+    const onReplayRange = () => {
+      stopReplay();
+      replaySyncEnd(true);
+      const st = $("#replayStart").value;
+      if (!st) return;
+      loadReplay(st)
+        .then(() => {
+          if (state.replay.on) renderReplayFrame();
+        })
+        .catch((err) => showToast(err.message, true));
+    };
+    if ($("#replayEnd")) $("#replayEnd").addEventListener("change", onReplayRange);
     $("#replayStart").addEventListener("change", () => {
       stopReplay();
+      replaySyncEnd(true);
       const st = $("#replayStart").value;
       if (!st) return;
       loadReplay(st)

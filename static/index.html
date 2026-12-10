@@ -362,7 +362,9 @@
                 <option value="24">1 gün / san</option>
                 <option value="168">1 həftə / san</option>
               </select>
-              <input type="date" id="replayStart" class="ws-select" title="Pəncərənin ilk günü (14 gün oynanır)">
+              <input type="date" id="replayStart" class="ws-select" title="Aralığın ilk günü">
+              <span class="replay-sep" aria-hidden="true">→</span>
+              <input type="date" id="replayEnd" class="ws-select" title="Aralığın son günü (ən çox 31 gün; boş qalsa 14 gün)">
               <input type="range" id="replaySlider" min="0" max="0" value="0" step="1" aria-label="Vaxt sürgüsü">
               <span class="replay-time" id="replayTime">—</span>
               <button class="btn btn-sm" id="replayExit" hidden title="3D-ni tipik gün profilinə qaytar">Tipik günə qayıt</button>
@@ -773,7 +775,7 @@
     <div class="boot-foot">ENERGY &amp; AI HACKATHON 2026 · ON-PREM</div>
   </div>
   <div id="voltizChat"></div>
-  <script src="/static/app.js?v=46"></script>
+  <script src="/static/app.js?v=47"></script>
   <script src="/static/chat.js?v=3"></script>
   <script src="/static/tehvil.js?v=2"></script>
   <script src="/static/mobil.js?v=1"></script>

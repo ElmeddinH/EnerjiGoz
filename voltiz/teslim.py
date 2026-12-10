@@ -193,6 +193,20 @@ def analyze_building(inp: Path, sp: dict[str, Any], equipment: str | None = None
             "seconds": {"oxuma": t1 - t0, "baza_modeli": t2 - t1, "askarlama": t3 - t2, "mv": t4 - t3}}
 
 
+T31B_MOVZU = ("Saat 24:00", "Temperatur vahidi", "Sıfır/mənfi sərfiyyat", "Sayğac xətası")
+
+
+def deyer_xeberdarliqlari(rep: dict[str, Any]) -> list[str]:
+    """T31c: ön yoxlamanın avtomatik düzəliş XƏBƏRDARLIQ-ları (saat 24:00, °F, sıfır/mənfi, sayğac xətası) run_log-a:
+    nə tapıldı, neçə saat dəyişdi (mətndə), söndürmə flag-ı («Nə etməli»dən)."""
+    out = []
+    for b in rep.get("binalar", []):
+        for it in b.get("stats", {}).get("items", []):
+            if it["seviyye"] == precheck.WARN and it["movzu"] in T31B_MOVZU:
+                out.append(f"{b['spec']['ad']}: {it['movzu']}: {it['metn']} {it['ne_etmeli']}".strip())
+    return out
+
+
 def dovr_gun(results: list[dict[str, Any]]) -> int | None:
     """T31b: TESLIM-in dövrü (gün) — binaların ən uzunu; nəticə yoxdursa None."""
     return max((int(r["dovr_gun"]) for r in results), default=None)
@@ -593,7 +607,8 @@ def run(dataset: str | Path, out_root: Path = OUT_ROOT, stamp: str | None = None
                        if r["bundle"].engine_cut and r["bundle"].engine_cut.get("kesildi")]
     xinfo = write_xlsx(out / XLSX_NAME, rows, results, cut, rep)
     write_csv(out / CSV_NAME, rows)
-    warns = [w for res in results for w in res.get("xeberdarliq", [])] + xinfo["xeberdarliq"] + qoruyucu_xeberdarliq(results)  # T32 Q1
+    warns = ([w for res in results for w in res.get("xeberdarliq", [])] + xinfo["xeberdarliq"] + qoruyucu_xeberdarliq(results)  # T32 Q1
+             + deyer_xeberdarliqlari(rep))  # T31c-b
     write_html(out / "qisa_hesabat.html", rows, results, cut, rep, started)
     manifest = {"dataset": str(p.resolve()), "birbasa": rep["birbasa"], "stamp": stamp,
                 "binalar": [{"no": r["spec"]["no"], "ad": r["spec"]["ad"], "giris": str(Path(r["input"]).resolve()),

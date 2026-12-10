@@ -9,6 +9,7 @@ qaydanı görsün (TESLIM.bat → dataset_yoxla.py + teslim.py, cli.py):
   --kumulyativ                 sütun kumulyativ sayğac göstəricisidir → ardıcıl fərq                VOLTIZ_KUMULYATIV
   --temperatur-vahidi f|c      f → bütün sütun (x − 32) × 5/9; c → °F avtomatik çevrilmir           VOLTIZ_TEMPERATUR_VAHIDI
   --boslugu-qebul-et           ≥ 21 günlük boşluqla davam et (XƏBƏRDARLIQ olaraq qalır)            VOLTIZ_BOSLUGU_QEBUL_ET
+  --sayqac-xetasi-yox          sayğac xətası düzəlişlərini söndür: sıçrayış, əmsal, donmuş sayğac   VOLTIZ_SAYQAC_XETASI_YOX
 
 Avtomatik (flag-sız): ≥ 3 saat ardıcıl dəqiq 0 və bütün mənfi dəyərlər → boşluq (NaN) + XƏBƏRDARLIQ; dövr < 330 gün →
 XƏBƏRDARLIQ (hesabatda «illik» → «dövr üzrə (N gün)», rəqəm çevrilmir); < 60 gün → «nəticə etibarsızdır».
@@ -29,6 +30,7 @@ ENV_VAHID = "VOLTIZ_VAHID"
 ENV_KUMULYATIV = "VOLTIZ_KUMULYATIV"
 ENV_TEMP = "VOLTIZ_TEMPERATUR_VAHIDI"
 ENV_BOSLUQ = "VOLTIZ_BOSLUGU_QEBUL_ET"
+ENV_SAYQAC = "VOLTIZ_SAYQAC_XETASI_YOX"
 
 VAHIDLER = ("kvts", "mvts", "vts")
 VAHID_KEY = {"kvts": "kVt", "mvts": "MVt", "vts": "Vt"}  # ingest.KWH_UNIT_FACTOR açarları
@@ -42,6 +44,7 @@ F_MEAN_DAYS = 90
 F_JUMP = 15.0              # dövrün (ay / 7 gün / gün) medianı qonşudan > 15 °C yüksək …
 F_FIT = 0.25               # … və (m − 32) × 5/9 qonşuya sıçrayışın ¼-indən yaxın …
 F_AMP = 1.4                # … və saatlıq dəyişmə (median |Δ|) qonşudakının ≥ 1.4 qatı (°F-də 1.8×) → yalnız həmin dövr °F
+FROZEN_H = 12              # donmuş sayğac: ≥ 12 saat ardıcıl EYNİ dəyər (fərq = 0, dəyər ≠ 0) → NaN
 ZERO_RUN_H = 3             # ≥ 3 saat ardıcıl dəqiq 0 → boşluq
 SPIKE_X = 5.0              # sıçrayış: dəyər eyni həftə-saatın möhkəm maksimumunun (q90) > 5 qatı …
 SPIKE_MAX_H = 3            # … 1–3 saat ardıcıl, qonşu saatlar normal (≤ 2 × q90) → xətti interpolasiya
@@ -77,10 +80,10 @@ def settings() -> dict[str, Any]:
     if t is not None and t not in TEMP_VAHIDLER:
         raise ValueError(f"--temperatur-vahidi «{t}» tanınmır — mümkün dəyərlər: {', '.join(TEMP_VAHIDLER)}")
     return {"vahid": v, "kumulyativ": os.environ.get(ENV_KUMULYATIV) == "1", "temp": t,
-            "bosluq": os.environ.get(ENV_BOSLUQ) == "1"}
+            "bosluq": os.environ.get(ENV_BOSLUQ) == "1", "sayqac_yox": os.environ.get(ENV_SAYQAC) == "1"}
 
 
-OFF = {"vahid": None, "kumulyativ": False, "temp": None, "bosluq": False}
+OFF = {"vahid": None, "kumulyativ": False, "temp": None, "bosluq": False, "sayqac_yox": False}
 
 
 def add_args(ap: Any) -> None:
@@ -93,6 +96,8 @@ def add_args(ap: Any) -> None:
                     help="Temperaturun vahidi: f (°F → °C) | c (°C, olduğu kimi)")
     ap.add_argument("--boslugu-qebul-et", action="store_true",
                     help="≥ 21 günlük boşluqla davam et (XƏBƏRDARLIQ olaraq qalır)")
+    ap.add_argument("--sayqac-xetasi-yox", action="store_true",
+                    help="Sayğac xətası düzəlişlərini söndür (sıçrayış → interpolasiya, əmsal xətası → ÷k, donmuş sayğac → boşluq)")
 
 
 def apply_args(a: Any) -> None:
@@ -105,6 +110,8 @@ def apply_args(a: Any) -> None:
         os.environ[ENV_TEMP] = a.temperatur_vahidi
     if getattr(a, "boslugu_qebul_et", False):
         os.environ[ENV_BOSLUQ] = "1"
+    if getattr(a, "sayqac_xetasi_yox", False):
+        os.environ[ENV_SAYQAC] = "1"
 
 
 def active_flags(exclude: tuple[str, ...] = ()) -> list[str]:
@@ -125,6 +132,8 @@ def active_flags(exclude: tuple[str, ...] = ()) -> list[str]:
         out += ["--temperatur-vahidi", s["temp"]]
     if s["bosluq"]:
         out.append("--boslugu-qebul-et")
+    if s["sayqac_yox"]:
+        out.append("--sayqac-xetasi-yox")
     res, skip = [], False
     for i, x in enumerate(out):
         if skip:
@@ -341,6 +350,30 @@ def _runs(mask: np.ndarray, t: pd.Series, step: pd.Timedelta) -> list[tuple[int,
     return out
 
 
+def frozen_runs(ts: Any, kwh: Any) -> tuple[list[Any], list[dict[str, Any]]]:
+    """Donmuş sayğac: ≥ 12 saat ardıcıl EYNİ dəyər (fərq = 0, dəyər ≠ 0) → NaN. Sıfır bloklar (zero_neg) burada sayılmır;
+    boşluq (addım > nominal) ardıcıllığı qırır. Qaytarır: (NaN ediləcək index etiketləri, dövrlər)."""
+    t, x, lab = _ordered(ts, kwh)
+    if len(x) < FROZEN_H:
+        return [], []
+    step = step_of(t)
+    same = np.r_[False, (x.diff().to_numpy()[1:] == 0) & ((t.diff().to_numpy()[1:] <= (step * 1.5).to_timedelta64()))]
+    labels: list[Any] = []
+    periods: list[dict[str, Any]] = []
+    n, i = len(x), 0
+    while i < n:
+        j = i
+        while j + 1 < n and same[j + 1]:
+            j += 1
+        hours = (t[j] - t[i] + step) / pd.Timedelta(hours=1)
+        if j > i and hours >= FROZEN_H and float(x.iloc[i]) != 0.0:
+            labels += lab[i:j + 1].tolist()
+            periods.append({"nov": "donmuş", "emsal": None, "baslangic": t[i], "son": t[j], "saat": round(float(hours), 2),
+                            "deyer": float(x.iloc[i])})
+        i = j + 1
+    return labels, periods
+
+
 def meter_errors(ts: Any, kwh: Any) -> tuple[pd.Series, list[dict[str, Any]]]:
     """Analizdən əvvəl sayğac xətaları (real israfa toxunmadan):
     c) əmsal: ≥ 12 saat ardıcıl (gecə daxil) nisbət ~2 / 0.5 / 10, blok medianı k-dan ≤ 5%, möhkəm CV < 5%, vurma modeli
@@ -448,7 +481,12 @@ def transform(ts: Any, kwh: pd.Series, temp: pd.Series, temp_col: str, s: dict[s
         if labels:
             kwh.loc[labels] = np.nan
         rep["sifir"] = periods
-        kwh, rep["sayqac"] = meter_errors(ts, kwh)
+        if not s.get("sayqac_yox"):  # --sayqac-xetasi-yox: donmuş sayğac, sıçrayış, əmsal xətası söndürülür
+            fl, fper = frozen_runs(ts, kwh)
+            if fl:
+                kwh.loc[fl] = np.nan
+            kwh, per = meter_errors(ts, kwh)
+            rep["sayqac"] = sorted(fper + per, key=lambda p: p["baslangic"])
         rep["sifir_setir"] = sum(p["setir"] for p in periods if p["nov"] == "sıfır")
         rep["menfi_setir"] = sum(p["setir"] for p in periods if p["nov"] == "mənfi")
         med = float(np.nanmedian(kwh)) if kwh.notna().any() else float("nan")
@@ -503,14 +541,19 @@ def msg_sifir(periods: list[dict[str, Any]]) -> str:
 def msg_sayqac(periods: list[dict[str, Any]]) -> str:
     sp = [p for p in periods if p["nov"] == "sıçrayış"]
     em = [p for p in periods if p["nov"] == "əmsal"]
+    fr = [p for p in periods if p["nov"] == "donmuş"]
     parts = []
     if sp:
-        parts.append(f"{len(sp)} qısa sıçrayış (1–{SPIKE_MAX_H} saat, eyni həftə-saatın möhkəm maksimumunun > {SPIKE_X:g} qatı, "
-                     "qonşu saatlar normal) — xətti interpolasiya ilə əvəzləndi")
+        parts.append(f"{len(sp)} qısa sıçrayış, cəmi {sum(p['saat'] for p in sp)} saat (1–{SPIKE_MAX_H} saat, eyni həftə-saatın möhkəm "
+                     f"maksimumunun > {SPIKE_X:g} qatı, qonşu saatlar normal) — xətti interpolasiya ilə əvəzləndi")
     if em:
-        parts.append(f"{len(em)} əmsal xətası (≥ {COEF_MIN_H} saat sabit nisbət " + ", ".join(sorted({f'×{p["emsal"]:g}' for p in em}))
-                     + ") — əmsala bölündü")
-    return "Sayğac xətası: " + "; ".join(parts) + " (tapıntı ola bilməz); dövrlər «Dataset keyfiyyəti»ndə"
+        parts.append(f"{len(em)} əmsal xətası, cəmi {sum(p['saat'] for p in em)} saat (≥ {COEF_MIN_H} saat sabit nisbət "
+                     + ", ".join(sorted({f'×{p["emsal"]:g}' for p in em})) + ") — əmsala bölündü")
+    if fr:
+        parts.append(f"{len(fr)} donmuş sayğac, cəmi {sum(p['saat'] for p in fr):g} saat (≥ {FROZEN_H} saat ardıcıl eyni dəyər, fərq = 0) — "
+                     "boşluq kimi götürüldü (NaN, israfa və baza modelinə daxil deyil)")
+    return ("Sayğac xətası: " + "; ".join(parts) + " (tapıntı ola bilməz); dövrlər «Dataset keyfiyyəti»ndə; "
+            "söndürmək: --sayqac-xetasi-yox")
 
 
 def msg_period(days: int) -> list[str]:

@@ -3,7 +3,45 @@
   "use strict";
 
   const AZ_MONTHS = ["Yan", "Fev", "Mar", "Apr", "May", "İyn", "İyl", "Avq", "Sen", "Okt", "Noy", "Dek"];
-  const PLOT_CFG = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ["lasso2d", "select2d"] };
+  // T28: modebar yalnız hover-də; düymələr: zoom, reset, PNG
+  const PLOT_CFG = {
+    responsive: true,
+    displaylogo: false,
+    displayModeBar: "hover",
+    modeBarButtons: [["zoom2d", "resetScale2d", "toImage"]],
+    toImageButtonOptions: { format: "png", filename: "voltiz_qrafik", scale: 2 },
+  };
+  // T28b: Plotly 4 sətir şəklində "title" qəbul etmir (ox başlıqları görünmürdü) → { text }; başlıqlı oxda automargin
+  function plotNormTitles(layout, inScene) {
+    if (!layout || typeof layout !== "object") return;
+    if (typeof layout.title === "string") layout.title = { text: layout.title };
+    Object.keys(layout).forEach((k) => {
+      const v = layout[k];
+      if (!v || typeof v !== "object") return;
+      if (/^scene\d*$/.test(k)) plotNormTitles(v, true);
+      else if (/^[xyz]axis\d*$/.test(k)) {
+        if (typeof v.title === "string") v.title = { text: v.title };
+        if (!inScene && v.title && v.title.text && v.automargin === undefined) v.automargin = true;
+      }
+    });
+  }
+  function plotNormTrace(t) {
+    if (!t || typeof t !== "object") return;
+    [t.colorbar, t.marker && t.marker.colorbar].forEach((cb) => {
+      if (cb && typeof cb.title === "string") cb.title = { text: cb.title };
+    });
+  }
+  if (window.Plotly && !window.Plotly.__t28b) {
+    ["react", "newPlot"].forEach((fn) => {
+      const orig = window.Plotly[fn];
+      window.Plotly[fn] = function (gd, data, layout, cfg) {
+        if (Array.isArray(data)) data.forEach(plotNormTrace);
+        plotNormTitles(layout, false);
+        return orig.call(this, gd, data, layout, cfg);
+      };
+    });
+    window.Plotly.__t28b = true;
+  }
   const BASE_FONT = { family: '"Segoe UI Variable Text","Segoe UI",system-ui,Arial,sans-serif', color: "#12261A" };
 
   // Kodları insan dilinə çevirən lüğət (münsif və operator üçün)
@@ -46,7 +84,7 @@
     kt_fp: "Heç bir həqiqi nasazlıqla üst-üstə düşməyən sətir — yanlış həyəcan.",
     kt_class: "Tapılan sətrin səbəb kodu yerləşdirilən nasazlıq tipinə uyğundurmu (məs. gecə kondisioneri → «gecə kondisioner»).",
     kt_weak: "Nasazlığın gücü həmin saatların normal küyünün 0.5, 1 və 2 qatı olanda neçə faizi tapılır.",
-    scen: "Ehtiyatlı: tədbir gec görülür və 70% effekt verir. Gözlənilən: standart reaksiya, problem tam aradan qalxır. Maksimum: bütün israf sıfırlanır.",
+    scen: "Ehtiyatlı: tədbir gec görülür və 70% effekt verir. Gözlənilən: standart reaksiya, problem tam aradan qalxır. Yuxarı hədd: bütün epizodlar hər il təkrarlansa və hamısı aradan qaldırılsa.",
   };
   const tip = (key) => `<span class="tip" tabindex="0" data-tip="${esc(GLOSSARY[key] || key)}">i</span>`;
 
@@ -101,7 +139,7 @@
     return (list || []).some((o) => o.code === f.code && o.no < f.no);
   }
   const LIVE_NO_BASE = 1000; // F1: canlı insidentlər № ≥ 1001 (storage.LIVE_NO_BASE)
-  const INC_STATUS_AZ = { open: "Açıq", dispatched: "Göndərildi", fixed: "Tədbir görüldü", escalated: "Eskalasiya", muted: "Səssiz" };
+  const INC_STATUS_AZ = { open: "Açıq", dispatched: "Məsula bildirildi", fixed: "Tədbir görüldü", escalated: "Eskalasiya", muted: "Səssiz" };
   const AUDIT_EVENT_AZ = { incident_update: "Status dəyişdi", stress_test: "Canlı sınaq", telegram_dispatch: "Telegram göndərildi", telegram_sync: "Telegram yeniləndi", workspace_upload: "Dataset yükləndi" };
 
   function daysSpan(a, b) {
@@ -292,12 +330,14 @@
         tgEl.title = "Telegram qoşulmayıb (administrator tokeni təyin etməlidir)";
         tgEl.classList.add("warn");
       }
+      tgEl.hidden = !(state.telegram && state.telegram.configured); // T28: qoşulmayıbsa çip gizli
     }
     // T10-5: Telegram qoşulmayıbsa düymələr deaktiv + izah
     const tgOn = !!(state.telegram && state.telegram.configured);
     const syncBtn = $("#btnSyncTg");
     if (syncBtn) {
       syncBtn.disabled = !tgOn;
+      syncBtn.hidden = !tgOn;
       syncBtn.title = tgOn ? "Telegram sinxron: bot cavablarını və abunəçiləri yenilə" : "Telegram qoşulmayıb (administrator tokeni təyin etməlidir)";
     }
   }
@@ -606,12 +646,12 @@
       <div class="kpi-tile save">
         <div class="kpi-label">Problem aradan qalxdımı?</div>
         <div class="kpi-val green">${fmtNum(k.confirmed_acts || 0)} / ${fmtNum(k.total_acts || 0)} <span class="kpi-unit">epizod</span></div>
-        <div class="kpi-sub">${actsSentence(k)} ${tip("normal")}</div>
+        <div class="kpi-sub"><span class="only-full">${actsSentence(k)}</span><span class="only-sade">${fmtNum(k.confirmed_acts || 0)}-də sayğac normala qayıtdı</span> ${tip("normal")}</div>
       </div>
       <div class="kpi-tile info">
         <div class="kpi-label">Modelə güvənmək olar?</div>
         <div class="kpi-val">${wh.ashrae_pass ? "Bəli ✓" : "Yoxlanmalı"}</div>
-        <div class="kpi-sub">Xəta ${wh.cvrmse_pct ?? "—"}% (${d.model_validation && d.model_validation.WH ? "iş saatları" : "bütün saatlar"}; icazə: ≤${g14Limit}%) ${tip("cvrmse")}</div>
+        <div class="kpi-sub">Xəta ${wh.cvrmse_pct ?? "—"}% <span class="only-full">(${d.model_validation && d.model_validation.WH ? "iş saatları" : "bütün saatlar"}; icazə: ≤${g14Limit}%)</span><span class="only-sade">(icazə ≤${g14Limit}%)</span> ${tip("cvrmse")}</div>
       </div>
     `;
 
@@ -680,8 +720,9 @@
     const d = state.dashboard;
     if (!box || !d) return;
     const k = d.kpis || {};
-    const tg = state.telegram || {};
-    const subs = (tg.subscribers || []).length;
+    // T28: 2-ci addım — /incidents-dən məsulu təyin olunmuş insidentlərin sayı (Telegram mətni yox)
+    const incs = (state.incidents && state.incidents.incidents) || [];
+    const assigned = incs.filter((it) => String(it.owner || "").trim()).length;
     const steps = [
       {
         view: "forensics",
@@ -691,9 +732,9 @@
       },
       {
         view: "incidents",
-        done: !!tg.configured,
-        title: "Məsula göndərildi",
-        sub: tg.configured ? `Telegram aktiv · ${subs} abunəçi` : "Telegram qoşulmayıb",
+        done: assigned > 0,
+        title: "Məsul müəyyən edildi",
+        sub: assigned > 0 ? `${fmtNum(assigned)} insident üçün məsul müəyyən edilib (kataloqdan)` : "Gözləyir",
       },
       {
         view: "mv",
@@ -859,6 +900,14 @@
     if (!window.Plotly || !state.dashboard) return;
     const d = state.dashboard;
     const el = $("#chartMainTs");
+    // T28: izah mətni rejimə uyğun ("Yalnız fərq" — gündəlik sütunlar)
+    const tsSub = el.closest(".panel") && el.closest(".panel").querySelector(".panel-header .panel-subtitle");
+    if (tsSub) {
+      if (tsSub.dataset.orig === undefined) tsSub.dataset.orig = tsSub.innerHTML;
+      tsSub.innerHTML = state.tsMode === "residual"
+        ? `Hər sütun = 1 gün. <b class="lg-terra">Qırmızı</b> — gözləniləndən artıq işlənən kVt·s (israf), <b>boz</b> — az. Zolaqlar (№) tapılmış problemlərdir. Saatlıq fərq — ⤢ tam ekranda.`
+        : tsSub.dataset.orig;
+    }
     const shapes = (d.findings_brief || [])
       .filter((f) => f.code !== "WEEKEND")
       .map((f) => ({
@@ -954,7 +1003,7 @@
             hovertemplate: "Faktiki: %{y:,.0f} kVt·s<extra></extra>",
           },
         ],
-        tsLayout("kVt·saat / həftə"),
+        tsLayout("kVt·s / həftə"),
         PLOT_CFG
       );
     } else if (state.tsMode === "daily") {
@@ -991,14 +1040,61 @@
       window.Plotly.react(
         el,
         traces,
-        tsLayout("kVt·saat / gün"),
+        tsLayout("kVt·s / gün"),
         PLOT_CFG
       );
     } else if (state.tsMode === "hourly") {
       renderHourlyTs(el, d, shapes, bandLabels);
     } else {
-      const hs = d.hourly_series;
-      const traces = [
+      // T28: "Yalnız fərq" — GÜNDƏLİK sütunlar (daily_series.excess_kwh = faktiki − gözlənilən, API-dən).
+      // Saatlıq fərq tam ekran overlay-də ("Saatlıq fərq" düyməsi) zoom ilə qalır.
+      const ds = d.daily_series;
+      const pos = ds.excess_kwh.map((v) => (v > 0 ? v : null));
+      const neg = ds.excess_kwh.map((v) => (v !== null && v <= 0 ? v : null));
+      const DAY = 86400000;
+      window.Plotly.react(
+        el,
+        [
+          {
+            x: ds.dates,
+            y: pos,
+            type: "bar",
+            name: "Artıq (israf), kVt·s/gün",
+            width: ds.dates.map(() => 0.8 * DAY),
+            marker: { color: "#B8502F" },
+            hovertemplate: "%{x|%d.%m.%Y}<br>+%{y:,.0f} kVt·s<extra></extra>",
+          },
+          {
+            x: ds.dates,
+            y: neg,
+            type: "bar",
+            name: "Gözləniləndən az",
+            width: ds.dates.map(() => 0.35 * DAY),
+            marker: { color: "#A3AFA6" },
+            hovertemplate: "%{x|%d.%m.%Y}<br>%{y:,.0f} kVt·s<extra></extra>",
+          },
+        ],
+        tsLayout("Fərq, kVt·s / gün", {
+          barmode: "overlay",
+          hovermode: "closest",
+          yaxis: { title: "Fərq, kVt·s / gün", gridcolor: "#E3EAE0", zeroline: true, zerolinecolor: "#12261A", zerolinewidth: 1 },
+        }),
+        PLOT_CFG
+      );
+    }
+  }
+
+  // T28: tam ekranda "Saatlıq fərq" — hourly_series.residual_kw (API), zolaqlar və № eyni
+  function residualHourlyFigure(baseLayout) {
+    const hs = state.dashboard.hourly_series;
+    const layout = Object.assign({}, baseLayout, {
+      hovermode: "x unified",
+      barmode: undefined,
+      yaxis: { title: "Fərq, kVt (saatlıq)", zeroline: true, zerolinecolor: "#12261A", gridcolor: "#E3EAE0" },
+      xaxis: azMonthAxis({ hoverformat: "%d.%m.%Y %H:00", rangeslider: { visible: true, thickness: 0.07 } }),
+    });
+    return {
+      data: [
         {
           x: hs.ts,
           y: hs.residual_kw,
@@ -1006,24 +1102,11 @@
           mode: "lines",
           name: "Fərq: faktiki − gözlənilən (kVt)",
           line: { color: "#B8502F", width: 1.0 },
+          hovertemplate: "%{y:,.1f} kVt<extra></extra>",
         },
-      ];
-      window.Plotly.react(
-        el,
-        traces,
-        {
-          font: BASE_FONT,
-          margin: { l: 54, r: 18, t: 14, b: 36 },
-          paper_bgcolor: "#FFFFFF",
-          plot_bgcolor: "#FFFFFF",
-          legend: { orientation: "h", y: 1.12, x: 0 },
-          xaxis: azMonthAxis(),
-          yaxis: { title: "Fərq, kVt", zeroline: true, zerolinecolor: "#12261A", gridcolor: "#E3EAE0" },
-          shapes,
-        },
-        PLOT_CFG
-      );
-    }
+      ],
+      layout,
+    };
   }
 
   function renderMonthlyAndHeatmap() {
@@ -1057,7 +1140,7 @@
         separators: ". ",
         margin: { l: 62, r: 14, t: 26, b: 34 },
         legend: { orientation: "h", y: -0.14, x: 0 },
-        yaxis: { title: "kVt·saat / ay", gridcolor: "#E3EAE0" },
+        yaxis: { title: "kVt·s / ay", gridcolor: "#E3EAE0" },
         annotations: mNames.map((m, i) => {
           const tot = (mb.normal_kwh[i] || 0) + (mb.waste_kwh[i] || 0);
           const pct = tot ? (100 * (mb.waste_kwh[i] || 0)) / tot : 0;
@@ -1138,13 +1221,27 @@
     $("#paretoInsight").innerHTML = `Ən böyük <b>${topN}</b> problem israfın <b>${topShare.toFixed(0)}%</b>-ni verir (≈ ${fmtNum(topAzn)} AZN)`;
 
     const rev = sorted.slice().reverse();
+    // T28: uzun adlar kəsilməsin — 2 sətrə bölünür, sol kənar ən uzun sətrə görə
+    const wrapLbl = (txt, n = 24) => {
+      const words = String(txt).split(" ");
+      const lines = [""];
+      words.forEach((w) => {
+        const cur = lines[lines.length - 1];
+        if (cur && (cur + " " + w).length > n) lines.push(w);
+        else lines[lines.length - 1] = cur ? `${cur} ${w}` : w;
+      });
+      return lines.join("<br>");
+    };
+    const lblOf = (f) => wrapLbl(`№${f.no} · ${codeShort(f.code)}`);
+    const lblMargin = (labels) => Math.min(250, 26 + 6.6 * Math.max(...labels.map((l) => Math.max(...l.split("<br>").map((x) => x.length)))));
+    const pLabels = rev.map(lblOf);
     window.Plotly.react(
       elP,
       [
         {
           type: "bar",
           orientation: "h",
-          y: rev.map((f) => `№${f.no} · ${codeShort(f.code)}`),
+          y: pLabels,
           x: rev.map((f) => f.waste_kwh),
           text: rev.map((f) => `${fmtNum(f.waste_kwh)} · ${((100 * f.waste_kwh) / total).toFixed(0)}%`),
           textposition: "outside",
@@ -1156,9 +1253,9 @@
       {
         font: BASE_FONT,
         separators: ". ",
-        margin: { l: 10, r: 96, t: 6, b: 40 },
-        xaxis: { title: "Artıq kVt·saat", gridcolor: "#EDF2EA", rangemode: "tozero" },
-        yaxis: { automargin: true },
+        margin: { l: lblMargin(pLabels), r: 96, t: 6, b: 40 },
+        xaxis: { title: "Artıq, kVt·s", gridcolor: "#EDF2EA", rangemode: "tozero" },
+        yaxis: { automargin: true, tickfont: { size: 11.5 }, ticksuffix: "  " },
         paper_bgcolor: "#FFFFFF",
         plot_bgcolor: "#FFFFFF",
         bargap: 0.35,
@@ -1177,7 +1274,7 @@
           orientation: "h",
           base: byStart.map((f) => f.start),
           x: byStart.map((f) => new Date(f.end) - new Date(f.start) + 86400000),
-          y: byStart.map((f) => `№${f.no} · ${codeShort(f.code)}`),
+          y: byStart.map(lblOf),
           marker: {
             color: byStart.map((f) =>
               f.code === "WEEKEND" ? "rgba(184,80,47,0.22)" : `rgba(184,80,47,${(0.45 + 0.55 * (f.waste_kwh / maxW)).toFixed(2)})`
@@ -1194,10 +1291,10 @@
       ],
       {
         font: BASE_FONT,
-        margin: { l: 10, r: 16, t: 6, b: 40 },
+        margin: { l: lblMargin(byStart.map(lblOf)), r: 16, t: 6, b: 40 },
         // T10-6: ox datanın dövrü ilə bitir — son zolağın +1 günü "Yan 2026" işarəsini "Dek"-in yanına gətirirdi
         xaxis: azMonthAxis(gb.date_start && gb.date_end ? { range: [gb.date_start, `${gb.date_end} 23:59`] } : {}),
-        yaxis: { automargin: true },
+        yaxis: { automargin: true, tickfont: { size: 11.5 }, ticksuffix: "  " },
         paper_bgcolor: "#FFFFFF",
         plot_bgcolor: "#FFFFFF",
         bargap: 0.35,
@@ -1428,6 +1525,7 @@
       // T13-0: "Fərq" — yalnız mühərrikin həftə-həftə cütlənmiş rəqəmi (sübut mətni ilə eyni); qrafikin sadə orta fərqi öz adı ilə
       const engineGap = nc.engine_gap_kw === null || nc.engine_gap_kw === undefined ? null : nc.engine_gap_kw;
       if (hourlyCap) hourlyCap.innerHTML = `<b>Gecə 00–04: qeyri-iş günü vs iş günü</b><span>Eyni şərait (${esc(band)}): ${fmtNum(nc.nonwork_nights)} qeyri-iş, ${fmtNum(nc.work_nights)} iş günü gecəsi. Terra zolaq — iki orta arasındakı sadə fərq: ${sgn(nc.mean_diff_kw)}${engineGap === null ? "" : `. Hesablamada istifadə olunan fərq — həftə-həftə cütlənmiş (eyni həftə, eyni hava): ${sgn(engineGap)}`}</span>`;
+      addFsButtons(); // T28: innerHTML ⤢ düyməsini silir
       const xs = nc.hours.map((h) => `${String(h).padStart(2, "0")}:00`);
       const headTxt = engineGap === null ? `Sadə orta fərq: ${sgn(nc.mean_diff_kw)}` : `Həftə-həftə cütlənmiş fərq: ${sgn(engineGap)}`;
       window.Plotly.react(
@@ -1450,6 +1548,7 @@
       );
     } else {
       if (hourlyCap) hourlyCap.innerHTML = `<b>Gün ərzində yük</b><span>Qırmızı xətt nöqtəli həddi keçirsə — həmin saatlarda israf var</span>`;
+      addFsButtons(); // T28: innerHTML ⤢ düyməsini silir
     window.Plotly.react(
       $("#chartFdHourly"),
       [
@@ -2633,6 +2732,7 @@
     } else {
       pillBox.innerHTML = `<span class="pill pill-amber">○ Telegram qoşulmayıb (administrator tokeni təyin etməlidir)</span>`;
     }
+    pillBox.hidden = !tg.configured; // T28c: token yoxdursa nişan gizli (kod qalır)
 
     const list = incData.incidents || [];
     const tbody = $("#incTable tbody");
@@ -2666,7 +2766,7 @@
             </td>
             <td style="white-space:nowrap;">
               <button class="btn btn-primary btn-save-inc" data-fno="${it.finding_no}" style="padding:5px 9px;font-size:12px;">Yadda Saxla</button>
-              <button class="btn btn-tg-inc" data-fno="${it.finding_no}" style="padding:5px 9px;font-size:12px;" ${tg.configured ? "" : 'disabled title="Telegram qoşulmayıb (administrator tokeni təyin etməlidir)"'}>Telegram</button>
+              <button class="btn btn-tg-inc" data-fno="${it.finding_no}" style="padding:5px 9px;font-size:12px;" ${tg.configured ? "" : 'disabled hidden title="Telegram qoşulmayıb (administrator tokeni təyin etməlidir)"'}>Telegram</button>
             </td>
           </tr>`;
         })
@@ -2777,11 +2877,13 @@
       portfolio_waste_pct: Number($("#wiWastePct").value || 5),
       capex_azn: Number($("#wiCapex").value || 4000),
     };
-    return apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/mv`, {
+    const res = await apiFetch(`/api/workspaces/${encodeURIComponent(wsId)}/mv`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
+    res._capex_sent = payload.capex_azn; // T28b: geri ödəmə qeydi üçün (sorğuya göndərilən dəyər)
+    return res;
   }
 
   function actStatusPill(st) {
@@ -2819,8 +2921,12 @@
         const gasNote =
           s.gas_bonus_azn > 0 ? ` (+${fmtNum(s.gas_bonus_azn)} AZN qaz sinerjisi)` : "";
         const pb = s.payback_months ? `Geri ödəmə: ${s.payback_months} ay` : "Geri ödəmə: —";
-        const nice = { konservativ: "Ehtiyatlı ssenari", baza: "Gözlənilən ssenari", tavan: "Maksimum potensial" }[s.key] || s.label;
-        const hint = String(s.label || "").includes("(") ? String(s.label).slice(String(s.label).indexOf("(")) : "";
+        // T28b: geri ödəmənin əsası — API-də capex_qeyd varsa o, yoxdursa sorğuya göndərilən investisiya
+        const capexNote = mv.capex_qeyd ? String(mv.capex_qeyd) : `fərziyyə: nümunə investisiya ${fmtNum(mv._capex_sent ?? 4000)} AZN`;
+        const nice = { konservativ: "Ehtiyatlı ssenari", baza: "Gözlənilən ssenari", tavan: "Yuxarı hədd" }[s.key] || s.label;
+        const hint = s.key === "tavan"
+          ? "bütün epizodlar hər il təkrarlansa"
+          : String(s.label || "").includes("(") ? String(s.label).slice(String(s.label).indexOf("(")) : "";
         return `
         <div class="kpi-tile ${cls}">
           <div class="kpi-label">${esc(nice)}</div>
@@ -2828,6 +2934,7 @@
           <div class="kpi-val ${s.key === "tavan" ? "red" : "green"}">${fmtNum(s.total_azn)} <span style="font-size:14px;">AZN/il</span></div>
           <div class="kpi-sub">${fmtNum(s.kwh)} kVt·s (${fmtNum(s.share_of_annual_pct, 1)}%)${esc(gasNote)}</div>
           <div class="kpi-sub">${pb} · ${fmtNum(s.co2_tonnes, 1)} t CO₂</div>
+          <div class="kpi-sub capex-note">${esc(capexNote)}</div>
         </div>`;
       })
       .join("");
@@ -3081,6 +3188,11 @@
       .join("");
 
     const eef = p.eef_20pct_analysis;
+    // T28c: sahə yükləmə formasının defoltu (18 600 m²) ilə üst-üstə düşürsə — qeyd sarı
+    const areaM2 = Number(state.dashboard && state.dashboard.building && state.dashboard.building.area_m2);
+    // T28b: A və B binalarında sahə məlumdur — qeyd göstərilmir; digərlərində 18 600 m² (forma defoltu) → sarı
+    const areaKnownWs = ["a_binasi_2025", "b_binasi_demo"].includes(state.wsId);
+    const areaDefault = !areaKnownWs && Math.round(areaM2) === 18600;
     $("#passportComplianceBox").innerHTML = `
       <div class="chk-item" style="display:block;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -3092,11 +3204,14 @@
         <div style="margin-top:4px;color:#3D5245;">
           ${esc(p.law_359_reason)} · İllik ekvivalent: <strong>${fmtNum(p.ton_oil_equiv, 1)} ton n.e.</strong> (250 t n.e. həddi ilə müqayisə).
         </div>
+        ${areaKnownWs ? "" : areaDefault
+          ? `<div class="area-note area-note-warn">Sahə forma defoltu ilə eynidir (${fmtNum(areaM2)} m²) — datasetdən və ya əl ilə dəqiqləşdirin.</div>`
+          : `<div class="area-note">Sahə datasetdən və ya əl ilə daxil edilib.</div>`}
       </div>
 
       <div class="chk-item" style="display:block;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong>NK Qərar №168 (09.06.2026) — Enerji effektivliyi informasiya sisteminin (EEİS) Əsasnaməsi</strong>
+          <strong>NK Qərar №168 — Enerji effektivliyi informasiya sisteminin (EEİS) Əsasnaməsi</strong>
           <span class="pill pill-blue">Məlumat hazırlığı</span>
         </div>
         <div style="margin-top:4px;color:#3D5245;">
@@ -3107,8 +3222,8 @@
       <div class="chk-item" style="display:block;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <strong>Qanun №998-IIIQ — Fərdi Məlumatların Mühafizəsi &amp; OT Kiber-Təhlükəsizlik</strong>
-          <span class="pill pill-green">✓ On-Prem / Sıfır PII</span>
         </div>
+        <div class="design-note">Dizayn prinsipi: analiz bina serverində (on-prem), fərdi məlumat emal olunmur — sertifikat deyil</div>
         <div style="margin-top:4px;color:#3D5245;">
           100% lokal mühərrik (xarici bulud/CDN yoxdur), yalnız aqreqasiya olunmuş bina doluluğu və yalnız-oxunan (read-only) sayğac telemetriyası.
         </div>
@@ -3116,7 +3231,7 @@
 
       <div class="chk-item" style="display:block;background:#F0FAD6;border-color:#DCEFB0;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong style="color:#143A27;">Enerji Effektivliyi Fondu və Super ESCO təklifi</strong>
+          <strong style="color:#143A27;">Maliyyələşmə imkanları (şərtlər yoxlanmalıdır)</strong>
           <span class="pill pill-blue">Proqram effekti: ${eef.software_only_reduction_pct}%</span>
         </div>
         <div style="margin-top:5px;color:#143A27;">${esc(eef.recommendation)}</div>
@@ -3454,6 +3569,236 @@
     }
   }
 
+  // ---------------- T28: SADƏ / ƏTRAFLI REJİM ----------------
+  // Sadə (defolt): izah mətnləri ⓘ balonunda, texniki sətirlər gizli, menyuda 5 bölmə.
+  // Heç nə silinmir — yalnız CSS ilə gizlənir (body.mode-sade / body.mode-etrafli).
+  const UI_MODE_KEY = "voltiz_ui_mode";
+  const SADE_HIDDEN_VIEWS = ["incidents", "passport", "stresstest"];
+  function readUiMode() {
+    try {
+      return localStorage.getItem(UI_MODE_KEY) === "etrafli" ? "etrafli" : "sade";
+    } catch (_e) {
+      return "sade";
+    }
+  }
+  function applyUiMode(mode, persist) {
+    const m = mode === "etrafli" ? "etrafli" : "sade";
+    document.body.classList.toggle("mode-sade", m === "sade");
+    document.body.classList.toggle("mode-etrafli", m === "etrafli");
+    document.querySelectorAll("#uiModeGroup .seg-btn").forEach((b) => {
+      const on = b.dataset.uimode === m;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    if (persist) {
+      try {
+        localStorage.setItem(UI_MODE_KEY, m);
+      } catch (_e) {}
+    }
+    hideHowto();
+    // Sadədə menyuda olmayan bölmə açıqdırsa — İş Masasına qayıt (bölmə özü silinmir: ?bolme= ilə açılır)
+    if (persist && m === "sade" && SADE_HIDDEN_VIEWS.includes(state.activeView)) switchView("workbench");
+    // Görünən qrafiklər yeni ölçüyə uyğunlaşsın (izah mətnləri gizlənəndə hündürlük dəyişir)
+    if (persist && window.Plotly) {
+      requestAnimationFrame(() =>
+        document.querySelectorAll(".view-section.active .js-plotly-plot").forEach((gd) => {
+          try { window.Plotly.Plots.resize(gd); } catch (_e) {}
+        })
+      );
+    }
+  }
+
+  // "Necə oxumalı?" — panel alt-başlığı (izah) başlığın yanındakı ⓘ balonunda
+  function titleText(titleEl) {
+    if (!titleEl) return "";
+    const c = titleEl.cloneNode(true);
+    c.querySelectorAll(".howto-btn, .live-badge, .tip, span[id]").forEach((x) => x.remove());
+    return c.textContent.replace(/\s+/g, " ").trim();
+  }
+  let howtoOwner = null;
+  function hideHowto() {
+    const pop = $("#howtoPop");
+    if (pop) pop.hidden = true;
+    if (howtoOwner) howtoOwner.setAttribute("aria-expanded", "false");
+    howtoOwner = null;
+  }
+  function showHowto(btn) {
+    const pop = $("#howtoPop");
+    const sub = btn._sub;
+    if (!pop || !sub) return;
+    if (howtoOwner === btn) {
+      hideHowto();
+      return;
+    }
+    $("#howtoPopBody").innerHTML = sub.innerHTML; // öz HTML-imizdən (statik izah)
+    pop.hidden = false;
+    const r = btn.getBoundingClientRect();
+    const W = document.documentElement.clientWidth;
+    const pw = Math.min(380, W - 24);
+    pop.style.width = `${pw}px`;
+    pop.style.left = `${Math.max(12, Math.min(r.left - 12, W - pw - 12))}px`;
+    pop.style.top = `${r.bottom + 8}px`;
+    howtoOwner = btn;
+    btn.setAttribute("aria-expanded", "true");
+  }
+  function setupHowto() {
+    const subs = Array.from(document.querySelectorAll(".panel-header .panel-subtitle:not([id]), #wbLiveSub"));
+    subs.forEach((sub) => {
+      const title = sub.parentElement && sub.parentElement.querySelector(".panel-title");
+      if (!title || title.querySelector(".howto-btn")) return;
+      sub.classList.add("sub-explain");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "howto-btn";
+      b.textContent = "i";
+      b.title = "Necə oxumalı?";
+      b.setAttribute("aria-label", "Necə oxumalı?");
+      b.setAttribute("aria-expanded", "false");
+      b._sub = sub;
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        showHowto(b);
+      });
+      title.appendChild(b);
+    });
+    document.addEventListener("click", (e) => {
+      if (howtoOwner && !e.target.closest("#howtoPop")) hideHowto();
+    });
+    window.addEventListener("scroll", hideHowto, { passive: true });
+    window.addEventListener("resize", hideHowto);
+  }
+
+  // ---------------- T28: TAM EKRAN QRAFİK (proqram daxilində overlay) ----------------
+  // Eyni trace/layout overlay-də yenidən çəkilir (Plotly.newPlot + resize); bağlananda Plotly.purge.
+  const fsState = { src: null, alt: false, opener: null, title: "" };
+  const FS_SKIP = new Set(["chartTwin3d"]); // 3D panelin öz tam görünüşü var (three.js)
+  function fsClone(o) {
+    try {
+      return JSON.parse(JSON.stringify(o));
+    } catch (_e) {
+      return o;
+    }
+  }
+  function fsDraw() {
+    const el = $("#fsChart");
+    const gd = fsState.src;
+    if (!el || !gd || !window.Plotly) return;
+    let data;
+    let layout = fsClone(gd.layout || {});
+    if (fsState.alt) {
+      const fig = residualHourlyFigure(layout);
+      data = fig.data;
+      layout = fig.layout;
+    } else {
+      data = fsClone(gd.data || []);
+    }
+    delete layout.width;
+    delete layout.height;
+    layout.autosize = true;
+    window.Plotly.purge(el);
+    window.Plotly.newPlot(el, data, layout, PLOT_CFG).then(() => {
+      try { window.Plotly.Plots.resize(el); } catch (_e) {}
+    });
+    if (gd.id === "chartMainTs") {
+      const TS_FS_TITLE = {
+        weekly: "Həftəlik sərfiyyat: faktiki və gözlənilən, kVt·s/həftə",
+        daily: "Gündəlik sərfiyyat: faktiki və gözlənilən, kVt·s/gün",
+        hourly: "Saatlıq güc: faktiki və gözlənilən, kVt",
+        residual: "Gündəlik artıq və qıtlıq, kVt·s/gün",
+      };
+      $("#fsTitle").textContent = fsState.alt ? "Saatlıq fərq: faktiki − gözlənilən, kVt" : TS_FS_TITLE[state.tsMode] || fsState.title;
+    }
+    const alt = $("#fsAltBtn");
+    if (alt && !alt.hidden) alt.textContent = fsState.alt ? "Gündəlik fərq" : "Saatlıq fərq (zoom)";
+  }
+  function fsOpen(chartId, opener, title) {
+    const gd = document.getElementById(chartId);
+    if (!window.Plotly || !gd || !gd.data || !gd.data.length) {
+      showToast("Qrafik hələ çəkilməyib — bir az gözləyin.", true);
+      return;
+    }
+    hideHowto();
+    fsState.src = gd;
+    fsState.alt = false;
+    fsState.opener = opener || null;
+    fsState.title = title || "";
+    $("#fsTitle").textContent = fsState.title;
+    $("#fsAltBtn").hidden = !(chartId === "chartMainTs" && state.tsMode === "residual" && state.dashboard);
+    $("#fsOverlay").classList.add("open");
+    document.documentElement.classList.add("fs-lock");
+    document.body.classList.add("fs-lock");
+    fsDraw();
+    $("#fsClose").focus();
+  }
+  function fsClose() {
+    const ov = $("#fsOverlay");
+    if (!ov || !ov.classList.contains("open")) return;
+    ov.classList.remove("open");
+    document.documentElement.classList.remove("fs-lock");
+    document.body.classList.remove("fs-lock");
+    if (window.Plotly) window.Plotly.purge($("#fsChart"));
+    fsState.src = null;
+    if (fsState.opener) {
+      try { fsState.opener.focus(); } catch (_e) {}
+    }
+    fsState.opener = null;
+  }
+  // Idempotent: başlığı yenidən yazılan qrafiklər üçün (məs. Forensika "Gün ərzində yük") təkrar çağırılır
+  function addFsButtons() {
+    const charts = Array.from(document.querySelectorAll('div[id^="chart"], #pfMap')).filter((el) => !FS_SKIP.has(el.id) && el.id !== "chartFsDummy");
+    charts.forEach((el) => {
+      const cap = el.previousElementSibling && el.previousElementSibling.classList.contains("chart-cap") ? el.previousElementSibling : null;
+      let host = cap;
+      let getTitle = () => (cap ? (cap.querySelector("b") || cap).textContent.trim() : "");
+      if (!cap) {
+        const panel = el.closest(".panel");
+        const head = panel && panel.querySelector(".panel-header");
+        if (!head) return;
+        host = head;
+        getTitle = () => titleText(head.querySelector(".panel-title"));
+      }
+      if (host.querySelector(`.fs-btn[data-fs="${el.id}"]`)) return;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "fs-btn";
+      b.dataset.fs = el.id;
+      b.textContent = "⤢";
+      b.title = "Tam ekran";
+      b.setAttribute("aria-label", "Qrafiki tam ekranda aç");
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        fsOpen(el.id, b, getTitle());
+      });
+      host.appendChild(b);
+    });
+  }
+  function setupFullscreen() {
+    addFsButtons();
+    $("#fsClose").addEventListener("click", fsClose);
+    $("#fsOverlay").addEventListener("click", (e) => {
+      if (e.target.id === "fsOverlay") fsClose();
+    });
+    $("#fsAltBtn").addEventListener("click", () => {
+      fsState.alt = !fsState.alt;
+      fsDraw();
+    });
+    document.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.key !== "Escape") return;
+        if ($("#fsOverlay").classList.contains("open")) {
+          e.stopPropagation();
+          fsClose();
+        } else if (howtoOwner) {
+          hideHowto();
+        }
+      },
+      true
+    );
+  }
+
+  applyUiMode(readUiMode(), false);
+
   // ---------------- HADİSƏ DİNLƏYİCİLƏRİ (EVENT BINDINGS) ----------------
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -3468,6 +3813,13 @@
     };
     document.addEventListener("mouseover", placeTip);
     document.addEventListener("focusin", placeTip);
+    // T28: Sadə / Ətraflı keçidi, "Necə oxumalı?" balonları, tam ekran düymələri
+    document.querySelectorAll("#uiModeGroup .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => applyUiMode(btn.dataset.uimode, true));
+    });
+    applyUiMode(readUiMode(), false);
+    setupHowto();
+    setupFullscreen();
     // Sol menyu naviqasiyası
     document.querySelectorAll("#mainNav .nav-btn").forEach((btn) => {
       btn.addEventListener("click", () => {

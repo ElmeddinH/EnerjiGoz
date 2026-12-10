@@ -86,7 +86,7 @@
       .then(function () { send.disabled = false; input.focus(); });
   }
 
-  ["Neçə tapıntı var?", "Ən böyük israf hansıdır?", "Gecə israfı nə qədərdir?", "Səbəb nədir?", "Neçə manat?"].forEach(function (h) {
+  ["Neçə tapıntı var?", "Ən böyük israf hansıdır?", "Gecə israfı nə qədərdir?", "Mart ayında nə olub?", "Neçə manat?"].forEach(function (h) {
     var b = el("button", { type: "button" }, h);
     b.addEventListener("click", function () { ask(h); });
     hints.appendChild(b);

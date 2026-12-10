@@ -60,7 +60,7 @@ CLIENT_LOG = LOG_DIR / "client_errors.log"
 WORKSPACE_CACHE: dict[str, dict[str, Any]] = {}
 
 
-DEFAULT_WS_IDS = ("a_binasi_2025", "b_binasi_demo")
+DEFAULT_WS_IDS = ("a_binasi_2025", "b_binasi_demo", "munsif_v3")  # demo-11: münsiflərin binası (v3) siyahıda hazır
 
 
 def _bootstrap_default_workspaces(force: bool = False) -> None:
@@ -80,6 +80,14 @@ def _bootstrap_default_workspaces(force: bool = False) -> None:
             DATA_DIR / "demo_B_binasi.csv",
             None,
             12400.0, 8, 40,
+        ),
+        (
+            # demo-11: münsiflərin yeni dataseti (10.12.2026); sahə v3 faylından, mərtəbə/otaq təşkilatçının göstərişi ilə
+            "munsif_v3",
+            "Münsif binası — yeni dataset v3 (2025)",
+            ROOT / "enerjigoz_v3" / "data" / "Dataset_2025_ENERGY_AI_HACKATHON_v3.xlsx",
+            ROOT / "enerjigoz_v3" / "data" / "Avadanliqlar_Uzre_Illik_Istehlak_2025_v3.xlsx",
+            27900.0, 12, 55,
         ),
     ]
     for ws_id, name, d_path, eq_path, area, fl, rm in defaults:

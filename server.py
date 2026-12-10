@@ -142,13 +142,14 @@ def _get_analyzed_workspace(ws_id: str) -> dict[str, Any]:
         t0 = time.perf_counter()
         try:
             _set_stage(ws_id, "running", "Data oxunur")
+            bp = _bina_params(ws_meta)
             bds = ingest.load_building_dataset(
                 ws_meta["data_path"],
                 equipment_path=ws_meta.get("equip_path"),
                 building_name=ws_meta["name"].split("—")[0].strip(),
-                area_m2=float(ws_meta["area_m2"]),
-                floors=int(ws_meta["floors"]),
-                rooms_per_floor=int(ws_meta["rooms_per_floor"]),
+                area_m2=bp["area_m2"],
+                floors=bp["floors"],
+                rooms_per_floor=bp["rooms_per_floor"],
             )
             _set_stage(ws_id, "running", "Baza modeli qurulur")
             model, cache_info = baseline.fit_baseline_cached(bds.df, MODEL_CACHE_DIR)
@@ -235,21 +236,32 @@ async def api_upload_workspace(request: Request) -> JSONResponse:
             eq_saved = UPLOAD_DIR / f"{ws_id}_equip.xlsx"
             eq_saved.write_bytes(eq_bytes)
 
-    b_name = str(form.get("name") or Path(orig_name).stem).strip()
-    area = float(form.get("area_m2") or 18600.0)
-    floors = int(form.get("floors") or 12)
-    rooms = int(form.get("rooms_per_floor") or 55)
+    b_name = str(form.get("name") or Path(orig_name).stem).strip() or ws_id
+    # T34: mərtəbə/otaq/sahə — formada boşdursa datasetin metadatasından, o da yoxdursa şərti defolt;
+    # hər dəyər yoxlanır və sıxılır (qeyri-rəqəm/mənfi/5000 → 500 xətası və ya donma olmur)
+    fmeta = ingest.read_building_meta(saved_data)
+
+    def _pick(key: str):
+        v = form.get(key)
+        return v if v is not None and str(v).strip() != "" else fmeta.get(key)
+
+    bp = bina_qur.sanitize_params(_pick("area_m2"), _pick("floors"), _pick("rooms_per_floor"), fmeta.get("rooms_total"))
+    bina_info = json.dumps({"sertli": bp["sertli"], "qeydler": bp["qeydler"]}, ensure_ascii=False)
+    area, floors, rooms = bp["area_m2"], bp["floors"], bp["rooms_per_floor"]
 
     try:
-        STORE.upsert_workspace(ws_id, b_name, str(saved_data), str(eq_saved) if eq_saved else None, area, floors, rooms)
+        STORE.upsert_workspace(ws_id, b_name, str(saved_data), str(eq_saved) if eq_saved else None, area, floors, rooms,
+                               bina_info=bina_info)
         with _ws_lock(ws_id):
             WORKSPACE_CACHE.pop(ws_id, None)
         ctx = await _analyzed(ws_id)
         STORE.log_event(ws_id, "workspace_upload", f"Yeni dataset yükləndi: {orig_name} ({len(ctx['bds'].df)} saat)")
     except Exception as exc:
+        LOG.exception("Yükləmə xətası: %s", orig_name)
         return JSONResponse({"error": f"Fayl oxunarkən xəta: {exc}"}, status_code=400)
 
-    return JSONResponse({"ws_id": ws_id, "name": b_name, "verdict": ctx["bundle"].verdict})
+    return JSONResponse({"ws_id": ws_id, "name": b_name, "verdict": ctx["bundle"].verdict,
+                         "bina": {"area_m2": area, "floors": floors, "rooms_per_floor": rooms, **json.loads(bina_info)}})
 
 
 async def api_dashboard(request: Request) -> JSONResponse:
@@ -415,6 +427,23 @@ async def api_twin(request: Request) -> JSONResponse:
     return JSONResponse(ctx["twin"])
 
 
+def _bina_params(ws_meta: dict[str, Any]) -> dict[str, Any]:
+    """DB-dəki sahə/mərtəbə/otaq → yoxlanmış və sıxılmış dəyərlər + şərti/qeydlər (T34).
+
+    Köhnə və ya əl ilə dəyişdirilmiş bazada dəyər nə olursa olsun (0, mənfi, 5000, NULL) server düşmür.
+    Yükləmədə yazılmış bina_info (formada/metadatada olmayıb defolt götürülən dəyər) birləşdirilir.
+    """
+    bp = bina_qur.sanitize_params(ws_meta.get("area_m2"), ws_meta.get("floors"), ws_meta.get("rooms_per_floor"))
+    try:
+        info = json.loads(ws_meta.get("bina_info") or "{}")
+    except (TypeError, ValueError):
+        info = {}
+    if isinstance(info, dict):
+        bp["sertli"] = bool(bp["sertli"] or info.get("sertli"))
+        bp["qeydler"] = [str(q) for q in (info.get("qeydler") or [])] + [q for q in bp["qeydler"] if q not in (info.get("qeydler") or [])]
+    return bp
+
+
 def _get_bina(ws_id: str) -> tuple[Path, Path]:
     """Parametrik 3D bina: yalnız STORE-dakı building_meta lazımdır (tam təhlil işə düşmür).
 
@@ -425,8 +454,11 @@ def _get_bina(ws_id: str) -> tuple[Path, Path]:
     if not ws_meta:
         raise KeyError(f"İş mühiti tapılmadı: {ws_id}")
     name = ws_meta["name"].split("—")[0].strip()
-    area, floors, rooms = float(ws_meta["area_m2"]), int(ws_meta["floors"]), int(ws_meta["rooms_per_floor"])
-    key = hashlib.sha1(f"{bina_qur.GENERATOR_VERSION}|{area}|{floors}|{rooms}|{name}".encode("utf-8")).hexdigest()[:12]
+    bp = _bina_params(ws_meta)
+    area, floors, rooms = bp["area_m2"], bp["floors"], bp["rooms_per_floor"]
+    extra = {"sertli": bp["sertli"], "giris_qeydleri": bp["qeydler"]}
+    tag = f"|{json.dumps(extra, ensure_ascii=False, sort_keys=True)}" if (bp["sertli"] or bp["qeydler"]) else ""
+    key = hashlib.sha1(f"{bina_qur.GENERATOR_VERSION}|{area}|{floors}|{rooms}|{name}{tag}".encode("utf-8")).hexdigest()[:12]
     glb_path = BINA_CACHE_DIR / f"{ws_id}_{key}.glb"
     json_path = BINA_CACHE_DIR / f"{ws_id}_{key}.json"
     with _BINA_LOCK:
@@ -435,6 +467,7 @@ def _get_bina(ws_id: str) -> tuple[Path, Path]:
             t0 = time.perf_counter()
             glb, meta = bina_qur.build(area, floors, rooms, name)
             meta["ws_id"] = ws_id
+            meta.update(extra)  # «şərti model» etiketi və düzəliş qeydləri (UI göstərir)
             for path, data in ((glb_path, glb), (json_path, json.dumps(meta, ensure_ascii=False).encode("utf-8"))):
                 tmp = path.with_suffix(path.suffix + ".tmp")
                 tmp.write_bytes(data)
@@ -448,6 +481,9 @@ async def api_model_glb(request: Request) -> Response:
         glb_path, _ = _get_bina(request.path_params["ws_id"])
     except KeyError as e:
         return JSONResponse({"error": str(e)}, status_code=404)
+    except Exception as exc:  # noqa: BLE001 — 3D qurulmasa da səhifə işləyir (UI Plotly ehtiyatına keçir)
+        LOG.exception("3D bina qurula bilmədi: %s", request.path_params["ws_id"])
+        return JSONResponse({"error": f"3D modeli qurula bilmədi: {exc}"}, status_code=500)
     return FileResponse(glb_path, media_type="model/gltf-binary", headers={"Cache-Control": "no-cache"})
 
 
@@ -456,6 +492,9 @@ async def api_bina_json(request: Request) -> Response:
         _, json_path = _get_bina(request.path_params["ws_id"])
     except KeyError as e:
         return JSONResponse({"error": str(e)}, status_code=404)
+    except Exception as exc:  # noqa: BLE001 — 3D qurulmasa da səhifə işləyir (UI Plotly ehtiyatına keçir)
+        LOG.exception("3D bina qurula bilmədi: %s", request.path_params["ws_id"])
+        return JSONResponse({"error": f"3D modeli qurula bilmədi: {exc}"}, status_code=500)
     return FileResponse(json_path, media_type="application/json", headers={"Cache-Control": "no-cache"})
 
 

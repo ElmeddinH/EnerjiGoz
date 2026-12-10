@@ -121,8 +121,8 @@ def unit_from_name(name: str) -> str | None:
 
 UNIT_FACTOR = ingest.KWH_UNIT_FACTOR
 # T29: sahə yoxdursa ingest A binasının sahəsini (18 600 m²) götürür — nəyə təsir etdiyi dürüst deyilir
-SAHE_YOX_METN = ("Sahə tapılmadı — 18 600 m² (A binası) götürüldü: tapıntılara və kVt·s-ə təsir etmir, "
-                 "kVt·s/m², BES sinfi və 3D səhv ola bilər.")
+SAHE_YOX_METN = ("Sahə tapılmadı — kVt·s/m² və BES sinfi hesablanmır («—»); yalnız 3D üçün şərti 18 600 m² (A binası) götürüldü: "
+                 "tapıntılara və kVt·s-ə təsir etmir.")
 SAHE_YOX_NE_ETMELI = "Brifinqdə sahə varsa data\\teslim\\sutun_xeritesi.json-da sahe_m2 yaz."
 
 
@@ -150,7 +150,7 @@ def detect_buildings(sheets: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for i, sp in enumerate(specs, start=1):
         sp["no"] = i
         if not sp.get("ad"):
-            sp["ad"] = sp.get("meta_ad") or "A binası"
+            sp["ad"] = sp.get("meta_ad") or f"Bina {i}"  # T32 Q4: «A binası» defoltu yox (tək binada run fayl adını qoyur)
         kc = sp["sutunlar"].get("kwh")
         u = unit_from_name(kc) if kc else None
         sp["kwh_vahid"], sp["vahid_menbe"] = (u, "sütun adı") if u else ("kVt", "fərz (adda vahid yoxdur)")
@@ -521,7 +521,7 @@ def run(path: str | Path, map_file: Path = MAP_FILE, write_map: bool = True) -> 
         rep.update(status=ERR, umumi=umumi, binalar=[])
         return rep
     if len(specs) == 1 and not specs[0].get("meta_ad") and not specs[0].get("filtr"):
-        specs[0]["ad"] = p.stem  # metadata yoxdur — faylın adı (ingest-in "A binası" defoltu yanıldıcıdır)
+        specs[0]["ad"] = ingest.name_from_file(p)  # T32 Q4: uzantısız, «_» → boşluq; metadata yoxdur — faylın adı (ingest-in "A binası" defoltu yanıldıcıdır)
     specs, map_src = load_or_write_map(p, rep["sha1"], specs, map_file) if write_map else (specs, "avtomatik (yazılmadı)")
     rep["xerite"] = {"fayl": str(map_file), "menbe": map_src}
     try:

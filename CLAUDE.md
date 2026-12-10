@@ -13,7 +13,7 @@ Xəta axtaranda əvvəl `/yoxla` əmrini işlət (və ya `python scripts/yoxla.p
 ```bash
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt   # bir dəfə
 .venv\Scripts\python server.py          # http://127.0.0.1:8090   (Windows: VoltIz_BASLAT.bat)
-python -m unittest discover -s tests    # 195 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
+python -m unittest discover -s tests    # 225 test, ≈6 dəq (test_yeni_dataset: cli.py keşsiz × 9, hər biri ≈25 san)
 python scripts/qizil_nusxe.py --muqayise  # nəticə dəyişməyibmi? → "FƏRQ YOX"
 python cli.py data/Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx   # rəsmi cədvəl → exports/
 python scripts/portfel_qur.py    # Nazirlik DEMO portfeli → data/portfel/ (bir dəfə, ~75 san)
@@ -67,6 +67,7 @@ Server statik faylları birbaşa verir: frontend dəyişəndə restart lazım de
 | `voltiz/precheck.py` | T19: datasetin ön yoxlaması, bina aşkarlama (vərəq / «Bina» sütunu / bir neçə sərfiyyat sütunu), sütun xəritəsi (`data/teslim/sutun_xeritesi.json`), kanonik CSV; birbaşa yol (1 bina, kVt·s, ingest-in öz seçimi) = cli.py ilə eyni |
 | `voltiz/teslim.py` | T19/T20: TESLIM — hər bina cli.py zənciri ilə; `tapintilar_KhanVision.xlsx` 5 vərəq (Tapıntılar — münsif brifinqi: №, Başlanğıc, Son, Günün hissəsi (saatlardan, mühərrikin `_label`-i), Artıq kVt·s (= rəsmi cədvəl), Orta / maks artıq kVt, Forma (`FORMA` xəritəsi), Ehtimal olunan səbəb, Tip, İzah, Əminlik, AZN, CO2 t…; Rəsmi cədvəl ayrıca vərəq deyil), Qənaət (`mv_esco` = UI hero), Xülasə, Metod, Dataset keyfiyyəti), csv (UTF-8 BOM), qisa_hesabat.html, run_log.txt; Qənaət CƏM boşdursa XƏBƏRDARLIQ; >25 sətir → əminliyə görə kəsmə |
 | `voltiz/qenaet_vereqi.py`, `izah.py`, `xulase_vereqi.py` | T20 (qenaet-izah merge): Qənaət vərəqi (interval = mv_esco episode_breakdown; ssenarisiz → «—», CƏM-ə düşmür), izah cümləsi, Xülasə (KPI + Pareto + qrafik) |
+| `voltiz/deyer_yoxla.py` | T31b: dəyər yoxlamaları — ön yoxlama, kanonik CSV və ingest eyni `transform`-u çağırır. XƏTA + hazır əmr: MVt·s (`--vahid kvts\|mvts\|vts`), kumulyativ (`--kumulyativ`), ≥ 21 gün boşluq (`--boslugu-qebul-et`). Avtomatik + XƏBƏRDARLIQ: °F (bütün sütun və ya ay/7 gün dövrü; `--temperatur-vahidi c` söndürür), ≥ 3 saat 0 / mənfi → NaN, 1–3 saat sıçrayış → interpolasiya, ≥ 12 saat əmsal ×2/×0.5/×10 → ÷k, dövr < 330 gün («dövr üzrə (N gün)»). Flag-lar env ilə (`VOLTIZ_VAHID` …), TESLIM.bat bütün arqumentləri ötürür. Saat 24:00 — `ingest.hour_offsets` |
 | `voltiz/teqvim.py` | T19: `data/teqvim/bayramlar.csv` (tarix,ad,tip,il,menbe) — yalnız iş günü sütunu olmayanda (təqvim ehtiyatı); yoxdursa köhnə B.e.–Cümə. Komanda faylı 2024–2027 (Əmək Məcəlləsi m.105, NK qərarları); `kocurulmus_is_gunu` → iş günü |
 | `static/index.html`, `styles.css`, `app.js` | SPA: 8 bölmə (İş Masası — hero altında F1 "Canlı sayğac" paneli, 2 san sorğu, Forensika, 3D Əkiz, İnsident, M&V, Pasport, Canlı Sınaq, Nazirlik Portfeli). `?bolme=twin`, `?bolme=portfolio`, `?tapinti=4` |
 | `static/twin3d.js` | three.js 3D bina görünüşü (ES modul, `app.js` onu `import()` ilə yükləyir; WebGL yoxdursa Plotly qalır) |
@@ -132,5 +133,6 @@ T21 (qırmızı komanda AG Məşq 1): BUG-1 tarix parseri + qoruyucu, BUG-2 üst
 T24: BUG-2b ortaq saatda cəm ≤ ölçülən artıq (`forensics.overlap_total`, `measured_excess` bir funksiya; D9 −16.4% pəncərə sonundandır, dedup-dan deyil), əminlik bir qatda (`forensics._apply_alternative_type`: UI = rəsmi cədvəl = Excel, D14 №2). 185 test.
 T27: fraqment qaydası `forensics._merge_fragments` (≥ 80% saat örtüyü + < 10% kVt·s → böyüyə, Σ eyni; d15 5 → 4, D14 9 → 9), `.gitignore` gelen/ gonder/, dataset_yoxla hazır əmrdə istifadəçinin yolu. Qırmızı komanda 13/13. 193 test. Tag `teslim-1012`.
 T29: dürüstlük — cli IPMVP cümləsi (normala qayıtdı ≠ təsdiqləndi), mv_esco yoxlanmamış EEF/Super ESCO iddiaları çıxdı (+ `status`, `capex_qeyd`; golden yalnız mətn), paketdən AI iş qeydləri çıxdı, sahəsiz bina XƏBƏRDARLIĞI tək binada da. 195 test.
+T31b (branch `t31b`): səssiz yanlışlar səsli — saat 24:00, MVt·s, kumulyativ, °F (avtomatik, dövr-dövr), ≥ 21 gün boşluq, sıfır/mənfi + sayğac sıçrayışı/əmsalı, natamam il, mühərrik > 25 kəsməsi Metod/Xülasə-də, tarif config-də. `tests/test_sessiz.py`, `tests/test_saat24.py`. 225 test; A/B/fixtures/d1–d15-də heç biri işə düşmür.
 Qalır: `.env`-ə Telegram tokeni (dövrənin 2-ci addımı), №1 (həftəsonu) üçün tədbir/ölçmə, Python 3.12 quraşdırıcısı fleşkaya, real ekranda nümayiş məşqi; final sonrası P15/P16; qırmızı komandanın qalan datasetləri (hamisini_yoxla.ps1).
 Nümayiş axını: Hero → "İsraf haradan gəlir?" → №4 Çiller (3D fokus) → M&V "Tədbir işlədimi?" → Nazirlik Portfeli. Əvvəlcə `DEMO_HAZIRLA.bat` (server bağlı), sonra `VoltIz_BASLAT.bat`.

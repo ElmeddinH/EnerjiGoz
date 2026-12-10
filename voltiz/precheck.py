@@ -26,7 +26,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from . import ingest, teqvim
+from . import deyer_yoxla, ingest, teqvim
 
 ROOT = Path(__file__).resolve().parent.parent
 MAP_FILE = ROOT / "data" / "teslim" / "sutun_xeritesi.json"
@@ -42,6 +42,7 @@ VT_MEDIAN_SUSPECT = 20_000.0  # saatlıq median > 20 MVt·s — inzibati bina ü
 OK, WARN, ERR = "OK", "XƏBƏRDARLIQ", "XƏTA"
 FAYL_YERI = "<fayl>"  # T22: «Nə etməli» əmr nümunəsində faylın adı ilə əvəz olunur (run)
 INFO = "MƏLUMAT"  # status-a təsir etmir (yalnız ERR/WARN sayılır)
+SIFIR_ROWS_MAX = 60  # T31b: «Dataset keyfiyyəti»ndə sıfır/mənfi dövr sətirləri
 _HG = ["B.e.", "Ç.a.", "Ç.", "C.a.", "C.", "Ş.", "B."]
 
 
@@ -179,6 +180,16 @@ def canonical_frame(df: pd.DataFrame, sp: dict[str, Any]) -> pd.DataFrame:
     fac = UNIT_FACTOR.get(sp.get("kwh_vahid") or "kVt", 1.0)
     if fac != 1.0:
         out[CANON["kwh"]] = ingest._to_num(df[m["kwh"]]) * fac
+    if m.get("kwh") and m.get("temp") and (m.get("ts") or (m.get("date") and m.get("hour"))):
+        # T31b: ön yoxlama ilə eyni çevirmələr (kumulyativ fərq, °F → °C, sıfır/mənfi → boşluq); teslim kanonik CSV-ni
+        # ingest-ə transforms=False ilə verir (iki dəfə çevrilmir). Heç nə dəyişmirsə sütunlar əvvəlki kimi qalır.
+        ts, _, _ = _timestamps(df, m)
+        kwh2, temp2, tr = deyer_yoxla.transform(ts, ingest._to_num(df[m["kwh"]]) * fac, ingest._to_num(df[m["temp"]]),
+                                                m["temp"], deyer_yoxla.settings())
+        if tr["kumulyativ_cevrildi"] or tr["sifir"] or tr.get("sayqac"):
+            out[CANON["kwh"]] = kwh2.to_numpy()
+        if tr["temp_cevrildi"]:
+            out[CANON["temp"]] = temp2.to_numpy()
     return out.reset_index(drop=True)
 
 
@@ -189,14 +200,8 @@ def _timestamps(df: pd.DataFrame, m: dict[str, str | None]) -> tuple[pd.Series, 
         return ingest.parse_datetimes(df[m["ts"]], errors="coerce")
     d_full, fmt, warn = ingest.parse_datetimes(df[m["date"]], errors="coerce")
     d = d_full.dt.normalize()
-    hc = df[m["hour"]]
-    if pd.api.types.is_numeric_dtype(hc):
-        return d + pd.to_timedelta(hc.astype(float), unit="h"), fmt, warn
-    txt = hc.astype(str).str.strip().str.split(" ").str[-1]
-    parts = txt.str.split(":")
-    hh = pd.to_numeric(parts.str[0], errors="coerce")
-    mm = pd.to_numeric(parts.str[1], errors="coerce").fillna(0)
-    return d + pd.to_timedelta(hh, unit="h") + pd.to_timedelta(mm, unit="m"), fmt, warn
+    off, _hour_warn = ingest.hour_offsets(df[m["hour"]])  # T31b-0: 24:00 qaydası ingest ilə eyni
+    return d + off, fmt, warn
 
 
 def _last_sunday(year: int, month: int) -> pd.Timestamp:
@@ -205,6 +210,48 @@ def _last_sunday(year: int, month: int) -> pd.Timestamp:
 
 
 # ------------------------------------------------------------------------------------------------ yoxlama
+def _eyni_flag(flag: str) -> str:
+    return f"(eyni flag: python cli.py ... {flag}, scripts/dataset_yoxla.py ... {flag})"
+
+
+def _t31b_items(add: Any, st: dict[str, Any], tr: dict[str, Any], s: dict[str, Any]) -> None:
+    """T31b: səssiz yanlışlar → XƏTA (hazır əmrlə) / XƏBƏRDARLIQ. Mətnlər deyer_yoxla-dadır (cli/ingest ilə eyni)."""
+    e = deyer_yoxla.hazir_emr
+    if tr["kumulyativ"]:
+        add(ERR, "Kumulyativ sayğac", deyer_yoxla.msg_cum(tr["kumulyativ"]) + ".",
+            f"Sütun kumulyativdirsə: {e(FAYL_YERI, '--kumulyativ')} — saatlıq sərfiyyat = ardıcıl fərq, mənfi fərq sayğac "
+            f"sıfırlanması sayılır (boşluq) {_eyni_flag('--kumulyativ')}. Və ya mənbədən saatlıq sərfiyyat ixracını istə.")
+    if tr["kumulyativ_cevrildi"]:
+        add(WARN, "Kumulyativ sayğac", deyer_yoxla.msg_cum_done(tr["kumulyativ_cevrildi"]) + ".",
+            "Sıfırlanma çoxdursa mənbədə sayğac jurnalını yoxla.")
+    if tr["mvt"] is not None:
+        add(ERR, "Vahid", deyer_yoxla.msg_mvt(tr["mvt"]) + ".",
+            f"Vahidi əl ilə ver: {e(FAYL_YERI, '--vahid mvts')} (MVt·s → ×1000) və ya {e(FAYL_YERI, '--vahid kvts')} "
+            f"(həqiqətən kVt·s-dir, olduğu kimi) {_eyni_flag('--vahid mvts')}.")
+    if tr["temp_f"]:  # avtomatik çevrildi — XƏBƏRDARLIQ (dövrlər mətndə və «°F dövrü» sətirlərində)
+        add(WARN, "Temperatur vahidi", deyer_yoxla.msg_temp_f(tr["temp_f"]) + ".",
+            f"Çevirmə səhvdirsə (temperatur həqiqətən °C-dir): {e(FAYL_YERI, '--temperatur-vahidi c')} "
+            f"{_eyni_flag('--temperatur-vahidi c')}.")
+        st["temp_f_dovrler"] = [{"baslangic": f"{p['baslangic']:%Y-%m-%d %H:%M}", "son": f"{p['son']:%Y-%m-%d %H:%M}", "saat": p["saat"]}
+                                for p in tr["temp_f"]["dovrler"]]
+    elif tr["temp_cevrildi"]:
+        add(OK, "Temperatur vahidi", "Temperatur °F → °C çevrildi (--temperatur-vahidi f): (x − 32) × 5/9.")
+    elif s["temp"] == "c":
+        add(OK, "Temperatur vahidi", "Temperatur °C kimi götürüldü (--temperatur-vahidi c).")
+    if tr["sifir"]:
+        add(WARN, "Sıfır/mənfi sərfiyyat", deyer_yoxla.msg_sifir(tr["sifir"]) + ".",
+            "Sayğac/ötürmə nasazlığı və ya generasiya ola bilər — mənbədə həmin dövrləri yoxla.")
+        st["sifir_dovrler"] = [{"nov": p["nov"], "baslangic": f"{p['baslangic']:%Y-%m-%d %H:%M}", "son": f"{p['son']:%Y-%m-%d %H:%M}",
+                                "saat": p["saat"], "setir": p["setir"]} for p in tr["sifir"]]
+    if tr.get("sayqac"):  # T31b-5b/5c
+        add(WARN, "Sayğac xətası", deyer_yoxla.msg_sayqac(tr["sayqac"]) + ".",
+            "Mənbədə həmin saatlarda sayğac/ötürmə jurnalını yoxla; düzəliş avtomatikdir.")
+        st["sayqac_dovrler"] = [{"nov": p["nov"] + (f" ×{p['emsal']:g}" if p["emsal"] else ""), "baslangic": f"{p['baslangic']:%Y-%m-%d %H:%M}",
+                                 "son": f"{p['son']:%Y-%m-%d %H:%M}", "saat": p["saat"]} for p in tr["sayqac"]]
+    for t in deyer_yoxla.msg_period(tr["dovr_gun"]):
+        add(WARN, "Dövr", t + ".", "Tam il (≥ 330 gün) datası varsa onu ver; yoxdursa nəticəni dövr üzrə oxu.")
+
+
 def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
     """Bir bina üzrə ölçülər və tapıntılar (items: səviyyə, mövzu, mətn, nə etməli)."""
     m = sp["sutunlar"]
@@ -214,6 +261,7 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
         items.append({"seviyye": level, "movzu": topic, "metn": text, "ne_etmeli": todo})
 
     st: dict[str, Any] = {"bina": sp["ad"], "setir": int(len(df))}
+    s = deyer_yoxla.settings()  # T31b flag-ları (--vahid, --kumulyativ, --temperatur-vahidi, --boslugu-qebul-et)
     for role in ("kwh", "temp"):
         if not m.get(role):
             add(ERR, ROLE_AZ[role], f"«{ROLE_AZ[role]}» sütunu tapılmadı.",
@@ -241,6 +289,10 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
             "Və ya mənbədən tarixi GG.AA.İİİİ SS:DD / İİİİ-AA-GG SS:DD formatında ixrac istə; fayl xronoloji sırada olmalıdır.")
     kwh = ingest._to_num(df[m["kwh"]]) * UNIT_FACTOR.get(sp["kwh_vahid"], 1.0)
     temp = ingest._to_num(df[m["temp"]])
+    if m.get("date") and m.get("hour"):  # T31b-0: 24:00 səssiz sıxılmır
+        _hw = ingest.hour_offsets(df[m["hour"]])[1]
+        if _hw:
+            add(WARN, "Saat 24:00", _hw + ".", "Mənbədə saat konvensiyasını yoxla; avtomatik düzəldilib, flag lazım deyil.")
     bad_ts = int(ts.isna().sum())
     if bad_ts:
         add(WARN, "Tarix", f"{bad_ts} sətirdə tarix/saat oxunmadı — atılacaq.", "Tarix formatını yoxla (YYYY-MM-DD və ya GG.AA.İİİİ).")
@@ -296,10 +348,15 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
         n_long = int((lng[1] - lng[0]) / pd.Timedelta(hours=1)) + 1
         st["en_uzun_bosluq"] = f"{lng[0]:%d.%m.%Y %H:%M} – {lng[1]:%d.%m.%Y %H:%M} ({n_long} saat)"
         st["bosluq_sayi"] = len(runs)
-        lvl = WARN if n_long < 24 * 21 else ERR
-        add(lvl, "Boşluq", f"{len(missing)} saat çatışmır ({len(runs)} boşluq; ən uzunu {st['en_uzun_bosluq']}).",
+        long_gap = n_long >= 24 * deyer_yoxla.GAP_ERR_DAYS
+        lvl = ERR if long_gap and not s["bosluq"] else WARN
+        add(lvl, "Boşluq", f"{len(missing)} saat çatışmır ({len(runs)} boşluq; ən uzunu {st['en_uzun_bosluq']})"
+            + (" — ≥ 21 gün, --boslugu-qebul-et ilə qəbul edildi." if long_gap and s["bosluq"] else "."),
             "Boşluq saatları təhlilə daxil edilmir; həmin dövrdə tapıntı ola bilməz. " +
-            ("3 həftədən uzun boşluq baza modelini zəiflədir — mənbədən tam datanı istə." if lvl == ERR else "Hesabatda qeyd olunur."))
+            ("3 həftədən uzun boşluq baza modelini zəiflədir — mənbədən tam datanı istə. Boşluqla davam etmək üçün: "
+             f"{deyer_yoxla.hazir_emr(FAYL_YERI, '--boslugu-qebul-et')} (XƏBƏRDARLIQ olaraq qalır; eyni flag: python cli.py ... "
+             "--boslugu-qebul-et, scripts/dataset_yoxla.py ... --boslugu-qebul-et)." if lvl == ERR
+             else ("3 həftədən uzun boşluq baza modelini zəiflədir — nəticəni ehtiyatla işlət." if long_gap else "Hesabatda qeyd olunur.")))
 
     # DST izi: martın son bazarı 03/04:00 yoxdur, oktyabrın son bazarı bir saat təkrar
     dst = []
@@ -318,10 +375,14 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
     if dst:
         add(WARN, "DST", "; ".join(dst) + ".", "Azərbaycanda 2016-dan yay vaxtı yoxdur — ixrac sistemi saat qurşağını yoxla; tək saat nəticəyə təsir etmir.")
 
-    # dəyərlər
+    # dəyərlər (NaN/mənfi sayı — çevirmədən əvvəl, xam datada)
     st["kwh_nan"] = int(kwh.isna().sum())
     st["temp_nan"] = int(temp.isna().sum())
     st["kwh_menfi"] = int((kwh < 0).sum())
+    # T31b: dəyər yoxlamaları — ingest və kanonik CSV ilə eyni funksiya (deyer_yoxla.transform)
+    kwh, temp, tr = deyer_yoxla.transform(ts, kwh, temp, m["temp"], s)
+    st["dovr_gun"] = tr["dovr_gun"]
+    _t31b_items(add, st, tr, s)
     med = float(np.nanmedian(kwh)) if kwh.notna().any() else float("nan")
     st["kwh_median"] = round(med, 2) if np.isfinite(med) else None
     st["kwh_cemi"] = round(float(np.nansum(kwh[~ts.duplicated()])), 1)
@@ -331,17 +392,15 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
         add(WARN, "Sərfiyyat", f"{st['kwh_nan']} sətirdə sərfiyyat boşdur/rəqəm deyil — atılacaq.", "Mənbədə həmin saatları yoxla.")
     if st["temp_nan"]:
         add(WARN, "Temperatur", f"{st['temp_nan']} sətirdə temperatur boşdur — atılacaq.", "Hava stansiyası datasını tamamla.")
-    if st["kwh_menfi"]:
-        add(WARN, "Sərfiyyat", f"{st['kwh_menfi']} mənfi sərfiyyat dəyəri.", "Sayğac sıfırlanması/generasiya ola bilər — mənbədə yoxla.")
-    if st["temp_min"] is not None and (st["temp_min"] < -40 or st["temp_max"] > 60):
+    if st["temp_min"] is not None and not tr["temp_f"] and (st["temp_min"] < -40 or st["temp_max"] > 60):
         add(WARN, "Temperatur", f"Temperatur aralığı qeyri-real: {st['temp_min']}…{st['temp_max']} °C.", "Vahidi yoxla (°F? ×10?).")
 
     # vahid
     st["kwh_vahid"] = sp["kwh_vahid"]
     if sp["kwh_vahid"] != "kVt":
-        add(OK if sp["vahid_menbe"] == "sütun adı" else WARN, "Vahid",
+        add(OK if sp["vahid_menbe"] == "sütun adı" or str(sp["vahid_menbe"]).startswith("əl ilə (--vahid") else WARN, "Vahid",
             f"Sərfiyyat sütunu «{m['kwh']}» {sp['kwh_vahid']}·s-dədir ({sp['vahid_menbe']}) — ×{UNIT_FACTOR[sp['kwh_vahid']]:g} ilə kVt·s-ə çevrilir.")
-    if np.isfinite(med) and med > VT_MEDIAN_SUSPECT and sp["kwh_vahid"] == "kVt":
+    if np.isfinite(med) and med > VT_MEDIAN_SUSPECT and sp["kwh_vahid"] == "kVt" and not tr["kumulyativ"] and not s["kumulyativ"] and not s["vahid"]:
         add(WARN, "Vahid", f"Saatlıq median {_n(med)} «kVt·s» — inzibati bina üçün real deyil, çox güman Vt·s-dir.",
             "sutun_xeritesi.json-da bu bina üçün \"kwh_vahid\": \"Vt\" yaz, \"el_ile\": true et və yenidən işlət.")
 
@@ -465,6 +524,15 @@ def run(path: str | Path, map_file: Path = MAP_FILE, write_map: bool = True) -> 
         specs[0]["ad"] = p.stem  # metadata yoxdur — faylın adı (ingest-in "A binası" defoltu yanıldıcıdır)
     specs, map_src = load_or_write_map(p, rep["sha1"], specs, map_file) if write_map else (specs, "avtomatik (yazılmadı)")
     rep["xerite"] = {"fayl": str(map_file), "menbe": map_src}
+    try:
+        flags = deyer_yoxla.settings()
+    except ValueError as exc:
+        rep.update(status=ERR, binalar=[], umumi=[{"seviyye": ERR, "movzu": "Flag", "metn": str(exc), "ne_etmeli": "Flag dəyərini düzəlt."}])
+        return rep
+    if flags["vahid"]:  # T31b: --vahid ad/xəritədən üstündür
+        for sp in specs:
+            sp["kwh_vahid"] = deyer_yoxla.VAHID_KEY[flags["vahid"]]
+            sp["vahid_menbe"] = f"əl ilə (--vahid {flags['vahid']})"
 
     years: set[int] = set()
     out_b = []
@@ -535,6 +603,19 @@ def as_rows(rep: dict[str, Any]) -> list[dict[str, str]]:
                          "ne_etmeli": ""})
         for i in st.get("items", []):
             rows.append({"bina": sp["ad"], **i})
+        for d in st.get("temp_f_dovrler") or []:  # T31b-3: avtomatik °F → °C çevrilən dövrlər
+            rows.append({"bina": sp["ad"], "movzu": "°F dövrü", "seviyye": INFO,
+                         "metn": f"{d['baslangic']} – {d['son']}: {d['saat']} saat temperatur °F idi — °C-yə çevrildi", "ne_etmeli": ""})
+        for d in st.get("sayqac_dovrler") or []:  # T31b-5b/5c
+            rows.append({"bina": sp["ad"], "movzu": "Sayğac xətası dövrü", "seviyye": INFO,
+                         "metn": f"{d['baslangic']} – {d['son']}: {d['saat']} saat, {d['nov']} — düzəldildi", "ne_etmeli": ""})
+        dov = st.get("sifir_dovrler") or []  # T31b: dövrlər (başlanğıc, son, saat) — status-a təsir etmir
+        for d in dov[:SIFIR_ROWS_MAX]:
+            rows.append({"bina": sp["ad"], "movzu": "Sıfır/mənfi dövr", "seviyye": INFO,
+                         "metn": f"{d['baslangic']} – {d['son']}: {d['saat']:g} saat, {d['nov']} ({d['setir']} sətir) — boşluq kimi", "ne_etmeli": ""})
+        if len(dov) > SIFIR_ROWS_MAX:
+            rows.append({"bina": sp["ad"], "movzu": "Sıfır/mənfi dövr", "seviyye": INFO,
+                         "metn": f"… və daha {len(dov) - SIFIR_ROWS_MAX} dövr (tam siyahı dataset_yoxlama.json-da)", "ne_etmeli": ""})
     return rows
 
 

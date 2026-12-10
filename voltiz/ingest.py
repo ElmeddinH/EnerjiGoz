@@ -215,6 +215,18 @@ def _to_num(s: pd.Series) -> pd.Series:
 
 def _gap_warning(ts: pd.Series) -> dict[str, str] | None:
     """T9: saatlıq sırada çatışmayan saatlar (boşluq) — xəbərdarlıq, təhlil davam edir."""
+    g = _gap_runs(ts)
+    if g is None:
+        return None
+    missing, runs = g
+    s0, s1, n = max(runs, key=lambda r: r[2])
+    more = f"; cəmi {len(runs)} boşluq" if len(runs) > 1 else ""
+    return {"code": "DATA_GAP", "text": f"Datada {len(missing)} saat çatışmır (ən uzun boşluq: {s0:%d.%m.%Y %H:%M} – {s1:%d.%m.%Y %H:%M}, "
+                                        f"{n} saat{more}) — bu saatlar təhlilə daxil edilmədi"}
+
+
+def _gap_runs(ts: pd.Series) -> tuple[pd.DatetimeIndex, list[tuple[pd.Timestamp, pd.Timestamp, int]]] | None:
+    """Çatışmayan saatlar və ardıcıl blokları [(başlanğıc, son, saat)]; boşluq yoxdursa None."""
     full = pd.date_range(ts.min(), ts.max(), freq="h")
     missing = full.difference(pd.DatetimeIndex(ts))
     if len(missing) == 0:
@@ -227,10 +239,7 @@ def _gap_warning(ts: pd.Series) -> dict[str, str] | None:
             start = t
         prev = t
     runs.append((start, prev, int((prev - start) / pd.Timedelta(hours=1)) + 1))
-    s0, s1, n = max(runs, key=lambda r: r[2])
-    more = f"; cəmi {len(runs)} boşluq" if len(runs) > 1 else ""
-    return {"code": "DATA_GAP", "text": f"Datada {len(missing)} saat çatışmır (ən uzun boşluq: {s0:%d.%m.%Y %H:%M} – {s1:%d.%m.%Y %H:%M}, "
-                                        f"{n} saat{more}) — bu saatlar təhlilə daxil edilmədi"}
+    return missing, runs
 
 
 # T21 BUG-1: TƏK tarix parseri (ingest, precheck, dataset_yoxla hamısı bunu çağırır). Format nümunə dəyərlərdən regex ilə
@@ -326,11 +335,50 @@ def _parse_dates(s: pd.Series) -> pd.Series:
     return parse_datetimes(s)[0].dt.normalize()
 
 
-def _parse_hours(s: pd.Series) -> pd.Series:
+def hour_offsets(s: pd.Series) -> tuple[pd.Series, str | None]:
+    """Saat sütunu → gün başından ofset (dəqiqə dəqiqliyi ilə) + xəbərdarlıq|None. T31b-0: 24:00 səssiz 23:00-a sıxılmır.
+    Saatlar çoxluğu {1..24}-dür (0 yoxdur) → «saatın sonu» konvensiyası: hamısından 1 saat çıxılır (24:00 → həmin gün 23:00).
+    Yalnız bəzi sətirlərdə 24:00 (0 da var) → növbəti günün 00:00. Ön yoxlama və ingest eyni funksiyanı işlədir."""
     if pd.api.types.is_numeric_dtype(s):
-        return s.astype(int).clip(0, 23)
-    txt = s.astype(str).str.strip().str.split(" ").str[-1]
-    return txt.str.split(":").str[0].astype(float).astype(int).clip(0, 23)
+        hh = pd.to_numeric(s, errors="coerce").astype(float)
+        mm = pd.Series(0.0, index=s.index)
+    else:
+        parts = s.astype(str).str.strip().str.split(" ").str[-1].str.split(":")
+        hh = pd.to_numeric(parts.str[0], errors="coerce")
+        mm = pd.to_numeric(parts.str[1], errors="coerce").fillna(0)
+    whole = hh.dropna()
+    n24 = int((whole >= 24).sum())
+    warn = None
+    if n24 and whole.min() >= 1:
+        hh = hh - 1
+        warn = ("Saat sütunu 1–24 aralığındadır (0 yoxdur) — «saatın sonu» qəbul edildi: bütün saatlardan 1 saat çıxıldı "
+                f"(24:00 → həmin gün 23:00; {n24} sətir)")
+    elif n24:
+        warn = f"{n24} sətirdə saat 24:00 — növbəti günün 00:00 kimi oxundu"
+    return pd.to_timedelta(hh, unit="h") + pd.to_timedelta(mm, unit="m"), warn
+
+
+def _t31b_warnings(tr: dict[str, Any]) -> list[dict[str, str]]:
+    """T31b: deyer_yoxla.transform nəticəsi → data_warnings. «flag» olanlar bloklayır (deyer_yoxla.BLOCKING; cli exit 2)."""
+    from . import deyer_yoxla
+    out: list[dict[str, str]] = []
+    if tr["kumulyativ"]:
+        out.append({"code": "CUMULATIVE_SUSPECT", "flag": "--kumulyativ", "text": deyer_yoxla.msg_cum(tr["kumulyativ"])})
+    if tr["kumulyativ_cevrildi"]:
+        out.append({"code": "CUMULATIVE_DIFF", "text": deyer_yoxla.msg_cum_done(tr["kumulyativ_cevrildi"])})
+    if tr["mvt"] is not None:
+        out.append({"code": "KWH_UNIT_SUSPECT", "flag": "--vahid mvts", "alt": "--vahid kvts", "text": deyer_yoxla.msg_mvt(tr["mvt"])})
+    if tr["temp_f"]:  # avtomatik çevrilib — bloklamır
+        out.append({"code": "TEMP_F_CONVERTED", "text": deyer_yoxla.msg_temp_f(tr["temp_f"]) + " (söndürmək: --temperatur-vahidi c)"})
+    elif tr["temp_cevrildi"]:
+        out.append({"code": "TEMP_CONVERTED", "text": "Temperatur °F → °C çevrildi (--temperatur-vahidi f)"})
+    if tr["sifir"]:
+        out.append({"code": "ZERO_NEG", "text": deyer_yoxla.msg_sifir(tr["sifir"])})
+    if tr.get("sayqac"):
+        out.append({"code": "METER_FIX", "text": deyer_yoxla.msg_sayqac(tr["sayqac"])})
+    for t in deyer_yoxla.msg_period(tr["dovr_gun"]):
+        out.append({"code": "PERIOD_SHORT", "text": t})
+    return out
 
 
 def parse_equipment_shares(path: str | Path) -> dict[str, float] | None:
@@ -376,7 +424,15 @@ def load_building_dataset(
     area_m2: float | None = None,
     floors: int = 12,
     rooms_per_floor: int = 55,
+    transforms: bool = True,
 ) -> BuildingDataset:
+    """transforms=False (T31b): T31b flag-ları və dəyər yoxlamaları tətbiq edilmir — teslim kanonik CSV-ni (ön yoxlama artıq
+    çevirib) belə oxuyur, ki iki dəfə çevrilməsin."""
+    from . import deyer_yoxla  # dövri import yoxdur
+    try:
+        ov = deyer_yoxla.settings() if transforms else dict(deyer_yoxla.OFF)
+    except ValueError as exc:
+        raise DatasetError(str(exc)) from exc
     p = Path(path)
     meta: dict[str, Any] = {}
     if p.suffix.lower() in (".xlsx", ".xls"):
@@ -407,6 +463,7 @@ def load_building_dataset(
                            "saatlıq xarici temperatur tələb edir — onsuz israfı ayırmaq olmur. Gözlənilən adlar: «Xarici temperatur (°C)», "
                            f"«Temperatur», «Temp». Faylda olan sütunlar: {shown}")
 
+    hour_warn = None
     if ts_col is not None and (date_col is None or hour_col is None):
         ts_full, _date_fmt, date_warn = parse_datetimes(df_raw[ts_col])
         ts = ts_full.dt.floor("h")
@@ -417,29 +474,41 @@ def load_building_dataset(
             raise DatasetError(f"Tarix və ya Saat sütunu tapılmadı. Gözlənilən adlar: «Tarix» + «Saat» və ya «Timestamp». "
                                f"Faylda olan sütunlar: {shown}")
         d_full, _date_fmt, date_warn = parse_datetimes(df_raw[date_col])
-        dates = d_full.dt.normalize()
-        hours = _parse_hours(df_raw[hour_col])
-        ts = dates + pd.to_timedelta(hours, unit="h")
-        ts_full = ts
+        off, hour_warn = hour_offsets(df_raw[hour_col])
+        ts_full = d_full.dt.normalize() + off
+        ts = ts_full.dt.floor("h")
+        dates = ts.dt.normalize()
+        hours = ts.dt.hour.astype(int)
+    ts_fine = ts_full
 
     kwh = _to_num(df_raw[kwh_col])
     unit = kwh_unit_from_name(kwh_col)
+    if ov["vahid"]:  # T31b: --vahid addan üstündür
+        unit = deyer_yoxla.VAHID_KEY[ov["vahid"]]
     if unit in ("Vt", "MVt"):  # T19: adda Vt·s/MVt·s yazılıbsa kVt·s-ə çevrilir (əvvəl 1000× səhv oxunurdu)
         kwh = kwh * KWH_UNIT_FACTOR[unit]
     temp = _to_num(df_raw[temp_col])
     occ = _to_num(df_raw[occ_col]).fillna(0.0) if occ_col else pd.Series(0.0, index=df_raw.index)
+    tr = None
+    if transforms:  # T31b: ön yoxlama ilə eyni funksiya (deyer_yoxla.transform)
+        kwh, temp, tr = deyer_yoxla.transform(ts_fine, kwh, temp, temp_col, ov)
 
     calendar_work, n_hol, n_moved = _calendar_workdays(dates)
     data_warnings: list[dict[str, str]] = []
     if date_warn:  # T21 BUG-1: tanınmayan tarix formatı səssiz keçmir
         data_warnings.append({"code": "DATE_FORMAT", "text": date_warn})
         _LOG.warning("%s: %s", p.name, date_warn)
+    if hour_warn:  # T31b-0
+        data_warnings.append({"code": "HOUR_24", "text": hour_warn})
     order_prob = date_order_problem(ts_full)
     if order_prob:
         data_warnings.append({"code": "DATE_ORDER", "text": f"Tarix formatı qeyri-müəyyən: {order_prob} — gün/ay yerləri qarışmış ola bilər"})
         _LOG.warning("%s: tarix sırası: %s", p.name, order_prob)
     if unit in ("Vt", "MVt"):
-        data_warnings.append({"code": "UNIT_CONVERTED", "text": f"Sərfiyyat sütunu «{kwh_col.strip()}» {unit}·saat-dadır — kVt·saat-a çevrildi (×{KWH_UNIT_FACTOR[unit]:g})"})
+        data_warnings.append({"code": "UNIT_CONVERTED", "text": f"Sərfiyyat sütunu «{kwh_col.strip()}» {unit}·saat-dadır — kVt·saat-a çevrildi (×{KWH_UNIT_FACTOR[unit]:g})"
+                              + (f" (--vahid {ov['vahid']})" if ov["vahid"] else "")})
+    if tr is not None:
+        data_warnings += _t31b_warnings(tr)
     if occ_col is None:
         _LOG.warning("insan sayı sütunu tapılmadı — 0 qəbul edildi: %s", p.name)
         data_warnings.append({"code": "OCC_MISSING", "text": WARN_OCC_MISSING})
@@ -497,6 +566,13 @@ def load_building_dataset(
     if gap:
         data_warnings.append(gap)
         _LOG.warning("%s: %s", p.name, gap["text"])
+        n_long = max(r[2] for r in _gap_runs(clean["ts"])[1])
+        if transforms and n_long >= 24 * deyer_yoxla.GAP_ERR_DAYS:  # T31b: ≥ 21 gün — cli dayanır, flag ilə XƏBƏRDARLIQ
+            if ov["bosluq"]:
+                gap["text"] += " (≥ 21 gün — --boslugu-qebul-et ilə qəbul edildi)"
+            else:
+                data_warnings.append({"code": "DATA_GAP_LONG", "flag": "--boslugu-qebul-et",
+                                      "text": f"Ən uzun boşluq {n_long} saatdır (≥ {deyer_yoxla.GAP_ERR_DAYS} gün) — baza modelini zəiflədir"})
 
     eq_shares = dict(DEFAULT_SHARES)
     eq_src = "standart inzibati bina profili (simulyasiya)"

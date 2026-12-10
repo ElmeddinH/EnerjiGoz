@@ -8,6 +8,7 @@ from typing import Any
 import urllib.error
 import urllib.request
 
+from .config import TARIFF_AZN_PER_KWH
 from .storage import OperationalStore
 
 TOKEN_ENV_KEY = "ENERJIGOZ_TG_TOKEN"
@@ -86,7 +87,7 @@ def incident_message(building_name: str, finding_no: int, period: str, part: str
     return (
         f"⚡ Voltİz İnsident Bildirişi — {building_name} (#{finding_no})\n"
         f"Dövr: {period} ({part})\n"
-        f"Artıq sərfiyyat: {_num(waste_kwh)} kVt·saat (≈{_num(waste_kwh * 0.125)} AZN)\n"
+        f"Artıq sərfiyyat: {_num(waste_kwh)} kVt·saat (≈{_num(waste_kwh * TARIFF_AZN_PER_KWH)} AZN)\n"
         f"Diaqnoz: {cause}\n"
         f"Məsul: {owner}\n"
         f"İlk addım: {first}{rest}"

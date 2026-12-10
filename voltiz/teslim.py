@@ -27,7 +27,7 @@ import pandas as pd
 
 from dataclasses import asdict
 
-from . import baseline, engine as voltiz_engine, forensics, ingest, komanda, mv_esco, precheck, twin
+from . import baseline, deyer_yoxla, engine as voltiz_engine, forensics, ingest, komanda, mv_esco, precheck, twin
 from .config import CO2_KG_PER_KWH, CO2_SOURCE
 from .engine_eg import detect as eg_detect
 from .engine_eg import findings as eg_findings
@@ -175,10 +175,11 @@ def _n(x: float) -> str:
 
 
 # ------------------------------------------------------------------------------------------------ bina təhlili
-def analyze_building(inp: Path, sp: dict[str, Any], equipment: str | None = None) -> dict[str, Any]:
+def analyze_building(inp: Path, sp: dict[str, Any], equipment: str | None = None, canonical: bool = False) -> dict[str, Any]:
+    """canonical=True (T31b): giriş ön yoxlamanın kanonik CSV-sidir — T31b çevirmələri artıq tətbiq olunub, ingest təkrarlamır."""
     t0 = time.perf_counter()
     bds = ingest.load_building_dataset(inp, equipment_path=equipment, building_name=sp["ad"],
-                                       area_m2=float(sp["sahe_m2"]) if sp.get("sahe_m2") else None)
+                                       area_m2=float(sp["sahe_m2"]) if sp.get("sahe_m2") else None, transforms=not canonical)
     t1 = time.perf_counter()
     model, cinfo = baseline.fit_baseline_cached(bds.df, MODEL_CACHE_DIR)
     t2 = time.perf_counter()
@@ -188,7 +189,23 @@ def analyze_building(inp: Path, sp: dict[str, Any], equipment: str | None = None
     mv_data = mv_esco.compute_mv_and_passport(bds, model, bundle, interventions={})
     t4 = time.perf_counter()
     return {"spec": sp, "input": inp, "bds": bds, "model": model, "bundle": bundle, "mv_data": mv_data, "cache": cinfo.get("cache"),
+            "dovr_gun": deyer_yoxla.period_days(bds.df["ts"]),
             "seconds": {"oxuma": t1 - t0, "baza_modeli": t2 - t1, "askarlama": t3 - t2, "mv": t4 - t3}}
+
+
+def dovr_gun(results: list[dict[str, Any]]) -> int | None:
+    """T31b: TESLIM-in dövrü (gün) — binaların ən uzunu; nəticə yoxdursa None."""
+    return max((int(r["dovr_gun"]) for r in results), default=None)
+
+
+def kesilme_metni(cut: dict[str, Any]) -> str | None:
+    """T31b (bənd 7): mühərrik > 25 tapıntını kəsibsə dürüst mətn: «N tapıntıdan ən böyük 25-i; kəsilən M sətir, Σ X kVt·s»."""
+    items = cut.get("muherrik") or []
+    if not items:
+        return None
+    multi = len(cut.get("binalar_ad") or []) > 1
+    return "; ".join((f"{m['bina']}: " if multi else "") + f"{m['cemi']} tapıntıdan ən böyük {MAX_ROWS}-i ({m['qayda']} üzrə); "
+                     f"kəsilən {m['kesildi']} sətir, Σ {_n(m['kwh'])} kVt·s" for m in items)
 
 
 def finding_rows(res: dict[str, Any], kat: dict[str, Any]) -> list[dict[str, Any]]:
@@ -228,9 +245,10 @@ def finding_rows(res: dict[str, Any], kat: dict[str, Any]) -> list[dict[str, Any
             "_code": f.code, "_kwh": float(f.waste_kwh), "_f": f, "_res": res,
         })
     if not rows:
+        verdict = deyer_yoxla.illik_evez(b.verdict, res.get("dovr_gun"))  # T31b: natamam ildə «illik» yox
         rows.append({"№": DASH, "Başlanğıc": DASH, "Son": DASH, "Günün hissəsi": DASH, "Artıq kVt·s": 0, "Orta / maks artıq kVt": DASH,
-                     "Forma": DASH, "Ehtimal olunan səbəb": NO_ANOMALY, "Tip": NO_ANOMALY, "İzah": b.verdict, "Əminlik": DASH,
-                     "AZN": 0.0, "CO2 t": 0.0, "Bina": name, "Sübut": b.verdict, "Kimə": DASH, "İlk addım": DASH, "Analitik qeyd": DASH,
+                     "Forma": DASH, "Ehtimal olunan səbəb": NO_ANOMALY, "Tip": NO_ANOMALY, "İzah": verdict, "Əminlik": DASH,
+                     "AZN": 0.0, "CO2 t": 0.0, "Bina": name, "Sübut": verdict, "Kimə": DASH, "İlk addım": DASH, "Analitik qeyd": DASH,
                      "_code": "", "_kwh": 0.0, "_f": None, "_res": res})
     return rows
 
@@ -293,6 +311,17 @@ def _sheet(ws, header: list[str], rows: list[list[Any]], widths: dict[int, int] 
     ws.freeze_panes = "A2"
 
 
+def setir_limiti(cut: dict[str, Any]) -> str:
+    """Metod «Sətir limiti»: bir neçə bina üzrə kəsmə (combine) və mühərrikin öz kəsməsi (T31b) — ikisi də dürüst."""
+    parts = []
+    if cut["kesildi"]:
+        parts.append(f"{cut['cemi']} tapıntıdan {cut['kesildi']}-i kəsildi: {cut['qayda']}"
+                     + (f"; kəsmə həddi ≈ {_n(cut['hedd_kwh'])} kVt·s" if cut.get("hedd_kwh") else ""))
+    if kesilme_metni(cut):
+        parts.append("mühərrik kəsdi — " + kesilme_metni(cut))
+    return f"≤ {MAX_ROWS} sətir (təşkilatçı formatı). " + ("; ".join(parts) or f"kəsilmə yoxdur ({cut['cemi']} tapıntı)")
+
+
 def method_rows(results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[str, Any]) -> list[list[Any]]:
     rows: list[list[Any]] = [
         ["Aşkarlama mühərriki", f"EnerjiGöz mühərriki (voltiz/engine_eg, main {voltiz_engine.SOURCE_COMMIT[:7]}-dən dəyişdirilmədən kopya); aktiv: {voltiz_engine.engine_name()}"],
@@ -332,9 +361,7 @@ def method_rows(results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[st
         ["Qənaət vərəqi", "IPMVP geriyə test (voltiz/mv_esco.py, UI «Real nə qədər qənaət olar?» ilə eyni funksiya): aşağı = konservativ "
                           "(2× gec reaksiya, 70% effekt), yuxarı = baza (kataloq reaksiyası), mərkəz = orta. Ssenarisi olmayan tapıntı «—», CƏM-ə düşmür"],
         ["Kimə / ilk addım", "data/tovsiye/katalog.json (komanda kataloqu, mənbəli) — İnsident konsolu və Telegram ilə eyni qayda; yoxdursa Voltİz kataloqu"],
-        ["Sətir limiti", f"≤ {MAX_ROWS} sətir (təşkilatçı formatı). " + (f"{cut['cemi']} tapıntıdan {cut['kesildi']}-i kəsildi: {cut['qayda']}"
-                                                                         + (f"; kəsmə həddi ≈ {_n(cut['hedd_kwh'])} kVt·s" if cut.get("hedd_kwh") else "")
-                                                                         if cut["kesildi"] else f"kəsilmə yoxdur ({cut['cemi']} tapıntı)")],
+        ["Sətir limiti", setir_limiti(cut)],
         ["Əminlik", f"Mühərrikin öz qiyməti: «yüksək» — epizodun yığılmış sübutu S ≥ {2 * eg_findings.S_MIN:g} və ya günlük z ≥ {2 * eg_findings.Z_DAY:g}, "
                         "əks halda «orta» (engine_eg/findings.py). «aşağı» — tip qəti deyil, qonşu tip yaxındır (İzah-da «alternativ»): "
                         f"daimi yük ↔ dövri yük, əgər mühərrikin periodiklik ölçüsü (ACF) {forensics.CYCLING_ACF:g} həddinə {forensics.CYCLING_ACF_NEAR:g}-dən yaxındır "
@@ -347,6 +374,12 @@ def method_rows(results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[st
                        + ("orijinal fayl (cli.py ilə eyni yol)" if rep.get("birbasa") else "kanonik CSV (_giris/) — sütun adları/vahid/bina filtri normallaşdırıldı")],
         ["Səbəb", "Fərziyyədir (sübut sütununa bax); 3D əkiz və avadanlıq bölgüsü simulyasiyadır"],
     ]
+    d = dovr_gun(results)
+    if deyer_yoxla.dovr_ifadesi(d):  # T31b: natamam il — dürüst, rəqəm çevrilmir
+        rows.append(["Dövr", f"{d} gün (< {deyer_yoxla.PERIOD_MIN_DAYS}): bütün kVt·s, AZN, CO₂ və qənaət dövr üzrədir "
+                             f"(«dövr üzrə ({d} gün)»), 365 günə çevrilmir; geri ödəmə hesablanmır"
+                             + (f". Dövr < {deyer_yoxla.PERIOD_TOO_SHORT} gün — baza modeli üçün data azdır, nəticə etibarsızdır"
+                                if d < deyer_yoxla.PERIOD_TOO_SHORT else "")])
     return rows
 
 
@@ -390,13 +423,15 @@ def write_xlsx(path: Path, rows: list[dict[str, Any]], results: list[dict[str, A
         ws.cell(r, ix["CO2 t"]).number_format = "0.000"
 
     ts, mv_data = savings_inputs(rows)
-    qenaet_vereqi_yaz(wb, ts, "interval", mv_data=mv_data, tarif=TARIFF, data_dir=DATA_DIR)
-    q = qenaet_hesabla(ts, "interval", mv_data=mv_data, tarif=TARIFF, data_dir=DATA_DIR)
+    dg = dovr_gun(results)
+    qenaet_vereqi_yaz(wb, ts, "interval", mv_data=mv_data, tarif=TARIFF, data_dir=DATA_DIR, dovr_gun=dg)
+    q = qenaet_hesabla(ts, "interval", mv_data=mv_data, tarif=TARIFF, data_dir=DATA_DIR, dovr_gun=dg)
     warns: list[str] = []
     if ts and (q["cem"]["ssenarili"] == 0 or not q["cem"]["kwh"][1] or q["cem"]["kwh"][1] <= 0):
         warns.append(f"Qənaət CƏM boşdur/0: {len(ts)} tapıntı var, ssenarisi olan {q['cem']['ssenarili']} — Qənaət vərəqini əl ilə yoxla")
     ann = sum(float(r["bundle"].hourly["kwh"].sum()) for r in results)
-    xulase_vereqi_yaz(wb, ts, {"obyekt": ", ".join(r["spec"]["ad"] for r in results), "illik_kwh": ann, "tarif": TARIFF})
+    xulase_vereqi_yaz(wb, ts, {"obyekt": ", ".join(r["spec"]["ad"] for r in results), "illik_kwh": ann, "tarif": TARIFF,
+                               "dovr_gun": dg, "kesilme": kesilme_metni(cut)})
 
     ws3 = wb.create_sheet("Metod")
     _sheet(ws3, ["Bənd", "Dəyər"], method_rows(results, cut, rep), widths={1: 34, 2: 120}, wrap_from=2)
@@ -432,18 +467,22 @@ def write_html(path: Path, rows: list[dict[str, Any]], results: list[dict[str, A
     top = sorted([r for r in rows if r["Tip"] != NO_ANOMALY], key=lambda r: -r["_kwh"])[:8]
     trs = "".join(f"<tr><td>{e(str(r.get('Sıra', r['№'])))}</td><td>{e(r['Bina'])}</td><td>{e(r['Başlanğıc'])} – {e(r['Son'])}</td><td>{e(r['Günün hissəsi'])}</td>"
                   f"<td>{e(r['Tip'])}</td><td class=n>{_n(r['Artıq kVt·s'])}</td><td class=n>{_n(r['AZN'])}</td><td>{e(r['Əminlik'])}</td></tr>" for r in top)
+    dg = dovr_gun(results)
     if not top:
-        trs = f"<tr><td colspan=8><b>{NO_ANOMALY}</b> — {e(results[0]['bundle'].verdict) if results else ''}</td></tr>"
+        trs = f"<tr><td colspan=8><b>{NO_ANOMALY}</b> — {e(deyer_yoxla.illik_evez(results[0]['bundle'].verdict, dg)) if results else ''}</td></tr>"
     q_items = [r for r in precheck.as_rows(rep) if r.get("seviyye") in (precheck.WARN, precheck.ERR)]
     qual = "".join(f"<li><b>{e(r['seviyye'])}</b> · {e(r.get('bina') or '')} {e(r['movzu'])}: {e(r['metn'])}</li>" for r in q_items[:8]) or "<li>Problem tapılmadı.</li>"
     cut_txt = f"<p class=s>Cədvəl {MAX_ROWS} sətirlə məhdudlaşdırıldı: {cut['kesildi']} sətir kəsildi ({e(cut['qayda'])}).</p>" if cut["kesildi"] else ""
+    if kesilme_metni(cut):  # T31b
+        cut_txt += f"<p class=s><b>Mühərrik cədvəli kəsdi:</b> {e(kesilme_metni(cut))}.</p>"
+    dovr_txt = (f" · <b>dövr {dg} gün — rəqəmlər dövr üzrədir, il üzrə deyil</b>" if deyer_yoxla.dovr_ifadesi(dg) else "")
     doc = f"""<!DOCTYPE html><html lang="az"><head><meta charset="utf-8"><title>Voltİz — qısa hesabat ({e(rep['fayl'])})</title>
 <style>@page{{size:A4 landscape;margin:12mm}}body{{font-family:Segoe UI,Arial,sans-serif;color:#12261A;margin:18px;font-size:12.5px}}
 h1{{font-size:19px;margin:0 0 2px}}.s{{color:#5F7A99;margin:2px 0 10px}}table{{border-collapse:collapse;width:100%;margin:6px 0 12px}}
 th,td{{border-bottom:1px solid #DDE6DA;padding:4px 6px;text-align:left;vertical-align:top}}th{{background:#12261A;color:#fff;font-weight:600}}
 td.n{{text-align:right;white-space:nowrap}}h2{{font-size:14px;margin:12px 0 4px}}ul{{margin:4px 0 8px 18px;padding:0}}.box{{background:#EEF3EC;border-radius:10px;padding:8px 12px}}</style></head>
 <body><h1>Voltİz — enerji israfı tapıntıları: qısa hesabat</h1>
-<p class=s>Dataset: <b>{e(rep['fayl'])}</b> · ön yoxlama: <b>{e(str(rep.get('status')))}</b> · hazırlanıb: {e(stamp)} · mühərrik: EnerjiGöz ({voltiz_engine.SOURCE_COMMIT[:7]})</p>
+<p class=s>Dataset: <b>{e(rep['fayl'])}</b> · ön yoxlama: <b>{e(str(rep.get('status')))}</b> · hazırlanıb: {e(stamp)} · mühərrik: EnerjiGöz ({voltiz_engine.SOURCE_COMMIT[:7]}){dovr_txt}</p>
 <table><tr><th>Bina</th><th>Dövr</th><th>Sərfiyyat, kVt·s</th><th>Tapıntı</th><th>İsraf, kVt·s</th><th>Pay</th><th>AZN</th><th>t CO₂</th></tr>{''.join(blocks)}</table>
 <h2>Ən böyük tapıntılar</h2>
 <table><tr><th>№</th><th>Bina</th><th>Dövr</th><th>Günün hissəsi</th><th>Tip</th><th>kVt·s</th><th>AZN</th><th>Əminlik</th></tr>{trs}</table>{cut_txt}
@@ -491,7 +530,7 @@ def run(dataset: str | Path, out_root: Path = OUT_ROOT, stamp: str | None = None
             inp = gdir / f"bina_{sp['no']}.csv"
             precheck.canonical_frame(precheck.building_frame(sheets, sp), sp).to_csv(inp, index=False, encoding="utf-8-sig")
         try:
-            results.append(analyze_building(inp, sp, equipment))
+            results.append(analyze_building(inp, sp, equipment, canonical=not rep["birbasa"]))
         except ingest.DatasetError as exc:
             write_log(out / "run_log.txt", {"status": "XƏTA (oxuma)", "dataset": str(p), "bina": sp["ad"], "xeta": str(exc)})
             raise TeslimError(f"«{sp['ad']}» oxunmadı: {exc}") from exc
@@ -500,6 +539,9 @@ def run(dataset: str | Path, out_root: Path = OUT_ROOT, stamp: str | None = None
     kat = komanda.read_katalog(DATA_DIR)
     all_rows = [r for res in results for r in finding_rows(res, kat)]
     rows, cut = combine(all_rows, len(results))
+    cut["binalar_ad"] = [r["spec"]["ad"] for r in results]  # T31b: mühərrik kəsilməsi (bənd 7)
+    cut["muherrik"] = [{"bina": r["spec"]["ad"], **r["bundle"].engine_cut} for r in results
+                       if r["bundle"].engine_cut and r["bundle"].engine_cut.get("kesildi")]
     xinfo = write_xlsx(out / XLSX_NAME, rows, results, cut, rep)
     write_csv(out / CSV_NAME, rows)
     warns = [w for res in results for w in res.get("xeberdarliq", [])] + xinfo["xeberdarliq"]
@@ -522,6 +564,7 @@ def run(dataset: str | Path, out_root: Path = OUT_ROOT, stamp: str | None = None
         "giris_yolu": "orijinal fayl" if rep["birbasa"] else "kanonik CSV (_giris/)",
         "binalar": "; ".join(f"{r['spec']['ad']}: {len(r['bundle'].findings)} tapıntı, {_n(sum(float(f.waste_kwh) for f in r['bundle'].findings))} kVt·s" for r in results),
         "cedvel_setir": len(rows), "kesildi": cut["kesildi"],
+        "muherrik_kesdi": kesilme_metni(cut) or "yox", "dovr_gun": dovr_gun(results),
         "fayllar": f"{XLSX_NAME} ({', '.join(SHEETS)}), {CSV_NAME}",
         "qenaet_cem_kvts": " / ".join(_n(x) for x in xinfo["qenaet_cem_kwh"]) + " (aşağı / mərkəz / yuxarı)",
         "qenaet_cem_azn": " / ".join(_n(x) for x in xinfo["qenaet_cem_azn"]),

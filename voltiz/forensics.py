@@ -8,10 +8,10 @@ import numpy as np
 import pandas as pd
 
 from .baseline import BaselineModel, WORK_HOURS, assign_regime
-from .config import CO2_KG_PER_KWH  # noqa: F401 — P18: 0.384 kq/kVt·s, mənbə voltiz/config.py-da (geriyə uyğunluq üçün burada da)
+from .config import CO2_KG_PER_KWH, TARIFF_AZN_PER_KWH  # noqa: F401 — P18: 0.384 kq/kVt·s, mənbə voltiz/config.py-da (geriyə uyğunluq üçün burada da)
 from .ingest import BuildingDataset
 
-TARIFF_COMMERCIAL = 0.125
+TARIFF_COMMERCIAL = TARIFF_AZN_PER_KWH  # T31b: config.py (Tarif Şurası 29.12.2024, qeyri-əhali, ƏDV daxil)
 
 FAULT_CATALOG: dict[str, dict[str, Any]] = {
     "CHILLER_DEGRADE": {
@@ -241,6 +241,8 @@ class ForensicsBundle:
     night_cusum: list[dict[str, Any]]
     weekend_stats: dict[str, Any]
     engine: str = "voltiz"  # T11: tapıntıları hansı mühərrik verib (enerjigoz | voltiz)
+    # T31b: mühərrik > 25 tapıntı tapıb kəsibsə {cemi, kesildi, kwh, qayda}; kəsilmə yoxdursa None (TESLIM Metod/Xülasə)
+    engine_cut: dict[str, Any] | None = None
 
     def official_dataframe(self) -> pd.DataFrame:
         """Təşkilatçının 7 sütunlu formatı; ≤ OFFICIAL_MAX_ROWS sətir (run_forensics də məhdudlaşdırır — burada qoruyucu)."""
@@ -1186,9 +1188,14 @@ def _run_forensics_voltiz(bds: BuildingDataset, model: BaselineModel) -> Forensi
     # Dublikat/üst-üstə düşən kiçik gecə sətirlərini təmizlə (məs. CONSTANT və ya CYCLING varsa eyni dövrdəki NIGHT_SCHED silinir)
     filtered = _dedup_candidates(candidates)
 
-    # Xronoloji sırala və <= 25 sətirlə məhdudlaşdır
+    # Xronoloji sırala və <= 25 sətirlə məhdudlaşdır (T31b: kəsilmə məlumatı bundle.engine_cut-da)
+    cut = ({"cemi": len(filtered), "kesildi": len(filtered) - OFFICIAL_MAX_ROWS,
+            "kwh": round(float(sum(float(x["kwh"]) for x in filtered[OFFICIAL_MAX_ROWS:])), 1), "qayda": "namizəd sırası"}
+           if len(filtered) > OFFICIAL_MAX_ROWS else None)
     filtered = sorted(filtered[:OFFICIAL_MAX_ROWS], key=lambda x: (x["start"], 0 if x["part"] == "qeyri-iş günü" else 1))
-    return build_bundle(filtered, hourly, aux, bds)
+    bundle = build_bundle(filtered, hourly, aux, bds)
+    bundle.engine_cut = cut
+    return bundle
 
 
 def build_bundle(filtered: list[dict[str, Any]], hourly: pd.DataFrame, aux: dict[str, Any], bds: BuildingDataset) -> ForensicsBundle:

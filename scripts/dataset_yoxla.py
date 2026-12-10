@@ -19,7 +19,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from voltiz import ingest, precheck  # noqa: E402
+from voltiz import deyer_yoxla, ingest, precheck  # noqa: E402
 
 
 def main() -> int:
@@ -27,9 +27,11 @@ def main() -> int:
     ap.add_argument("dataset")
     ap.add_argument("--json", action="store_true", help="tam hesabatı JSON kimi çap et")
     ap.add_argument("--tarix-formati", default="auto", choices=ingest.DATE_FORMATS, help="Tarix formatı: auto (defolt, avtomatik aşkarlama) | dmy (GG.AA.İİİİ) | mdy (AA/GG/İİİİ) | iso (İİİİ-AA-GG)")
+    deyer_yoxla.add_args(ap)  # T31b
     a, _rest = ap.parse_known_args()  # TESLIM.bat teslim.py-nin arqumentlərini (--equipment …) də ötürür
     if a.tarix_formati != "auto":  # T22
         os.environ[ingest.DATE_FORMAT_ENV] = a.tarix_formati
+    deyer_yoxla.apply_args(a)
     rep = precheck.run(a.dataset)
     print(precheck.to_json(rep) if a.json else precheck.to_markdown(rep))
     if rep.get("xerite"):
@@ -43,9 +45,12 @@ def main() -> int:
 
 def teslim_emri(dataset: str) -> str:
     """T27: hazır əmrdə istifadəçinin verdiyi yol olduğu kimi (məs. «TESLIM.bat gelen\\x.xlsx»), yalnız fayl adı yox.
-    TESLIM.bat yolu tam yola çevirib ötürür — orijinal arqument VOLTIZ_DS_ARG-dadır. Boşluq varsa dırnaqda."""
+    TESLIM.bat yolu tam yola çevirib ötürür — orijinal arqument VOLTIZ_DS_ARG-dadır. Boşluq varsa dırnaqda.
+    T31b: verilmiş flag-lar (--tarix-formati, --vahid, …) əmrdə qalır."""
     arg = os.environ.get("VOLTIZ_DS_ARG") or dataset
-    return f'TESLIM.bat "{arg}"' if " " in arg else f"TESLIM.bat {arg}"
+    flags = deyer_yoxla.active_flags()
+    tail = (" " + " ".join(flags)) if flags else ""
+    return (f'TESLIM.bat "{arg}"' if " " in arg else f"TESLIM.bat {arg}") + tail
 
 
 if __name__ == "__main__":

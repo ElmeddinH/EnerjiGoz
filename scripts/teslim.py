@@ -17,7 +17,7 @@ if hasattr(sys.stdout, "reconfigure"):
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from voltiz import ingest, teslim  # noqa: E402
+from voltiz import deyer_yoxla, ingest, teslim  # noqa: E402
 
 
 def main() -> int:
@@ -27,9 +27,11 @@ def main() -> int:
     ap.add_argument("--out", default=str(ROOT / "teslim"))
     ap.add_argument("--stamp", default=None, help="qovluq adı (defolt: tarix_saat)")
     ap.add_argument("--tarix-formati", default="auto", choices=ingest.DATE_FORMATS, help="Tarix formatı: auto (defolt, avtomatik aşkarlama) | dmy (GG.AA.İİİİ) | mdy (AA/GG/İİİİ) | iso (İİİİ-AA-GG)")
+    deyer_yoxla.add_args(ap)  # T31b: --vahid, --kumulyativ, --temperatur-vahidi, --boslugu-qebul-et
     a = ap.parse_args()
     if a.tarix_formati != "auto":  # T22: ön yoxlama və ingest bu dəyəri mühitdən oxuyur
         os.environ[ingest.DATE_FORMAT_ENV] = a.tarix_formati
+    deyer_yoxla.apply_args(a)
     try:
         res = teslim.run(a.dataset, out_root=Path(a.out), stamp=a.stamp, equipment=a.equipment)
     except teslim.TeslimError as exc:
@@ -42,6 +44,8 @@ def main() -> int:
         print(f"  {m['ad']}: {m['tapinti']} tapıntı, " + f"{m['israf_kvts']:,.0f}".replace(",", " ") + " kVt·s")
     if res["cut"]["kesildi"]:
         print(f"  Cədvəl {teslim.MAX_ROWS} sətrə kəsildi ({res['cut']['kesildi']} sətir) — qayda Metod vərəqində")
+    if teslim.kesilme_metni(res["cut"]):  # T31b
+        print(f"  Mühərrik cədvəli kəsdi: {teslim.kesilme_metni(res['cut'])} — Metod və Xülasə vərəqlərində")
     q = res["qenaet"]
     print("  Qənaət CƏM (aşağı / mərkəz / yuxarı): " + " / ".join(f"{x:,.0f}".replace(",", " ") for x in q["qenaet_cem_kwh"]) + " kVt·s · "
           + " / ".join(f"{x:,.0f}".replace(",", " ") for x in q["qenaet_cem_azn"]) + " AZN")

@@ -11,7 +11,7 @@ import time
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from voltiz import baseline, exporter, forensics, ingest, mv_esco  # noqa: E402
+from voltiz import baseline, deyer_yoxla, exporter, forensics, ingest, mv_esco  # noqa: E402
 
 
 def _mensubiyyet(n: int) -> str:
@@ -39,9 +39,11 @@ def main() -> None:
     ap.add_argument("--area", type=float, default=None, help="Sahə (m²)")
     ap.add_argument("--out", default="exports", help="Çıxış qovluğu")
     ap.add_argument("--tarix-formati", default="auto", choices=ingest.DATE_FORMATS, help="Tarix formatı: auto (defolt, avtomatik aşkarlama) | dmy (GG.AA.İİİİ) | mdy (AA/GG/İİİİ) | iso (İİİİ-AA-GG)")
+    deyer_yoxla.add_args(ap)  # T31b: --vahid, --kumulyativ, --temperatur-vahidi, --boslugu-qebul-et
     args = ap.parse_args()
     if args.tarix_formati != "auto":  # T22: ingest bu dəyəri mühitdən oxuyur
         os.environ[ingest.DATE_FORMAT_ENV] = args.tarix_formati
+    deyer_yoxla.apply_args(args)
 
     t0 = time.time()
     try:
@@ -50,8 +52,15 @@ def main() -> None:
         # T9: aydın Azərbaycanca mesaj, traceback yox
         print(f"XƏTA: {exc}", file=sys.stderr)
         sys.exit(2)
+    block = [w for w in bds.data_warnings if w.get("code") in deyer_yoxla.BLOCKING]
     for w in bds.data_warnings:
-        print(f"XƏBƏRDARLIQ: {w['text']}")
+        if w not in block:
+            print(f"XƏBƏRDARLIQ: {w['text']}")
+    if block:  # T31b: səssiz yanlış → XƏTA + hazır əmr (TESLIM ön yoxlaması ilə eyni qayda)
+        for w in block:
+            alt = f" və ya {deyer_yoxla.hazir_emr(args.dataset, w['alt'], cli=True)}" if w.get("alt") else ""
+            print(f"XƏTA: {w['text']}.\n  Hazır əmr: {deyer_yoxla.hazir_emr(args.dataset, w['flag'], cli=True)}{alt}", file=sys.stderr)
+        sys.exit(2)
     stages = {"oxuma": time.time() - t0}  # T15-1: mərhələ vaxtları (final məşqi üçün)
     t = time.time()
     model = baseline.fit_baseline(bds.df)

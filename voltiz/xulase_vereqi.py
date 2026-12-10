@@ -1,6 +1,7 @@
 """Excel "Xülasə" vərəqi: KPI-lar (tapıntı sayı, itki kVt·s və %, AZN, CO₂) + Pareto ilk 3 + openpyxl-in doğma bar qrafiki.
 
-`meta` (hamısı opsionaldır): {"obyekt": "A binası", "illik_kwh": 1 200 000, "tarif": 0.125}.
+`meta` (hamısı opsionaldır): {"obyekt": "A binası", "illik_kwh": 1 200 000, "tarif": 0.125, "dovr_gun": 365, "kesilme": "…"}.
+T31b: dovr_gun < 330 → «illik» əvəzinə «dövr üzrə (N gün)» (rəqəm çevrilmir); kesilme — >25 tapıntı kəsilməsinin dürüst mətni.
 `illik_kwh` yoxdursa faiz "—" göstərilir. Tarif yoxdursa `forensics.TARIFF_COMMERCIAL`; CO₂ — `config.CO2_KG_PER_KWH`.
 """
 from __future__ import annotations
@@ -12,6 +13,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 
 from .config import CO2_KG_PER_KWH
 from .forensics import TARIFF_COMMERCIAL
+from .deyer_yoxla import dovr_ifadesi
 from .izah import _get, num, tip_adi
 
 SHEET = "Xülasə"
@@ -41,6 +43,7 @@ def xulase_hesabla(tapintilar: list[Any] | None, meta: dict[str, Any] | None = N
         "pct": toplam / illik * 100.0 if illik and illik > 0 else None,
         "azn": toplam * tarif, "co2": toplam * CO2_KG_PER_KWH / 1000.0,
         "top": top, "obyekt": str(meta.get("obyekt") or "").strip(), "tarif": tarif,
+        "dovr": dovr_ifadesi(meta.get("dovr_gun")), "kesilme": str(meta.get("kesilme") or "").strip(),
     }
 
 
@@ -54,7 +57,7 @@ def xulase_vereqi_yaz(wb: Any, tapintilar: list[Any] | None, meta: dict[str, Any
     for r, (k, v, fmt) in enumerate([
         ("Tapıntı sayı", h["say"], "0"),
         ("İtki, kVt·s", h["kwh"], "#,##0"),
-        ("İtki, illik sərfiyyatın %-i", h["pct"] if h["pct"] is not None else _DASH, "0.0"),
+        (f"İtki, {h['dovr'] or 'illik'} sərfiyyatın %-i", h["pct"] if h["pct"] is not None else _DASH, "0.0"),
         (f"İtki, AZN (tarif {h['tarif']:g})", h["azn"], "#,##0"),
         (f"CO₂, t (əmsal {CO2_KG_PER_KWH:g} kq/kVt·s)", h["co2"], "#,##0.0"),
     ], 3):
@@ -62,6 +65,9 @@ def xulase_vereqi_yaz(wb: Any, tapintilar: list[Any] | None, meta: dict[str, Any
         c = ws.cell(r, 2, round(v, 2) if isinstance(v, float) else v)
         c.number_format = fmt
         c.alignment = Alignment(horizontal="right")
+    if h["kesilme"]:  # T31b: mühərrik > 25 tapıntını kəsibsə — dürüst say
+        ws["A8"] = f"Cədvəl kəsilib: {h['kesilme']}"
+        ws["A8"].font = Font(italic=True, color="B8502F")
     if not h["say"]:
         ws["A9"] = "Anomaliya aşkarlanmadı"
         ws["A9"].font = Font(bold=True, color="2E7D4F")

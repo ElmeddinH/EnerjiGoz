@@ -75,7 +75,7 @@
     input.value = "";
     send.disabled = true;
     var wait = add("b", "…");
-    fetch("/api/sual", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sual: q }) })
+    fetch("/api/sual", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sual: q, menbe: "audit" }) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (x) {
         wait.remove();
@@ -86,7 +86,7 @@
       .then(function () { send.disabled = false; input.focus(); });
   }
 
-  ["Neçə tapıntı var?", "Ən böyük israf hansıdır?", "Kim nə etməli?", "Neçə manat?"].forEach(function (h) {
+  ["Neçə tapıntı var?", "Ən böyük israf hansıdır?", "Gecə israfı nə qədərdir?", "Səbəb nədir?", "Neçə manat?"].forEach(function (h) {
     var b = el("button", { type: "button" }, h);
     b.addEventListener("click", function () { ask(h); });
     hints.appendChild(b);
@@ -95,7 +95,7 @@
   fab.addEventListener("click", function () {
     panel.classList.toggle("open");
     if (panel.classList.contains("open")) {
-      if (!log.childNodes.length) add("b", "Salam! Son təhlilin nəticəsi (tapıntılar, qənaət) haqqında soruş.");
+      if (!log.childNodes.length) add("b", "Salam! Münsiflərə təhvil verilmiş tapıntılar (25 sətir) haqqında soruş: ən böyük israf, gecə/axşam/qeyri-iş günü, tarix (məs. 25.09), səbəb, manat.");
       input.focus();
     }
   });

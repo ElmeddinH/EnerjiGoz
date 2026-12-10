@@ -288,9 +288,64 @@ def fold(text: str) -> str:
     return norm_text(text).translate(_FOLD)
 
 
+# demo-11: günün hissəsi, səbəb və tarix sualları (cədvəldəki sətirlərdən, yeni rəqəm hesablanmır — yalnız cəm)
+def _rows_pos(ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    return [r for r in ctx.get("Tapıntılar", []) if isinstance(r.get("Artıq kVt·s"), (int, float)) and r.get("Artıq kVt·s", 0) > 0]
+
+
+def answer_part(ctx: dict[str, Any], part: str) -> str:
+    rows = sorted([r for r in _rows_pos(ctx) if norm_text(str(r.get("Günün hissəsi", ""))) == norm_text(part)],
+                  key=lambda r: -r["Artıq kVt·s"])
+    if not rows:
+        return f"Cədvəldə «{part}» hissəsinə aid tapıntı yoxdur."
+    tot = sum(r["Artıq kVt·s"] for r in rows)
+    top = "; ".join(f"{_label(r)} {_period(r)} — {_n(r['Artıq kVt·s'])} kVt·s" for r in rows[:3])
+    return f"«{part}» üzrə {len(rows)} tapıntı, cəmi {_n(tot)} kVt·s. Ən böyükləri: {top}."
+
+
+def answer_cause(ctx: dict[str, Any]) -> str:
+    rows = sorted(_rows_pos(ctx), key=lambda r: -r["Artıq kVt·s"])[:3]
+    if not rows:
+        return "Tapıntı yoxdur: əhəmiyyətli israf aşkarlanmadı."
+    lines = [f"{_label(r)} ({_n(r['Artıq kVt·s'])} kVt·s): {_short(r.get('Ehtimal olunan səbəb', '—'))}" for r in rows]
+    return "Ən böyük 3 tapıntının ehtimal olunan səbəbi (fərziyyə, yalnız baş sayğacdan):\n" + "\n".join(lines)
+
+
+_DATE_Q = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b|\b(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?\b")
+
+
+def answer_date(ctx: dict[str, Any], question: str) -> str | None:
+    m = _DATE_Q.search(question)
+    if not m:
+        return None
+    if m.group(1):
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    else:
+        d, mo, y = int(m.group(4)), int(m.group(5)), int(m.group(6) or 2025)
+    if not (1 <= mo <= 12 and 1 <= d <= 31):
+        return None
+    key = f"{y:04d}-{mo:02d}-{d:02d}"
+    hit = [r for r in _rows_pos(ctx) if str(r.get("Başlanğıc", ""))[:10] <= key <= str(r.get("Son", ""))[:10]]
+    if not hit:
+        return f"{d:02d}.{mo:02d}.{y} tarixini əhatə edən tapıntı cədvəldə yoxdur."
+    return f"{d:02d}.{mo:02d}.{y} tarixini əhatə edən tapıntılar:\n" + "\n".join(
+        f"{_label(r)} {_period(r)}, {r.get('Günün hissəsi', '—')}: {_n(r['Artıq kVt·s'])} kVt·s — {_short(r.get('Ehtimal olunan səbəb', '—'), 120)}"
+        for r in sorted(hit, key=lambda r: -r["Artıq kVt·s"])[:5])
+
+
+PARTS: list[tuple[tuple[str, ...], str]] = [
+    (("gece",), "gecə"),
+    (("axsam",), "axşam"),
+    (("seher tezden", "seher"), "səhər tezdən"),
+    (("is saat",), "iş saatları"),
+    (("qeyri-is", "qeyri is", "hefte sonu", "heftesonu", "senbe", "bazar gun", "bayram"), "qeyri-iş günü"),
+    (("butun gun",), "bütün gün"),
+]
+
 INTENTS: list[tuple[str, tuple[str, ...], Any]] = [
     # sıra vacibdir: «ən böyük israf neçə manat» → ən böyük (cavabda AZN var)
     ("en_boyuk", ("en boyuk", "en cox", "ilk sirada", "baslica", "esas israf"), answer_biggest),
+    ("sebeb", ("sebeb", "niye", "niye "), answer_cause),
     ("kim", ("kim ", "kime", "ne etmeli", "ne edim", "ne edek", "mesul", "ilk addim", "hansi addim", "tovsiye"), answer_who),
     ("manat", ("manat", "azn", "qenaet", "pul", "xerc", "deyer", "ne qeder"), answer_money),
     ("say", ("nece tapinti", "tapinti say", "nece hal", "nece anomaliya", "nece israf", "nece setir", "say "), answer_count),
@@ -299,6 +354,12 @@ INTENTS: list[tuple[str, tuple[str, ...], Any]] = [
 
 def offline_answer(question: str, ctx: dict[str, Any]) -> str:
     q = " " + fold(question) + " "
+    dated = answer_date(ctx, question)
+    if dated:
+        return dated
+    for keys, part in PARTS:
+        if any(k in q for k in keys):
+            return answer_part(ctx, part)
     for _name, keys, fn in INTENTS:
         if any(k in q for k in keys):
             return fn(ctx)
@@ -390,6 +451,17 @@ async def api_sual(request: Any) -> Any:
     q = str((body or {}).get("sual") or "").strip()
     if not q:
         return JSONResponse({"error": "Sual boşdur."}, status_code=400)
+    if str((body or {}).get("menbe") or "") == "audit":  # demo-11: təhvil cədvəli (audit modulu)
+        from . import tehvil
+        data = tehvil.load()
+        if data.get("mövcud"):
+            def work_audit() -> dict[str, Any]:
+                return {**ask(q, tehvil.chat_context(data)), "teslim": "audit"}
+            try:
+                return JSONResponse(await run_in_threadpool(work_audit))
+            except Exception as exc:
+                LOG.warning("sual xətası (audit): %s", type(exc).__name__)
+                return JSONResponse({"error": "Təhvil cədvəli oxunmadı."}, status_code=500)
     d = resolve_teslim((body or {}).get("teslim"))
     if d is None:
         return JSONResponse({"cavab": NO_RESULT, "rejim": MODE_OFFLINE, "teslim": None})

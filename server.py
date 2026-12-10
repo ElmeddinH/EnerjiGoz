@@ -25,7 +25,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 import uvicorn
 
-from voltiz import baseline, bina_qur, chat, exporter, forensics, ingest, komanda, live, mv_esco, portfel, storage, telegram_gateway, twin
+from voltiz import baseline, bina_qur, chat, exporter, forensics, ingest, komanda, live, mv_esco, portfel, storage, tehvil, telegram_gateway, twin
 from voltiz import engine as voltiz_engine
 
 ROOT = Path(__file__).resolve().parent
@@ -900,6 +900,7 @@ routes = [
     Route("/", index_page, methods=["GET"]),
     Route("/api/health", api_health, methods=["GET"]),
     Route("/api/sual", chat.api_sual, methods=["POST"]),  # T33-lite: «Voltİz-dən soruş»
+    Route("/api/tehvil", tehvil.api_tehvil, methods=["GET"]),  # demo-11: təhvil cədvəli (audit modulu, yalnız oxu)
     Route("/api/kor-test", api_kor_test, methods=["GET"]),
     Route("/api/client-log", api_client_log, methods=["POST"]),
     Route("/api/workspaces", api_list_workspaces, methods=["GET"]),

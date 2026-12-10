@@ -101,6 +101,25 @@
           </div>
           <div class="data-warn-band" id="wbDataWarnings" role="status" hidden></div>
 
+          <!-- demo-11: təhvil verilmiş rəsmi cədvəl — audit modulu (enerjigoz_v3), GET /api/tehvil -->
+          <div class="panel tehvil-panel" id="wbTehvilPanel" hidden>
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Münsiflərə təhvil verilmiş tapıntılar <span class="tehvil-badge">AUDİT MODULU</span></h2>
+                <p class="panel-subtitle" id="wbTehvilSub">Yeni dataset (v3) · rəsmi 7 sütunlu cədvəl</p>
+              </div>
+              <div class="tehvil-kpis" id="wbTehvilKpis"></div>
+            </div>
+            <div class="tehvil-parts" id="wbTehvilParts"></div>
+            <div class="table-wrap tehvil-wrap">
+              <table class="data-table" id="wbTehvilTable">
+                <thead><tr><th>№</th><th>Dövr</th><th>Günün hissəsi</th><th>Artıq, kVt·s</th><th>Ehtimal olunan səbəb</th><th>Sübut</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p class="tehvil-note">Mənbə: <code>enerjigoz_v3\netice\Tapintilar_cedveli_KhanVision.xlsx</code> — rəqəmlər fayldan olduğu kimi göstərilir. Səbəb fərziyyədir (yalnız baş sayğac).</p>
+          </div>
+
           <!-- F1: canlı sayğac axını (POST /api/workspaces/{id}/live) -->
           <div class="panel live-panel" id="wbLivePanel">
             <div class="live-idle" id="wbLiveIdle"><span class="live-idle-dot"></span>Canlı axın: gözlənilir</div>
@@ -755,6 +774,7 @@
   </div>
   <div id="voltizChat"></div>
   <script src="/static/app.js?v=46"></script>
-  <script src="/static/chat.js?v=1"></script>
+  <script src="/static/chat.js?v=2"></script>
+  <script src="/static/tehvil.js?v=1"></script>
 </body>
 </html>

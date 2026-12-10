@@ -712,3 +712,19 @@ html.fs-lock, body.fs-lock { overflow: hidden !important; }
 .mode-sade .tv-card .tv-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mode-sade .tv-more[open] .tv-clamp, .mode-sade .tv-card:hover .tv-clamp { -webkit-line-clamp: unset; }
 .mode-sade .tv-row { grid-template-columns: 96px 1fr; padding: 4px 0; }
+
+/* demo-11 (İlkinin rəyi): Sadə rejimdə Forensika və 3D yığcam — texniki detallar yalnız Ətraflıda. Heç nə silinmir.
+   «SİMULYASİYA» nişanları (qayda 7) hər iki rejimdə qalır. */
+.mode-sade #fdPhysBanner .fr-adv { display: none !important; }
+.mode-sade #fdPhysBanner .fr-evid > span:last-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mode-sade #fdPhysBanner .fr-evid:hover > span:last-child { -webkit-line-clamp: unset; }
+.mode-sade #forensicDetailPanel .chart-cap span { display: none; }
+.mode-sade #forensicDetailPanel .grid-2 { grid-template-columns: 1fr; }
+.mode-sade #forensicDetailPanel .grid-2 > div:has(#chartFdScatter),
+.mode-sade #forensicDetailPanel > div:has(#fdChecklistBox),
+.mode-sade #view-forensics .panel:has(#chartCoolingDrift),
+.mode-sade #view-forensics .panel:has(#auxDiagToggle) { display: none !important; }
+.mode-sade #twinProvLegend,
+.mode-sade #whatifCard, .mode-sade #g14Card, .mode-sade #normPanelCard, .mode-sade #sensorPlanCard,
+.mode-sade #view-twin .panel:has(#chartTwinProfile),
+.mode-sade #view-twin .panel:has(#twinEquipTable) { display: none !important; }

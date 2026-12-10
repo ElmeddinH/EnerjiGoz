@@ -1467,12 +1467,12 @@
         <div class="mini-stat"><span>Məsul</span><b class="owner">${esc(displayOwner(f.no, f.owner))}</b></div>`;
     }
     $("#fdPhysBanner").innerHTML = `
-      <div class="fact-row"><span class="fact-tag">Sübut</span><span>${esc(f.evidence_text)}</span></div>
-      ${(f.related || []).filter((r) => r.merged_kwh != null).length ? `<div class="fact-row"><span class="fact-tag">Daxil edilən kiçik tapıntı</span><span>${f.related.filter((r) => r.merged_kwh != null).map((r) => `${esc(codeLabel(r.code))} (${fmtDay(r.start)} – ${fmtDay(r.end)}), ${fmtNum(r.merged_kwh)} kVt·s — saatlarının ${fmtNum(r.cover_pct)}%-i bu tapıntının içindədir`).join("; ")}; kVt·s buraya əlavə edildi, ayrıca sətir deyil</span></div>` : ""}
-      ${(f.related || []).filter((r) => !r.overlap_hours && r.merged_kwh == null).length ? `<div class="fact-row"><span class="fact-tag">Əlaqəli səbəb</span><span>${f.related.filter((r) => !r.overlap_hours && r.merged_kwh == null).map((r) => `${esc(codeLabel(r.code))} (${fmtDay(r.start)} – ${fmtDay(r.end)})`).join("; ")} — eyni epizodu başqa detektor da tutub; kVt·s burada bir dəfə sayılıb</span></div>` : ""}
-      ${(f.related || []).filter((r) => r.overlap_hours).length ? `<div class="fact-row"><span class="fact-tag">Üst-üstə düşən saatlar</span><span>${f.related.filter((r) => r.overlap_hours).map((r) => `${fmtNum(r.overlap_hours)} saat (${fmtNum(r.overlap_kwh)} kVt·s) — ${esc(codeLabel(r.code))} (${fmtDay(r.start)} – ${fmtDay(r.end)})${r.kept_kwh ? `; ${fmtNum(r.kept_kwh)} kVt·s burada qaldı (ölçülən artıq o tapıntının payından çoxdur)` : ""}`).join("; ")} tapıntısında sayılıb, buradan çıxıldı (saatın cəmi ölçülən artıqdan çox deyil)</span></div>` : ""}
-      <div class="fact-row"><span class="fact-tag">Miqyas</span><span>${esc(f.physical_equiv)}</span></div>
-      <div class="fact-row"><span class="fact-tag fix">Nə etməli</span><span>${esc(f.guardrail)}</span></div>
+      <div class="fact-row fr-evid"><span class="fact-tag">Sübut</span><span>${esc(f.evidence_text)}</span></div>
+      ${(f.related || []).filter((r) => r.merged_kwh != null).length ? `<div class="fact-row fr-adv"><span class="fact-tag">Daxil edilən kiçik tapıntı</span><span>${f.related.filter((r) => r.merged_kwh != null).map((r) => `${esc(codeLabel(r.code))} (${fmtDay(r.start)} – ${fmtDay(r.end)}), ${fmtNum(r.merged_kwh)} kVt·s — saatlarının ${fmtNum(r.cover_pct)}%-i bu tapıntının içindədir`).join("; ")}; kVt·s buraya əlavə edildi, ayrıca sətir deyil</span></div>` : ""}
+      ${(f.related || []).filter((r) => !r.overlap_hours && r.merged_kwh == null).length ? `<div class="fact-row fr-adv"><span class="fact-tag">Əlaqəli səbəb</span><span>${f.related.filter((r) => !r.overlap_hours && r.merged_kwh == null).map((r) => `${esc(codeLabel(r.code))} (${fmtDay(r.start)} – ${fmtDay(r.end)})`).join("; ")} — eyni epizodu başqa detektor da tutub; kVt·s burada bir dəfə sayılıb</span></div>` : ""}
+      ${(f.related || []).filter((r) => r.overlap_hours).length ? `<div class="fact-row fr-adv"><span class="fact-tag">Üst-üstə düşən saatlar</span><span>${f.related.filter((r) => r.overlap_hours).map((r) => `${fmtNum(r.overlap_hours)} saat (${fmtNum(r.overlap_kwh)} kVt·s) — ${esc(codeLabel(r.code))} (${fmtDay(r.start)} – ${fmtDay(r.end)})${r.kept_kwh ? `; ${fmtNum(r.kept_kwh)} kVt·s burada qaldı (ölçülən artıq o tapıntının payından çoxdur)` : ""}`).join("; ")} tapıntısında sayılıb, buradan çıxıldı (saatın cəmi ölçülən artıqdan çox deyil)</span></div>` : ""}
+      <div class="fact-row fr-adv"><span class="fact-tag">Miqyas</span><span>${esc(f.physical_equiv)}</span></div>
+      <div class="fact-row fr-adv"><span class="fact-tag fix">Nə etməli</span><span>${esc(f.guardrail)}</span></div>
     `;
     renderTovsiye(f);
 

@@ -5,8 +5,8 @@
    məs.: `TESLIM.bat Dataset_2025_ENERGY_AI_HACKATHON_v3.xlsx --equipment Avadanliqlar_Uzre_Illik_Istehlak_2025_v3.xlsx`
 3. **Nümayiş (veb iş masası):** `NUMAYIS_BASLAT.bat teslim\<tarix_saat>` → brauzer `http://127.0.0.1:8091`.
 
-**Təhvil faylı:** `teslim\<tarix_saat>\tapintilar_resmi_KhanVision.xlsx` / `.csv` — texniki tapşırığın formatı, dəqiq 7 sütun
-(№, Başlanğıc tarixi, Son tarix, Günün hissəsi, Artıq istehlak kVt·saat, Ehtimal olunan səbəb, Sübut (qısa)), ən çox 25 sətir.
+**Hakatona TƏHVİL edilən cədvəl:** `enerjigoz_v3\netice\Tapintilar_cedveli_KhanVision.xlsx` (25 sətir).
+Voltİz TESLIM-in öz çıxışı (`teslim\<tarix>\tapintilar_resmi_KhanVision.xlsx`) platformanın müstəqil analizidir.
 Ətraflı (5 vərəq: Tapıntılar, Qənaət, Xülasə, Metod, Dataset keyfiyyəti): `tapintilar_KhanVision.xlsx`.
 
 Rəsmi tapıntılar cədvəli (v3): `enerjigoz_v3\netice\Tapintilar_cedveli_KhanVision.xlsx` (yaradılması: `enerjigoz_v3\README.md`).

@@ -64,6 +64,8 @@ HEADER = dict(zip(COLS[:7], OFFICIAL_COLS))  # Başlanğıc → Başlanğıc tar
 OUT_COLS = [HEADER.get(c, c) for c in COLS]
 COL_BINA_NO = "Bina daxili №"  # yalnız bir neçə bina / kəsmə olanda (№ = ümumi sıra)
 XLSX_NAME, CSV_NAME = "tapintilar_KhanVision.xlsx", "tapintilar_KhanVision.csv"
+# T37: rəsmi təhvil faylları — DƏQİQ 7 sütun (texniki tapşırıq §4), Tapıntılar-ın ilk 7 sütunu, eyni sətir/rəqəm
+RESMI_XLSX, RESMI_CSV = "tapintilar_resmi_KhanVision.xlsx", "tapintilar_resmi_KhanVision.csv"
 SHEETS = ["Tapıntılar", "Qənaət", "Xülasə", "Metod", "Dataset keyfiyyəti"]
 DASH = "—"
 
@@ -518,6 +520,27 @@ def _qoruyucu_yaz(ws: Any, results: list[dict[str, Any]]) -> None:
             ws.cell(ws.max_row, c).alignment = Alignment(vertical="top", wrap_text=True)
 
 
+def resmi_values(rows: list[dict[str, Any]]) -> list[list[Any]]:
+    """T37: Tapıntılar-ın ilk 7 sütunu (№ = ümumi sıra, bir neçə bina olanda da)."""
+    return [v[:7] for v in table_values(rows)]
+
+
+def write_resmi(xlsx_path: Path, csv_path: Path, rows: list[dict[str, Any]]) -> None:
+    """T37: təşkilatçının formatı — 1 vərəq «Tapıntılar», dəqiq 7 sütun; CSV UTF-8 BOM, eyni 7 sütun."""
+    vals = resmi_values(rows)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Tapıntılar"
+    _sheet(ws, OFFICIAL_COLS, vals, widths={1: 5, 2: 14, 3: 12, 4: 15, 5: 14, 6: 60, 7: 80}, wrap_from=6)
+    for r in range(2, len(vals) + 2):
+        ws.cell(r, 5).number_format = "#,##0"
+    ws.freeze_panes = "A2"
+    buf = io.BytesIO()
+    wb.save(buf)
+    xlsx_path.write_bytes(buf.getvalue())
+    pd.DataFrame(vals, columns=OFFICIAL_COLS).to_csv(csv_path, index=False, sep=",", decimal=".", encoding="utf-8-sig")
+
+
 def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
     pd.DataFrame(table_values(rows), columns=table_cols(rows)).to_csv(path, index=False, sep=",", decimal=".", encoding="utf-8-sig")
 
@@ -613,6 +636,7 @@ def run(dataset: str | Path, out_root: Path = OUT_ROOT, stamp: str | None = None
                        if r["bundle"].engine_cut and r["bundle"].engine_cut.get("kesildi")]
     xinfo = write_xlsx(out / XLSX_NAME, rows, results, cut, rep)
     write_csv(out / CSV_NAME, rows)
+    write_resmi(out / RESMI_XLSX, out / RESMI_CSV, rows)  # T37
     warns = ([w for res in results for w in res.get("xeberdarliq", [])] + xinfo["xeberdarliq"] + qoruyucu_xeberdarliq(results)  # T32 Q1
              + deyer_xeberdarliqlari(rep))  # T31c-b
     write_html(out / "qisa_hesabat.html", rows, results, cut, rep, started)
@@ -635,7 +659,7 @@ def run(dataset: str | Path, out_root: Path = OUT_ROOT, stamp: str | None = None
         "binalar": "; ".join(f"{r['spec']['ad']}: {len(r['bundle'].findings)} tapıntı, {_n(sum(float(f.waste_kwh) for f in r['bundle'].findings))} kVt·s" for r in results),
         "cedvel_setir": len(rows), "kesildi": cut["kesildi"],
         "muherrik_kesdi": kesilme_metni(cut) or "yox", "dovr_gun": dovr_gun(results),
-        "fayllar": f"{XLSX_NAME} ({', '.join(SHEETS)}), {CSV_NAME}",
+        "fayllar": f"{XLSX_NAME} ({', '.join(SHEETS)}), {CSV_NAME}; rəsmi (7 sütun): {RESMI_XLSX}, {RESMI_CSV}",
         "qenaet_cem_kvts": " / ".join(_n(x) for x in xinfo["qenaet_cem_kwh"]) + " (aşağı / mərkəz / yuxarı)",
         "qenaet_cem_azn": " / ".join(_n(x) for x in xinfo["qenaet_cem_azn"]),
         **version_info(),

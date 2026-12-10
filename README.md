@@ -1,3 +1,16 @@
+## İşə salma (3 addım)
+
+1. **Quraşdırma (bir dəfə, internetsiz):** `QURASDIRMA_OFLAYN.bat` (Python 3.12 əvvəlcədən quraşdırılmalıdır).
+2. **Tapıntılar:** `TESLIM.bat <dataset.xlsx> --equipment <avadanlıq.xlsx>`
+   məs.: `TESLIM.bat Dataset_2025_ENERGY_AI_HACKATHON_v3.xlsx --equipment Avadanliqlar_Uzre_Illik_Istehlak_2025_v3.xlsx`
+3. **Nümayiş (veb iş masası):** `NUMAYIS_BASLAT.bat teslim\<tarix_saat>` → brauzer `http://127.0.0.1:8091`.
+
+**Təhvil faylı:** `teslim\<tarix_saat>\tapintilar_resmi_KhanVision.xlsx` / `.csv` — texniki tapşırığın formatı, dəqiq 7 sütun
+(№, Başlanğıc tarixi, Son tarix, Günün hissəsi, Artıq istehlak kVt·saat, Ehtimal olunan səbəb, Sübut (qısa)), ən çox 25 sətir.
+Ətraflı (5 vərəq: Tapıntılar, Qənaət, Xülasə, Metod, Dataset keyfiyyəti): `tapintilar_KhanVision.xlsx`.
+
+---
+
 # Voltİz Enterprise — Enerji Forensikası, Rəqəmsal Əkiz & IPMVP M&V İş Masası
 
 **Voltİz Enterprise** dövlət və kommersiya binalarının saatlıq elektrik sayğac məlumatları üzərində qurulmuş **100% oflayn (on-prem)** analitik enerji iş masası, 6-detektorlu nasazlıq forensikası və **IPMVP Seçim C / ASHRAE Guideline 14** qənaət təsdiqləmə (M&V) sistemidir.

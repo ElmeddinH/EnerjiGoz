@@ -36,7 +36,7 @@ class TestTeslimYoxla(unittest.TestCase):
 
     def test_A_sifir_xeta(self) -> None:
         y = ty.check(self.out, self.out / ty.XLSX_NAME)
-        self.assertEqual(len(y.items), 11)
+        self.assertEqual(len(y.items), 12)  # T37: 12 — rəsmi fayl (7 sütun)
         self.assertEqual(y.errors(), 0, y.items)
         self.assertIn("7.83%", dict((no, sb) for no, _, _, sb in y.items)["5"])
         self.assertEqual(ty.main([str(self.out)]), 0)
@@ -71,7 +71,9 @@ class TestTeslimYoxla(unittest.TestCase):
         wb.save(bad / ty.XLSX_NAME)
         y = ty.check(bad, bad / ty.XLSX_NAME)
         self.assertEqual(self._status(y)["8"], ty.WARN)
-        self.assertEqual(y.errors(), 0)
+        # T37: yalnız ətraflı xlsx dəyişdi → rəsmi fayl onunla eyni deyil (12 XƏTA), başqa XƏTA yoxdur
+        self.assertEqual(self._status(y)["12"], ty.ERR)
+        self.assertEqual(y.errors(), 1)
 
 
 if __name__ == "__main__":

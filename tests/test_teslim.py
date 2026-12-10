@@ -351,6 +351,23 @@ class TestTeslimA(unittest.TestCase):
         self.assertEqual(round(q["qenaet_cem_azn"][0]), round(sc["konservativ"]["total_azn"]))
         self.assertEqual(round(q["qenaet_cem_azn"][2]), round(sc["baza"]["total_azn"]))
 
+    def test_resmi_fayllar_deqiq_7_sutun(self) -> None:
+        """T37: tapintilar_resmi_KhanVision.xlsx (1 vərəq) + .csv (BOM) — dəqiq 7 sütun, sətirlər = Tapıntılar-ın ilk 7 sütunu."""
+        import openpyxl
+        wb = openpyxl.load_workbook(self.out / teslim.RESMI_XLSX)
+        self.assertEqual(wb.sheetnames, ["Tapıntılar"])
+        wb.close()
+        x = pd.read_excel(self.out / teslim.RESMI_XLSX, sheet_name="Tapıntılar")
+        c = pd.read_csv(self.out / teslim.RESMI_CSV, encoding="utf-8-sig")
+        self.assertTrue((self.out / teslim.RESMI_CSV).read_bytes().startswith(b"\xef\xbb\xbf"))
+        full = pd.read_excel(self.out / teslim.XLSX_NAME, sheet_name="Tapıntılar").iloc[:, :7]
+        for df in (x, c):
+            self.assertEqual(list(df.columns), teslim.OFFICIAL_COLS)
+            self.assertEqual(len(df.columns), 7)
+            pd.testing.assert_frame_equal(df.astype(str), full.astype(str), check_dtype=False)
+        self.assertEqual(len(x), 7)
+        self.assertEqual(int(x["Artıq istehlak, kVt·saat"].sum()), int(full["Artıq istehlak, kVt·saat"].sum()))
+
     def test_maks_olculen_artiqdan_boyuk_deyil(self) -> None:
         """T21 BUG-5 (P24): maks = max(min(paylanmış israf, max(0, sayğac − baza))); A №1 6.8 / 67.0 → 6.8 / 14.8. kVt·s dəyişmir."""
         tab = pd.read_excel(self.out / teslim.XLSX_NAME, sheet_name="Tapıntılar")

@@ -29,6 +29,7 @@ if hasattr(sys.stdout, "reconfigure"):
 OK, WARN, ERR = "OK", "XƏBƏRDARLIQ", "XƏTA"
 XLSX_NAME = "tapintilar_KhanVision.xlsx"
 CSV_NAME = "tapintilar_KhanVision.csv"
+RESMI_XLSX, RESMI_CSV = "tapintilar_resmi_KhanVision.xlsx", "tapintilar_resmi_KhanVision.csv"  # T37
 SHEETS = ["Tapıntılar", "Qənaət", "Xülasə", "Metod", "Dataset keyfiyyəti"]
 # T36: texniki tapşırığın §4 «Tapıntılar cədvəlinin formatı» — ilk 7 sütun dəqiq bu ad və sırada
 BRIEF_COLS = ["№", "Başlanğıc tarixi", "Son tarix", "Günün hissəsi", "Artıq istehlak, kVt·saat", "Ehtimal olunan səbəb", "Sübut (qısa)"]
@@ -299,6 +300,41 @@ def check(folder: Path, xlsx: Path) -> Yoxlama:
         dirty = "commit olunmamış" in log
         y.add("11", "run_log", *_worst(pr, f"git_commit {m.group(1)[:10] if m else '?'}"
                                        + (" (+ commit olunmamış dəyişikliklər)" if dirty else "") + ", XƏTA yoxdur"))
+
+    # 12. T37: rəsmi təhvil faylları — dəqiq 7 sütun, sətirlər = Tapıntılar-ın ilk 7 sütunu
+    def norm(v: Any) -> str:
+        x = _num(v)
+        return f"{x:g}" if x is not None and not isinstance(v, bool) else str(v if v is not None else "").strip()
+
+    want = [[norm(c) for c in r[:7]] for r in rows]
+    pr = []
+    rx, rc = folder / RESMI_XLSX, folder / RESMI_CSV
+    for f in (rx, rc):
+        if not f.exists():
+            pr.append((ERR, f"{f.name} yoxdur"))
+    if rx.exists():
+        rwb = openpyxl.load_workbook(rx, read_only=True, data_only=True)
+        try:
+            if rwb.sheetnames != ["Tapıntılar"]:
+                pr.append((ERR, f"{RESMI_XLSX}: vərəqlər {rwb.sheetnames}, gözlənilən ['Tapıntılar']"))
+            rh, rr = _rows(rwb[rwb.sheetnames[0]])
+        finally:
+            rwb.close()
+        if rh != BRIEF_COLS:
+            pr.append((ERR, f"{RESMI_XLSX}: başlıq {rh}, gözlənilən dəqiq {BRIEF_COLS}"))
+        if [[norm(c) for c in r] for r in rr] != want:
+            pr.append((ERR, f"{RESMI_XLSX}: sətirlər Tapıntılar-ın ilk 7 sütunu ilə eyni deyil ({len(rr)} ↔ {len(rows)})"))
+    if rc.exists():
+        raw = rc.read_bytes()
+        with rc.open(encoding="utf-8-sig", newline="") as fh:
+            lines = list(csv.reader(fh))
+        if not raw.startswith(b"\xef\xbb\xbf"):
+            pr.append((ERR, f"{RESMI_CSV}: UTF-8 BOM yoxdur"))
+        if not lines or lines[0] != BRIEF_COLS:
+            pr.append((ERR, f"{RESMI_CSV}: başlıq {lines[0] if lines else []}, gözlənilən dəqiq {BRIEF_COLS}"))
+        elif [[norm(c) for c in r] for r in lines[1:]] != want:
+            pr.append((ERR, f"{RESMI_CSV}: sətirlər Tapıntılar-ın ilk 7 sütunu ilə eyni deyil ({len(lines) - 1} ↔ {len(rows)})"))
+    y.add("12", "Rəsmi fayl (7 sütun)", *_worst(pr, f"{RESMI_XLSX} + .csv: dəqiq 7 sütun, {len(rows)} sətir = Tapıntılar"))
     wb.close()
     return y
 

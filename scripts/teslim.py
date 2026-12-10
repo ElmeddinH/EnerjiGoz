@@ -44,6 +44,8 @@ def main() -> int:
         print(f"  {m['ad']}: {m['tapinti']} tapıntı, " + f"{m['israf_kvts']:,.0f}".replace(",", " ") + " kVt·s")
     if res["cut"]["kesildi"]:
         print(f"  Cədvəl {teslim.MAX_ROWS} sətrə kəsildi ({res['cut']['kesildi']} sətir) — qayda Metod vərəqində")
+    if teslim.kesilme_metni(res["cut"]):  # T31b
+        print(f"  Mühərrik cədvəli kəsdi: {teslim.kesilme_metni(res['cut'])} — Metod və Xülasə vərəqlərində")
     q = res["qenaet"]
     print("  Qənaət CƏM (aşağı / mərkəz / yuxarı): " + " / ".join(f"{x:,.0f}".replace(",", " ") for x in q["qenaet_cem_kwh"]) + " kVt·s · "
           + " / ".join(f"{x:,.0f}".replace(",", " ") for x in q["qenaet_cem_azn"]) + " AZN")

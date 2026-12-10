@@ -6,6 +6,7 @@
   4 ≥ 21 gün boşluq: --boslugu-qebul-et
   5 sıfır/mənfi → boşluq + «Dataset keyfiyyəti»ndə dövrlər
   6 natamam il: «dövr üzrə (N gün)», rəqəm çevrilmir
+  7 mühərrik > 25 tapıntını kəsir → Metod/Xülasə dürüst say
 Flag-lar TESLIM.bat və cli.py-yə ötürülür.
 """
 from __future__ import annotations
@@ -332,6 +333,60 @@ class TestTeslimNatamamSifir(unittest.TestCase):
         pay = [ws.cell(r, 13).value for r in range(2, ws.max_row + 1) if ws.cell(r, 1).value not in (None,) and ws.cell(r, 2).value]
         self.assertTrue(all(v in ("—", None) for v in pay), pay)
         self.assertEqual(self.res["report"]["binalar"][0]["stats"]["dovr_gun"], 120)
+
+
+# ------------------------------------------------------------------------------------------------ 7) > 25 tapıntı
+class TestMuherrikKesmesi(unittest.TestCase):
+    """A + 30 inyeksiya (gecə / axşam, 4 gün, hər 12 gün) → mühərrik 25-dən çox tapır və kəsir; Metod/Xülasə dürüst say."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.td = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.tmp = Path(cls.td.name)
+        cls.env = mock.patch.dict(os.environ, {})
+        cls.env.start()
+        for k in ENVS:
+            os.environ.pop(k, None)
+        df = a_table()
+        ts = ts_of(df)
+        for i in range(30):
+            s = pd.Timestamp("2025-01-03") + pd.Timedelta(days=12 * i)
+            hrs = [0, 1, 2, 3, 4, 5] if i % 2 == 0 else [19, 20, 21, 22]
+            df.loc[(ts >= s) & (ts < s + pd.Timedelta(days=4)) & ts.dt.hour.isin(hrs), K] += 40.0
+        p = cls.tmp / "cox.csv"
+        df.to_csv(p, index=False, encoding="utf-8")
+        cls.res = teslim.run(p, out_root=cls.tmp, stamp="c", map_file=cls.tmp / "map.json")
+        cls.wb = openpyxl.load_workbook(cls.res["out_dir"] / teslim.XLSX_NAME)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.env.stop()
+        cls.td.cleanup()
+
+    def test_kesilme_durust(self) -> None:
+        cut = self.res["results"][0]["bundle"].engine_cut
+        self.assertIsNotNone(cut)
+        self.assertGreater(cut["cemi"], forensics.OFFICIAL_MAX_ROWS)
+        self.assertEqual(cut["kesildi"], cut["cemi"] - forensics.OFFICIAL_MAX_ROWS)
+        self.assertGreater(cut["kwh"], 0)
+        txt = (f"{cut['cemi']} tapıntıdan ən böyük 25-i (mühərrikin sübut balı (S + z/2) üzrə); "
+               f"kəsilən {cut['kesildi']} sətir, Σ {teslim._n(cut['kwh'])} kVt·s")
+        metod = {r[0]: r[1] for r in self.wb["Metod"].iter_rows(min_row=2, values_only=True)}
+        self.assertIn(txt, metod["Sətir limiti"])
+        self.assertNotIn("kəsilmə yoxdur", metod["Sətir limiti"])
+        self.assertIn(txt, self.wb["Xülasə"]["A8"].value)
+        self.assertIn(txt, (self.res["out_dir"] / "qisa_hesabat.html").read_text(encoding="utf-8"))
+        self.assertIn(txt, (self.res["out_dir"] / "run_log.txt").read_text(encoding="utf-8"))
+        self.assertLessEqual(self.wb["Tapıntılar"].max_row - 1, forensics.OFFICIAL_MAX_ROWS)
+
+    def test_ilk_25_mühərrikle_eyni(self) -> None:
+        """max_rows=∞ çağırışı əsas nəticəni dəyişmir: kəsilmədən sonrakı 25 = ən yüksək balı olan 25."""
+        bds = self.res["results"][0]["bds"]
+        rows = engine.eg_rows(bds)
+        full = eg_findings.analyze(bds.df[["ts", "date", "h", "kwh", "temp", "occ", "work"]].copy(),
+                                   bld=engine._eg_building(bds), max_rows=10 ** 9).table
+        top = full.sort_values("score", ascending=False).head(25).sort_values("start")
+        self.assertEqual([(pd.Timestamp(r["start"]), r["code"]) for r in rows], [(pd.Timestamp(s), c) for s, c in zip(top.start, top.code)])
 
 
 # ------------------------------------------------------------------------------------------------ 4) ≥ 21 gün boşluq

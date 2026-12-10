@@ -156,6 +156,21 @@ def _eg_building(bds: BuildingDataset) -> eg_building.Building:
 
 def eg_rows(bds: BuildingDataset) -> list[dict[str, Any]]:
     """EnerjiGöz `findings.analyze` → sadə sətirlər (kod, dövr, hissə, saatlar, kVt·s, səbəb, sübut, əminlik, xəbərdarlıq günü)."""
+    return eg_rows_cut(bds)[0]
+
+
+def _eg_cut(df: pd.DataFrame, bld: eg_building.Building) -> dict[str, Any]:
+    """T31b: mühərrik > 25 tapıntını sübut balına görə (findings.py: score = S + zmax/2) SƏSSİZ kəsir. Kəsilmə məlumatı
+    mühərrikə toxunmadan: analyze max_rows=∞ ilə bir dəfə də işləyir — max_rows yalnız sondakı head(max_rows)-a təsir edir,
+    deməli ən yüksək balı olan 25 sətir əsas nəticə ilə eynidir; burada yalnız say və kəsilənlərin kVt·s-i götürülür."""
+    tab = eg_findings.analyze(df, bld=bld, max_rows=10 ** 9).table
+    n, lim = int(len(tab)), forensics.OFFICIAL_MAX_ROWS
+    rest = tab.sort_values("score", ascending=False).iloc[lim:] if n > lim else tab.iloc[0:0]
+    return {"cemi": n, "kesildi": int(len(rest)), "kwh": round(float(rest["kwh"].sum()), 1), "qayda": "mühərrikin sübut balı (S + z/2)"}
+
+
+def eg_rows_cut(bds: BuildingDataset) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """eg_rows + kəsilmə məlumatı (T31b): nəticə < 25 sətirdirsə kəsilmə yoxdur (None); düz 25-dirsə `_eg_cut`."""
     df = bds.df[["ts", "date", "h", "kwh", "temp", "occ", "work"]].copy()
     bld = _eg_building(bds)
     key = None
@@ -164,7 +179,14 @@ def eg_rows(bds: BuildingDataset) -> list[dict[str, Any]]:
         p = EG_CACHE_DIR / f"eg_{key}.json"
         if p.exists():
             try:
-                return _rows_from_json(json.loads(p.read_text(encoding="utf-8"))["rows"])
+                payload = json.loads(p.read_text(encoding="utf-8"))
+                rows = _rows_from_json(payload["rows"])
+                if len(rows) < forensics.OFFICIAL_MAX_ROWS:
+                    return rows, None
+                if payload.get("cut") is None:
+                    payload["cut"] = _eg_cut(df, bld)
+                    p.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+                return rows, payload["cut"]
             except Exception as exc:  # pozulmuş keş — yenidən hesabla
                 _LOG.warning("engine: EnerjiGöz keşi oxunmadı (%s)", exc)
     fd = eg_findings.analyze(df, bld=bld)
@@ -190,10 +212,13 @@ def eg_rows(bds: BuildingDataset) -> list[dict[str, Any]]:
             "evidence": str(r.evidence),
             "confidence": str(r.confidence),
         })
+    cut = _eg_cut(df, bld) if len(rows) >= forensics.OFFICIAL_MAX_ROWS else None
     if key is not None:
         try:
             EG_CACHE_DIR.mkdir(parents=True, exist_ok=True)
             payload = {"format": EG_CACHE_FORMAT, "source_commit": SOURCE_COMMIT, "rows": _rows_to_json(rows)}
+            if cut is not None:
+                payload["cut"] = cut
             tmp = EG_CACHE_DIR / f"eg_{key}.tmp"
             tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             if _rows_from_json(json.loads(tmp.read_text(encoding="utf-8"))["rows"]) == rows:  # geri oxunuş eynidirsə
@@ -202,7 +227,7 @@ def eg_rows(bds: BuildingDataset) -> list[dict[str, Any]]:
                 tmp.unlink(missing_ok=True)
         except Exception as exc:
             _LOG.warning("engine: EnerjiGöz keşi yazılmadı (%s)", exc)
-    return rows
+    return rows, cut
 
 
 _MEANS_RE = re.compile(r"orta [0-9]+(?:\.[0-9]+)? kVt, iş günü gecəsi [0-9]+(?:\.[0-9]+)? kVt")
@@ -211,7 +236,7 @@ _GAP_RE = re.compile(r"həftə-həftə cütlənmiş fərq \+([0-9]+(?:\.[0-9]+)?
 
 def run_forensics_eg(bds: BuildingDataset, model: vb.BaselineModel) -> forensics.ForensicsBundle:
     hourly, aux = forensics.prepare_hourly(bds, model)
-    rows = eg_rows(bds)
+    rows, cut = eg_rows_cut(bds)
     items = []
     for r in rows:
         if r["code"] not in forensics.FAULT_CATALOG:
@@ -230,6 +255,7 @@ def run_forensics_eg(bds: BuildingDataset, model: vb.BaselineModel) -> forensics
     items = sorted(items[:forensics.OFFICIAL_MAX_ROWS], key=lambda x: (x["start"], 0 if x["part"] == "qeyri-iş günü" else 1))
     bundle = forensics.build_bundle(items, hourly, aux, bds)
     bundle.engine = "enerjigoz"
+    bundle.engine_cut = cut
     for f in bundle.findings:
         nc = (f.hourly_profile or {}).get("night_compare")
         if f.code == "WEEKEND" and nc:

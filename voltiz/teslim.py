@@ -198,6 +198,16 @@ def dovr_gun(results: list[dict[str, Any]]) -> int | None:
     return max((int(r["dovr_gun"]) for r in results), default=None)
 
 
+def kesilme_metni(cut: dict[str, Any]) -> str | None:
+    """T31b (bənd 7): mühərrik > 25 tapıntını kəsibsə dürüst mətn: «N tapıntıdan ən böyük 25-i; kəsilən M sətir, Σ X kVt·s»."""
+    items = cut.get("muherrik") or []
+    if not items:
+        return None
+    multi = len(cut.get("binalar_ad") or []) > 1
+    return "; ".join((f"{m['bina']}: " if multi else "") + f"{m['cemi']} tapıntıdan ən böyük {MAX_ROWS}-i ({m['qayda']} üzrə); "
+                     f"kəsilən {m['kesildi']} sətir, Σ {_n(m['kwh'])} kVt·s" for m in items)
+
+
 def finding_rows(res: dict[str, Any], kat: dict[str, Any]) -> list[dict[str, Any]]:
     """Tapıntılar vərəqinin sətirləri. «Artıq kVt·s» = rəsmi cədvəlin dəyəri (cli.py ilə eyni yuvarlaqlaşdırma);
     AZN və CO2 həmin sətrin kVt·s-indən (sətir daxilində AZN = kVt·s × tarif)."""
@@ -301,6 +311,17 @@ def _sheet(ws, header: list[str], rows: list[list[Any]], widths: dict[int, int] 
     ws.freeze_panes = "A2"
 
 
+def setir_limiti(cut: dict[str, Any]) -> str:
+    """Metod «Sətir limiti»: bir neçə bina üzrə kəsmə (combine) və mühərrikin öz kəsməsi (T31b) — ikisi də dürüst."""
+    parts = []
+    if cut["kesildi"]:
+        parts.append(f"{cut['cemi']} tapıntıdan {cut['kesildi']}-i kəsildi: {cut['qayda']}"
+                     + (f"; kəsmə həddi ≈ {_n(cut['hedd_kwh'])} kVt·s" if cut.get("hedd_kwh") else ""))
+    if kesilme_metni(cut):
+        parts.append("mühərrik kəsdi — " + kesilme_metni(cut))
+    return f"≤ {MAX_ROWS} sətir (təşkilatçı formatı). " + ("; ".join(parts) or f"kəsilmə yoxdur ({cut['cemi']} tapıntı)")
+
+
 def method_rows(results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[str, Any]) -> list[list[Any]]:
     rows: list[list[Any]] = [
         ["Aşkarlama mühərriki", f"EnerjiGöz mühərriki (voltiz/engine_eg, main {voltiz_engine.SOURCE_COMMIT[:7]}-dən dəyişdirilmədən kopya); aktiv: {voltiz_engine.engine_name()}"],
@@ -340,9 +361,7 @@ def method_rows(results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[st
         ["Qənaət vərəqi", "IPMVP geriyə test (voltiz/mv_esco.py, UI «Real nə qədər qənaət olar?» ilə eyni funksiya): aşağı = konservativ "
                           "(2× gec reaksiya, 70% effekt), yuxarı = baza (kataloq reaksiyası), mərkəz = orta. Ssenarisi olmayan tapıntı «—», CƏM-ə düşmür"],
         ["Kimə / ilk addım", "data/tovsiye/katalog.json (komanda kataloqu, mənbəli) — İnsident konsolu və Telegram ilə eyni qayda; yoxdursa Voltİz kataloqu"],
-        ["Sətir limiti", f"≤ {MAX_ROWS} sətir (təşkilatçı formatı). " + (f"{cut['cemi']} tapıntıdan {cut['kesildi']}-i kəsildi: {cut['qayda']}"
-                                                                         + (f"; kəsmə həddi ≈ {_n(cut['hedd_kwh'])} kVt·s" if cut.get("hedd_kwh") else "")
-                                                                         if cut["kesildi"] else f"kəsilmə yoxdur ({cut['cemi']} tapıntı)")],
+        ["Sətir limiti", setir_limiti(cut)],
         ["Əminlik", f"Mühərrikin öz qiyməti: «yüksək» — epizodun yığılmış sübutu S ≥ {2 * eg_findings.S_MIN:g} və ya günlük z ≥ {2 * eg_findings.Z_DAY:g}, "
                         "əks halda «orta» (engine_eg/findings.py). «aşağı» — tip qəti deyil, qonşu tip yaxındır (İzah-da «alternativ»): "
                         f"daimi yük ↔ dövri yük, əgər mühərrikin periodiklik ölçüsü (ACF) {forensics.CYCLING_ACF:g} həddinə {forensics.CYCLING_ACF_NEAR:g}-dən yaxındır "
@@ -412,7 +431,7 @@ def write_xlsx(path: Path, rows: list[dict[str, Any]], results: list[dict[str, A
         warns.append(f"Qənaət CƏM boşdur/0: {len(ts)} tapıntı var, ssenarisi olan {q['cem']['ssenarili']} — Qənaət vərəqini əl ilə yoxla")
     ann = sum(float(r["bundle"].hourly["kwh"].sum()) for r in results)
     xulase_vereqi_yaz(wb, ts, {"obyekt": ", ".join(r["spec"]["ad"] for r in results), "illik_kwh": ann, "tarif": TARIFF,
-                               "dovr_gun": dg})
+                               "dovr_gun": dg, "kesilme": kesilme_metni(cut)})
 
     ws3 = wb.create_sheet("Metod")
     _sheet(ws3, ["Bənd", "Dəyər"], method_rows(results, cut, rep), widths={1: 34, 2: 120}, wrap_from=2)
@@ -454,6 +473,8 @@ def write_html(path: Path, rows: list[dict[str, Any]], results: list[dict[str, A
     q_items = [r for r in precheck.as_rows(rep) if r.get("seviyye") in (precheck.WARN, precheck.ERR)]
     qual = "".join(f"<li><b>{e(r['seviyye'])}</b> · {e(r.get('bina') or '')} {e(r['movzu'])}: {e(r['metn'])}</li>" for r in q_items[:8]) or "<li>Problem tapılmadı.</li>"
     cut_txt = f"<p class=s>Cədvəl {MAX_ROWS} sətirlə məhdudlaşdırıldı: {cut['kesildi']} sətir kəsildi ({e(cut['qayda'])}).</p>" if cut["kesildi"] else ""
+    if kesilme_metni(cut):  # T31b
+        cut_txt += f"<p class=s><b>Mühərrik cədvəli kəsdi:</b> {e(kesilme_metni(cut))}.</p>"
     dovr_txt = (f" · <b>dövr {dg} gün — rəqəmlər dövr üzrədir, il üzrə deyil</b>" if deyer_yoxla.dovr_ifadesi(dg) else "")
     doc = f"""<!DOCTYPE html><html lang="az"><head><meta charset="utf-8"><title>Voltİz — qısa hesabat ({e(rep['fayl'])})</title>
 <style>@page{{size:A4 landscape;margin:12mm}}body{{font-family:Segoe UI,Arial,sans-serif;color:#12261A;margin:18px;font-size:12.5px}}
@@ -518,6 +539,9 @@ def run(dataset: str | Path, out_root: Path = OUT_ROOT, stamp: str | None = None
     kat = komanda.read_katalog(DATA_DIR)
     all_rows = [r for res in results for r in finding_rows(res, kat)]
     rows, cut = combine(all_rows, len(results))
+    cut["binalar_ad"] = [r["spec"]["ad"] for r in results]  # T31b: mühərrik kəsilməsi (bənd 7)
+    cut["muherrik"] = [{"bina": r["spec"]["ad"], **r["bundle"].engine_cut} for r in results
+                       if r["bundle"].engine_cut and r["bundle"].engine_cut.get("kesildi")]
     xinfo = write_xlsx(out / XLSX_NAME, rows, results, cut, rep)
     write_csv(out / CSV_NAME, rows)
     warns = [w for res in results for w in res.get("xeberdarliq", [])] + xinfo["xeberdarliq"]
@@ -540,7 +564,7 @@ def run(dataset: str | Path, out_root: Path = OUT_ROOT, stamp: str | None = None
         "giris_yolu": "orijinal fayl" if rep["birbasa"] else "kanonik CSV (_giris/)",
         "binalar": "; ".join(f"{r['spec']['ad']}: {len(r['bundle'].findings)} tapıntı, {_n(sum(float(f.waste_kwh) for f in r['bundle'].findings))} kVt·s" for r in results),
         "cedvel_setir": len(rows), "kesildi": cut["kesildi"],
-        "dovr_gun": dovr_gun(results),
+        "muherrik_kesdi": kesilme_metni(cut) or "yox", "dovr_gun": dovr_gun(results),
         "fayllar": f"{XLSX_NAME} ({', '.join(SHEETS)}), {CSV_NAME}",
         "qenaet_cem_kvts": " / ".join(_n(x) for x in xinfo["qenaet_cem_kwh"]) + " (aşağı / mərkəz / yuxarı)",
         "qenaet_cem_azn": " / ".join(_n(x) for x in xinfo["qenaet_cem_azn"]),

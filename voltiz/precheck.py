@@ -26,7 +26,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from . import ingest, teqvim
+from . import deyer_yoxla, ingest, teqvim
 
 ROOT = Path(__file__).resolve().parent.parent
 MAP_FILE = ROOT / "data" / "teslim" / "sutun_xeritesi.json"
@@ -199,6 +199,19 @@ def _last_sunday(year: int, month: int) -> pd.Timestamp:
 
 
 # ------------------------------------------------------------------------------------------------ yoxlama
+def _eyni_flag(flag: str) -> str:
+    return f"(eyni flag: python cli.py ... {flag}, scripts/dataset_yoxla.py ... {flag})"
+
+
+def _t31b_items(add: Any, st: dict[str, Any], tr: dict[str, Any], s: dict[str, Any]) -> None:
+    """T31b: səssiz yanlışlar → XƏTA (hazır əmrlə) / XƏBƏRDARLIQ. Mətnlər deyer_yoxla-dadır (cli/ingest ilə eyni)."""
+    e = deyer_yoxla.hazir_emr
+    if tr["mvt"] is not None:
+        add(ERR, "Vahid", deyer_yoxla.msg_mvt(tr["mvt"]) + ".",
+            f"Vahidi əl ilə ver: {e(FAYL_YERI, '--vahid mvts')} (MVt·s → ×1000) və ya {e(FAYL_YERI, '--vahid kvts')} "
+            f"(həqiqətən kVt·s-dir, olduğu kimi) {_eyni_flag('--vahid mvts')}.")
+
+
 def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
     """Bir bina üzrə ölçülər və tapıntılar (items: səviyyə, mövzu, mətn, nə etməli)."""
     m = sp["sutunlar"]
@@ -208,6 +221,7 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
         items.append({"seviyye": level, "movzu": topic, "metn": text, "ne_etmeli": todo})
 
     st: dict[str, Any] = {"bina": sp["ad"], "setir": int(len(df))}
+    s = deyer_yoxla.settings()  # T31b flag-ları (--vahid)
     for role in ("kwh", "temp"):
         if not m.get(role):
             add(ERR, ROLE_AZ[role], f"«{ROLE_AZ[role]}» sütunu tapılmadı.",
@@ -316,10 +330,13 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
     if dst:
         add(WARN, "DST", "; ".join(dst) + ".", "Azərbaycanda 2016-dan yay vaxtı yoxdur — ixrac sistemi saat qurşağını yoxla; tək saat nəticəyə təsir etmir.")
 
-    # dəyərlər
+    # dəyərlər (NaN/mənfi sayı — çevirmədən əvvəl, xam datada)
     st["kwh_nan"] = int(kwh.isna().sum())
     st["temp_nan"] = int(temp.isna().sum())
     st["kwh_menfi"] = int((kwh < 0).sum())
+    # T31b: dəyər yoxlamaları — ingest və kanonik CSV ilə eyni funksiya (deyer_yoxla.transform)
+    kwh, temp, tr = deyer_yoxla.transform(ts, kwh, temp, m["temp"], s)
+    _t31b_items(add, st, tr, s)
     med = float(np.nanmedian(kwh)) if kwh.notna().any() else float("nan")
     st["kwh_median"] = round(med, 2) if np.isfinite(med) else None
     st["kwh_cemi"] = round(float(np.nansum(kwh[~ts.duplicated()])), 1)
@@ -337,9 +354,9 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
     # vahid
     st["kwh_vahid"] = sp["kwh_vahid"]
     if sp["kwh_vahid"] != "kVt":
-        add(OK if sp["vahid_menbe"] == "sütun adı" else WARN, "Vahid",
+        add(OK if sp["vahid_menbe"] == "sütun adı" or str(sp["vahid_menbe"]).startswith("əl ilə (--vahid") else WARN, "Vahid",
             f"Sərfiyyat sütunu «{m['kwh']}» {sp['kwh_vahid']}·s-dədir ({sp['vahid_menbe']}) — ×{UNIT_FACTOR[sp['kwh_vahid']]:g} ilə kVt·s-ə çevrilir.")
-    if np.isfinite(med) and med > VT_MEDIAN_SUSPECT and sp["kwh_vahid"] == "kVt":
+    if np.isfinite(med) and med > VT_MEDIAN_SUSPECT and sp["kwh_vahid"] == "kVt" and not s["vahid"]:
         add(WARN, "Vahid", f"Saatlıq median {_n(med)} «kVt·s» — inzibati bina üçün real deyil, çox güman Vt·s-dir.",
             "sutun_xeritesi.json-da bu bina üçün \"kwh_vahid\": \"Vt\" yaz, \"el_ile\": true et və yenidən işlət.")
 
@@ -463,6 +480,15 @@ def run(path: str | Path, map_file: Path = MAP_FILE, write_map: bool = True) -> 
         specs[0]["ad"] = p.stem  # metadata yoxdur — faylın adı (ingest-in "A binası" defoltu yanıldıcıdır)
     specs, map_src = load_or_write_map(p, rep["sha1"], specs, map_file) if write_map else (specs, "avtomatik (yazılmadı)")
     rep["xerite"] = {"fayl": str(map_file), "menbe": map_src}
+    try:
+        flags = deyer_yoxla.settings()
+    except ValueError as exc:
+        rep.update(status=ERR, binalar=[], umumi=[{"seviyye": ERR, "movzu": "Flag", "metn": str(exc), "ne_etmeli": "Flag dəyərini düzəlt."}])
+        return rep
+    if flags["vahid"]:  # T31b: --vahid ad/xəritədən üstündür
+        for sp in specs:
+            sp["kwh_vahid"] = deyer_yoxla.VAHID_KEY[flags["vahid"]]
+            sp["vahid_menbe"] = f"əl ilə (--vahid {flags['vahid']})"
 
     years: set[int] = set()
     out_b = []

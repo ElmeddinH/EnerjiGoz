@@ -1,0 +1,142 @@
+"""T31b: səssiz yanlışları səsli et — hər bənd üçün pozitiv test (A-dan törəmə scratch dataset) + flag ilə keçid testi.
+
+  1 MVt·s: median < 1 → XƏTA, --vahid; «MVt·s» adlı sütun ×1000
+Flag-lar TESLIM.bat və cli.py-yə ötürülür.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import numpy as np
+import openpyxl
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from voltiz import config, deyer_yoxla, engine, forensics, ingest, precheck, teslim  # noqa: E402
+from voltiz.engine_eg import findings as eg_findings  # noqa: E402
+
+A = ROOT / "data" / "Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx"
+K, T = "Elektrik enerjisi sərfiyyatı (kVt·saat)", "Xarici temperatur (°C)"
+COLS = ["Tarix", "Saat", K, "İş / qeyri-iş günü", "İş / qeyri-iş saatı", T, "İşçi / istifadəçi sayı (mövcuddursa)"]
+ENVS = (deyer_yoxla.ENV_VAHID, ingest.DATE_FORMAT_ENV)
+_CACHE: dict[str, pd.DataFrame] = {}
+
+
+def a_table(days: int | None = None) -> pd.DataFrame:
+    if "a" not in _CACHE:
+        df = pd.read_excel(A, header=9)[COLS].copy()
+        df["Tarix"] = pd.to_datetime(df["Tarix"]).dt.strftime("%Y-%m-%d")
+        df["Saat"] = df["Saat"].astype(str).str.slice(0, 5)
+        _CACHE["a"] = df
+    df = _CACHE["a"]
+    return (df.iloc[: days * 24] if days else df).copy().reset_index(drop=True)
+
+
+def ts_of(df: pd.DataFrame) -> pd.Series:
+    return pd.to_datetime(df["Tarix"]) + pd.to_timedelta(df["Saat"].str.slice(0, 2).astype(int), unit="h")
+
+
+class Base(unittest.TestCase):
+    def setUp(self) -> None:
+        self.td = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.tmp = Path(self.td.name)
+        self.map = self.tmp / "map.json"
+        self.env = mock.patch.dict(os.environ, {})
+        self.env.start()
+        for k in ENVS:
+            os.environ.pop(k, None)
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        self.td.cleanup()
+
+    def write(self, df: pd.DataFrame, name: str = "x.csv") -> Path:
+        p = self.tmp / name
+        df.to_csv(p, index=False, encoding="utf-8")
+        return p
+
+    def pre(self, p: Path) -> dict:
+        return precheck.run(p, map_file=self.map)
+
+    def items(self, rep: dict, movzu: str, seviyye: str | None = None) -> list[dict]:
+        return [r for r in precheck.as_rows(rep) if r["movzu"] == movzu and (seviyye is None or r["seviyye"] == seviyye)]
+
+    def codes(self, bds: ingest.BuildingDataset) -> list[str]:
+        return [w["code"] for w in bds.data_warnings]
+
+
+# ------------------------------------------------------------------------------------------------ 1) MVt·s
+class TestVahid(Base):
+    def test_mvt_median_xeta_hazir_emr(self) -> None:
+        df = a_table(120)
+        df[K] = df[K] / 1000.0  # MVt·s, adda kVt yazılıb
+        p = self.write(df, "mvt.csv")
+        rep = self.pre(p)
+        self.assertEqual(rep["status"], precheck.ERR)
+        err = self.items(rep, "Vahid", precheck.ERR)
+        self.assertEqual(len(err), 1)
+        self.assertIn("MVt·s ola bilər", err[0]["metn"])
+        self.assertIn('TESLIM.bat "mvt.csv" --vahid mvts', err[0]["ne_etmeli"])
+        self.assertIn("--vahid kvts", err[0]["ne_etmeli"])
+        self.assertIn("KWH_UNIT_SUSPECT", self.codes(ingest.load_building_dataset(p)))
+
+    def test_mvt_flag_kecir(self) -> None:
+        a = a_table(120)
+        df = a.copy()
+        df[K] = df[K] / 1000.0
+        p = self.write(df, "mvt.csv")
+        os.environ[deyer_yoxla.ENV_VAHID] = "mvts"
+        rep = self.pre(p)
+        self.assertNotEqual(rep["status"], precheck.ERR)
+        self.assertFalse(self.items(rep, "Vahid", precheck.ERR))
+        self.assertEqual(rep["binalar"][0]["spec"]["kwh_vahid"], "MVt")
+        self.assertFalse(rep["birbasa"])  # kanonik CSV ×1000 ilə
+        canon = precheck.canonical_frame(precheck.building_frame(precheck.read_sheets(p), rep["binalar"][0]["spec"]), rep["binalar"][0]["spec"])
+        np.testing.assert_allclose(canon[K].to_numpy(dtype=float), a[K].to_numpy(dtype=float), rtol=1e-9)
+        bds = ingest.load_building_dataset(p)
+        np.testing.assert_allclose(bds.df["kwh"].to_numpy(), a[K].to_numpy(dtype=float), rtol=1e-9)
+        self.assertNotIn("KWH_UNIT_SUSPECT", self.codes(bds))
+
+    def test_mvts_adli_sutun_x1000(self) -> None:
+        """Sütun adında «MVt·s» → ×1000 (flag-sız), XƏTA yox; ingest və kanonik CSV eyni kVt·s."""
+        a = a_table(60)
+        col = "Elektrik enerjisi sərfiyyatı (MVt·s)"
+        df = a.rename(columns={K: col})
+        df[col] = df[col] / 1000.0
+        p = self.write(df, "mvt_adli.csv")
+        self.assertEqual(ingest.kwh_unit_from_name(col), "MVt")
+        rep = self.pre(p)
+        self.assertNotEqual(rep["status"], precheck.ERR)
+        self.assertEqual(rep["binalar"][0]["spec"]["kwh_vahid"], "MVt")
+        bds = ingest.load_building_dataset(p)
+        np.testing.assert_allclose(bds.df["kwh"].to_numpy(), a[K].to_numpy(dtype=float), rtol=1e-9)
+        self.assertIn("UNIT_CONVERTED", self.codes(bds))
+        self.assertIn("×1000", next(w["text"] for w in bds.data_warnings if w["code"] == "UNIT_CONVERTED"))
+
+    def test_cli_dayanir_flag_ile_kecir(self) -> None:
+        df = a_table(90)
+        df[K] = df[K] / 1000.0
+        p = self.write(df, "mvt_cli.csv")
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8", "VOLTIZ_MODEL_CACHE": "0"}
+        r = subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "cli.py"), str(p), "--out", str(self.tmp / "o1")],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, cwd=ROOT, timeout=300)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("MVt·s ola bilər", r.stderr)
+        self.assertIn(f'python cli.py "{p}" --vahid mvts', r.stderr)
+        r = subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "cli.py"), str(p), "--out", str(self.tmp / "o2"), "--vahid", "mvts"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, cwd=ROOT, timeout=300)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue((self.tmp / "o2" / "Tapintilar_cedveli.csv").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

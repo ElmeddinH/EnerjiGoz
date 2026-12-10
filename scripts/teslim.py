@@ -17,7 +17,7 @@ if hasattr(sys.stdout, "reconfigure"):
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from voltiz import ingest, teslim  # noqa: E402
+from voltiz import deyer_yoxla, ingest, teslim  # noqa: E402
 
 
 def main() -> int:
@@ -27,9 +27,11 @@ def main() -> int:
     ap.add_argument("--out", default=str(ROOT / "teslim"))
     ap.add_argument("--stamp", default=None, help="qovluq adı (defolt: tarix_saat)")
     ap.add_argument("--tarix-formati", default="auto", choices=ingest.DATE_FORMATS, help="Tarix formatı: auto (defolt, avtomatik aşkarlama) | dmy (GG.AA.İİİİ) | mdy (AA/GG/İİİİ) | iso (İİİİ-AA-GG)")
+    deyer_yoxla.add_args(ap)  # T31b: --vahid, --kumulyativ, --temperatur-vahidi, --boslugu-qebul-et
     a = ap.parse_args()
     if a.tarix_formati != "auto":  # T22: ön yoxlama və ingest bu dəyəri mühitdən oxuyur
         os.environ[ingest.DATE_FORMAT_ENV] = a.tarix_formati
+    deyer_yoxla.apply_args(a)
     try:
         res = teslim.run(a.dataset, out_root=Path(a.out), stamp=a.stamp, equipment=a.equipment)
     except teslim.TeslimError as exc:

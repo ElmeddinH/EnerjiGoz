@@ -349,6 +349,15 @@ def hour_offsets(s: pd.Series) -> tuple[pd.Series, str | None]:
     return pd.to_timedelta(hh, unit="h") + pd.to_timedelta(mm, unit="m"), warn
 
 
+def _t31b_warnings(tr: dict[str, Any]) -> list[dict[str, str]]:
+    """T31b: deyer_yoxla.transform nəticəsi → data_warnings. «flag» olanlar bloklayır (deyer_yoxla.BLOCKING; cli exit 2)."""
+    from . import deyer_yoxla
+    out: list[dict[str, str]] = []
+    if tr["mvt"] is not None:
+        out.append({"code": "KWH_UNIT_SUSPECT", "flag": "--vahid mvts", "alt": "--vahid kvts", "text": deyer_yoxla.msg_mvt(tr["mvt"])})
+    return out
+
+
 def parse_equipment_shares(path: str | Path) -> dict[str, float] | None:
     p = Path(path)
     if not p.exists():
@@ -392,7 +401,15 @@ def load_building_dataset(
     area_m2: float | None = None,
     floors: int = 12,
     rooms_per_floor: int = 55,
+    transforms: bool = True,
 ) -> BuildingDataset:
+    """transforms=False (T31b): T31b flag-ları və dəyər yoxlamaları tətbiq edilmir — teslim kanonik CSV-ni (ön yoxlama artıq
+    çevirib) belə oxuyur, ki iki dəfə çevrilməsin."""
+    from . import deyer_yoxla  # dövri import yoxdur
+    try:
+        ov = deyer_yoxla.settings() if transforms else dict(deyer_yoxla.OFF)
+    except ValueError as exc:
+        raise DatasetError(str(exc)) from exc
     p = Path(path)
     meta: dict[str, Any] = {}
     if p.suffix.lower() in (".xlsx", ".xls"):
@@ -442,10 +459,15 @@ def load_building_dataset(
 
     kwh = _to_num(df_raw[kwh_col])
     unit = kwh_unit_from_name(kwh_col)
+    if ov["vahid"]:  # T31b: --vahid addan üstündür
+        unit = deyer_yoxla.VAHID_KEY[ov["vahid"]]
     if unit in ("Vt", "MVt"):  # T19: adda Vt·s/MVt·s yazılıbsa kVt·s-ə çevrilir (əvvəl 1000× səhv oxunurdu)
         kwh = kwh * KWH_UNIT_FACTOR[unit]
     temp = _to_num(df_raw[temp_col])
     occ = _to_num(df_raw[occ_col]).fillna(0.0) if occ_col else pd.Series(0.0, index=df_raw.index)
+    tr = None
+    if transforms:  # T31b: ön yoxlama ilə eyni funksiya (deyer_yoxla.transform)
+        kwh, temp, tr = deyer_yoxla.transform(ts_full, kwh, temp, temp_col, ov)
 
     calendar_work, n_hol, n_moved = _calendar_workdays(dates)
     data_warnings: list[dict[str, str]] = []
@@ -459,7 +481,10 @@ def load_building_dataset(
         data_warnings.append({"code": "DATE_ORDER", "text": f"Tarix formatı qeyri-müəyyən: {order_prob} — gün/ay yerləri qarışmış ola bilər"})
         _LOG.warning("%s: tarix sırası: %s", p.name, order_prob)
     if unit in ("Vt", "MVt"):
-        data_warnings.append({"code": "UNIT_CONVERTED", "text": f"Sərfiyyat sütunu «{kwh_col.strip()}» {unit}·saat-dadır — kVt·saat-a çevrildi (×{KWH_UNIT_FACTOR[unit]:g})"})
+        data_warnings.append({"code": "UNIT_CONVERTED", "text": f"Sərfiyyat sütunu «{kwh_col.strip()}» {unit}·saat-dadır — kVt·saat-a çevrildi (×{KWH_UNIT_FACTOR[unit]:g})"
+                              + (f" (--vahid {ov['vahid']})" if ov["vahid"] else "")})
+    if tr is not None:
+        data_warnings += _t31b_warnings(tr)
     if occ_col is None:
         _LOG.warning("insan sayı sütunu tapılmadı — 0 qəbul edildi: %s", p.name)
         data_warnings.append({"code": "OCC_MISSING", "text": WARN_OCC_MISSING})

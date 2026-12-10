@@ -175,10 +175,11 @@ def _n(x: float) -> str:
 
 
 # ------------------------------------------------------------------------------------------------ bina təhlili
-def analyze_building(inp: Path, sp: dict[str, Any], equipment: str | None = None) -> dict[str, Any]:
+def analyze_building(inp: Path, sp: dict[str, Any], equipment: str | None = None, canonical: bool = False) -> dict[str, Any]:
+    """canonical=True (T31b): giriş ön yoxlamanın kanonik CSV-sidir — T31b çevirmələri artıq tətbiq olunub, ingest təkrarlamır."""
     t0 = time.perf_counter()
     bds = ingest.load_building_dataset(inp, equipment_path=equipment, building_name=sp["ad"],
-                                       area_m2=float(sp["sahe_m2"]) if sp.get("sahe_m2") else None)
+                                       area_m2=float(sp["sahe_m2"]) if sp.get("sahe_m2") else None, transforms=not canonical)
     t1 = time.perf_counter()
     model, cinfo = baseline.fit_baseline_cached(bds.df, MODEL_CACHE_DIR)
     t2 = time.perf_counter()
@@ -491,7 +492,7 @@ def run(dataset: str | Path, out_root: Path = OUT_ROOT, stamp: str | None = None
             inp = gdir / f"bina_{sp['no']}.csv"
             precheck.canonical_frame(precheck.building_frame(sheets, sp), sp).to_csv(inp, index=False, encoding="utf-8-sig")
         try:
-            results.append(analyze_building(inp, sp, equipment))
+            results.append(analyze_building(inp, sp, equipment, canonical=not rep["birbasa"]))
         except ingest.DatasetError as exc:
             write_log(out / "run_log.txt", {"status": "XƏTA (oxuma)", "dataset": str(p), "bina": sp["ad"], "xeta": str(exc)})
             raise TeslimError(f"«{sp['ad']}» oxunmadı: {exc}") from exc

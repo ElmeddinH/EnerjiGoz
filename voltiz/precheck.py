@@ -189,14 +189,8 @@ def _timestamps(df: pd.DataFrame, m: dict[str, str | None]) -> tuple[pd.Series, 
         return ingest.parse_datetimes(df[m["ts"]], errors="coerce")
     d_full, fmt, warn = ingest.parse_datetimes(df[m["date"]], errors="coerce")
     d = d_full.dt.normalize()
-    hc = df[m["hour"]]
-    if pd.api.types.is_numeric_dtype(hc):
-        return d + pd.to_timedelta(hc.astype(float), unit="h"), fmt, warn
-    txt = hc.astype(str).str.strip().str.split(" ").str[-1]
-    parts = txt.str.split(":")
-    hh = pd.to_numeric(parts.str[0], errors="coerce")
-    mm = pd.to_numeric(parts.str[1], errors="coerce").fillna(0)
-    return d + pd.to_timedelta(hh, unit="h") + pd.to_timedelta(mm, unit="m"), fmt, warn
+    off, _hour_warn = ingest.hour_offsets(df[m["hour"]])  # T31b-0: 24:00 qaydası ingest ilə eyni
+    return d + off, fmt, warn
 
 
 def _last_sunday(year: int, month: int) -> pd.Timestamp:
@@ -241,6 +235,10 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
             "Və ya mənbədən tarixi GG.AA.İİİİ SS:DD / İİİİ-AA-GG SS:DD formatında ixrac istə; fayl xronoloji sırada olmalıdır.")
     kwh = ingest._to_num(df[m["kwh"]]) * UNIT_FACTOR.get(sp["kwh_vahid"], 1.0)
     temp = ingest._to_num(df[m["temp"]])
+    if m.get("date") and m.get("hour"):  # T31b-0: 24:00 səssiz sıxılmır
+        _hw = ingest.hour_offsets(df[m["hour"]])[1]
+        if _hw:
+            add(WARN, "Saat 24:00", _hw + ".", "Mənbədə saat konvensiyasını yoxla; avtomatik düzəldilib, flag lazım deyil.")
     bad_ts = int(ts.isna().sum())
     if bad_ts:
         add(WARN, "Tarix", f"{bad_ts} sətirdə tarix/saat oxunmadı — atılacaq.", "Tarix formatını yoxla (YYYY-MM-DD və ya GG.AA.İİİİ).")

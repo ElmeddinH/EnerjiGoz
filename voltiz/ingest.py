@@ -326,11 +326,27 @@ def _parse_dates(s: pd.Series) -> pd.Series:
     return parse_datetimes(s)[0].dt.normalize()
 
 
-def _parse_hours(s: pd.Series) -> pd.Series:
+def hour_offsets(s: pd.Series) -> tuple[pd.Series, str | None]:
+    """Saat sütunu → gün başından ofset (dəqiqə dəqiqliyi ilə) + xəbərdarlıq|None. T31b-0: 24:00 səssiz 23:00-a sıxılmır.
+    Saatlar çoxluğu {1..24}-dür (0 yoxdur) → «saatın sonu» konvensiyası: hamısından 1 saat çıxılır (24:00 → həmin gün 23:00).
+    Yalnız bəzi sətirlərdə 24:00 (0 da var) → növbəti günün 00:00. Ön yoxlama və ingest eyni funksiyanı işlədir."""
     if pd.api.types.is_numeric_dtype(s):
-        return s.astype(int).clip(0, 23)
-    txt = s.astype(str).str.strip().str.split(" ").str[-1]
-    return txt.str.split(":").str[0].astype(float).astype(int).clip(0, 23)
+        hh = pd.to_numeric(s, errors="coerce").astype(float)
+        mm = pd.Series(0.0, index=s.index)
+    else:
+        parts = s.astype(str).str.strip().str.split(" ").str[-1].str.split(":")
+        hh = pd.to_numeric(parts.str[0], errors="coerce")
+        mm = pd.to_numeric(parts.str[1], errors="coerce").fillna(0)
+    whole = hh.dropna()
+    n24 = int((whole >= 24).sum())
+    warn = None
+    if n24 and whole.min() >= 1:
+        hh = hh - 1
+        warn = ("Saat sütunu 1–24 aralığındadır (0 yoxdur) — «saatın sonu» qəbul edildi: bütün saatlardan 1 saat çıxıldı "
+                f"(24:00 → həmin gün 23:00; {n24} sətir)")
+    elif n24:
+        warn = f"{n24} sətirdə saat 24:00 — növbəti günün 00:00 kimi oxundu"
+    return pd.to_timedelta(hh, unit="h") + pd.to_timedelta(mm, unit="m"), warn
 
 
 def parse_equipment_shares(path: str | Path) -> dict[str, float] | None:
@@ -407,6 +423,7 @@ def load_building_dataset(
                            "saatlıq xarici temperatur tələb edir — onsuz israfı ayırmaq olmur. Gözlənilən adlar: «Xarici temperatur (°C)», "
                            f"«Temperatur», «Temp». Faylda olan sütunlar: {shown}")
 
+    hour_warn = None
     if ts_col is not None and (date_col is None or hour_col is None):
         ts_full, _date_fmt, date_warn = parse_datetimes(df_raw[ts_col])
         ts = ts_full.dt.floor("h")
@@ -417,10 +434,11 @@ def load_building_dataset(
             raise DatasetError(f"Tarix və ya Saat sütunu tapılmadı. Gözlənilən adlar: «Tarix» + «Saat» və ya «Timestamp». "
                                f"Faylda olan sütunlar: {shown}")
         d_full, _date_fmt, date_warn = parse_datetimes(df_raw[date_col])
-        dates = d_full.dt.normalize()
-        hours = _parse_hours(df_raw[hour_col])
-        ts = dates + pd.to_timedelta(hours, unit="h")
-        ts_full = ts
+        off, hour_warn = hour_offsets(df_raw[hour_col])
+        ts_full = d_full.dt.normalize() + off
+        ts = ts_full.dt.floor("h")
+        dates = ts.dt.normalize()
+        hours = ts.dt.hour.astype(int)
 
     kwh = _to_num(df_raw[kwh_col])
     unit = kwh_unit_from_name(kwh_col)
@@ -434,6 +452,8 @@ def load_building_dataset(
     if date_warn:  # T21 BUG-1: tanınmayan tarix formatı səssiz keçmir
         data_warnings.append({"code": "DATE_FORMAT", "text": date_warn})
         _LOG.warning("%s: %s", p.name, date_warn)
+    if hour_warn:  # T31b-0
+        data_warnings.append({"code": "HOUR_24", "text": hour_warn})
     order_prob = date_order_problem(ts_full)
     if order_prob:
         data_warnings.append({"code": "DATE_ORDER", "text": f"Tarix formatı qeyri-müəyyən: {order_prob} — gün/ay yerləri qarışmış ola bilər"})

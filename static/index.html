@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Voltİz Enterprise — Analitik Enerji İş Masası &amp; IPMVP M&amp;V</title>
-  <link rel="stylesheet" href="/static/styles.css?v=28" />
+  <link rel="stylesheet" href="/static/styles.css?v=31" />
   <script src="/static/vendor/plotly.min.js"></script>
   <script type="importmap">{"imports":{"three":"/static/vendor/three/three.module.js","three/addons/":"/static/vendor/three/addons/"}}</script>
 </head>
@@ -74,6 +74,10 @@
           </div>
         </div>
         <div class="topbar-right">
+          <div class="seg-group mode-switch" id="uiModeGroup" role="group" aria-label="Görünüş rejimi" title="Sadə — münsif üçün qısa görünüş · Ətraflı — bütün texniki təfərrüat">
+            <button type="button" class="seg-btn" data-uimode="sade">Sadə</button>
+            <button type="button" class="seg-btn" data-uimode="etrafli">Ətraflı</button>
+          </div>
           <span class="status-chip" id="railAshraeInfo">ASHRAE G14: yoxlanılır…</span>
           <span class="status-chip" id="railTgInfo">Telegram: yoxlanılır…</span>
           <button class="icon-btn" id="btnSyncTg" title="Telegram sinxron: bot cavablarını və abunəçiləri yenilə">
@@ -99,6 +103,7 @@
 
           <!-- F1: canlı sayğac axını (POST /api/workspaces/{id}/live) -->
           <div class="panel live-panel" id="wbLivePanel">
+            <div class="live-idle" id="wbLiveIdle"><span class="live-idle-dot"></span>Canlı axın: gözlənilir</div>
             <div class="panel-header">
               <div>
                 <h2 class="panel-title">Canlı sayğac <span class="live-badge" id="wbLiveBadge" hidden>CANLI</span></h2>
@@ -434,8 +439,8 @@
           <div class="panel">
             <div class="panel-header">
               <div>
-                <h2 class="panel-title">Əməliyyat İnsident Konsolu &amp; Qapalı Dövrə İdarəetməsi (SQLite + Telegram)</h2>
-                <p class="panel-subtitle">Statusu «Tədbir görüldü (fixed)» və müdaxilə tarixini qeyd etdikdə IPMVP Qənaət Aktı avtomatik həmin tarixdən yenidən ölçülür</p>
+                <h2 class="panel-title">İnsident konsolu: problem → məsul → tədbir → ölçmə</h2>
+                <p class="panel-subtitle">Status «Tədbir görüldü» + tarix + icraçı yazılanda qənaət həmin gündən avtomatik ölçülür</p>
               </div>
               <div id="incTgStatusPill"></div>
             </div>
@@ -453,7 +458,7 @@
           </div>
 
           <div class="panel">
-            <h3 class="panel-title" style="margin-bottom:8px;">Əməliyyat Audit Jurnalı (SQLite)</h3>
+            <h3 class="panel-title" style="margin-bottom:8px;">Əməliyyat audit jurnalı</h3>
             <div class="table-wrap">
               <table class="data-table" id="auditLogTable">
                 <thead><tr><th>Tarix/Saat</th><th>Hadisə</th><th>Təfərrüat</th></tr></thead>
@@ -566,7 +571,7 @@
 
         <!-- 6. EEİS & BES ENERJİ PASPORTU -->
         <section class="view-section" id="view-passport">
-          <div class="page-head"><span class="eyebrow">Uyğunluq</span><h1 class="page-title">EEİS və BES Enerji Pasportu</h1><p class="page-sub">NK Qərarı №168, Qanun 359-VIQ və 998-IIIQ meyarları</p></div>
+          <div class="page-head"><span class="eyebrow">Uyğunluq</span><h1 class="page-title">EEİS və BES Enerji Pasportu</h1><p class="page-sub">Enerji pasportu və hesabatlılığa hazırlıq (şərti şkala)</p></div>
           <div class="grid-2">
             <div class="panel">
               <h2 class="panel-title">Şərti A–G şkala (nümunəvi)</h2>
@@ -713,6 +718,23 @@
     </div>
   </div>
 
+  <!-- TAM EKRAN QRAFİK (proqram daxilində overlay) -->
+  <div class="fs-overlay" id="fsOverlay" role="dialog" aria-modal="true" aria-labelledby="fsTitle">
+    <div class="fs-card">
+      <div class="fs-head">
+        <h2 class="fs-title" id="fsTitle"></h2>
+        <div class="fs-tools">
+          <button type="button" class="btn btn-sm" id="fsAltBtn" hidden></button>
+          <button type="button" class="fs-close" id="fsClose" title="Bağla (Esc)" aria-label="Bağla">×</button>
+        </div>
+      </div>
+      <div class="fs-chart" id="fsChart"></div>
+    </div>
+  </div>
+
+  <!-- "Necə oxumalı?" izah balonu (Sadə rejim) -->
+  <div class="howto-pop" id="howtoPop" role="tooltip" hidden><b>Necə oxumalı?</b><div id="howtoPopBody"></div></div>
+
   <div class="toast-banner" id="toastBanner"></div>
 
   <!-- KOMANDA PALİTRASI (Ctrl+K) -->
@@ -731,6 +753,6 @@
     <div class="boot-status" id="bootStatus">Fiziki baza modeli qurulur…</div>
     <div class="boot-foot">ENERGY &amp; AI HACKATHON 2026 · ON-PREM</div>
   </div>
-  <script src="/static/app.js?v=42"></script>
+  <script src="/static/app.js?v=45"></script>
 </body>
 </html>

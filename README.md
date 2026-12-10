@@ -1,6 +1,9 @@
+# Voltİz — bina enerji israfının aşkarlanması (Khan Vision)
+
+Voltİz iki hissədən ibarətdir: **(1) audit modulu** — `enerjigoz_v3\` qovluğu (EnerjiGöz: komandanın ilk prototipinin adı, repo adı da ondandır); hakatona təhvil edilən cədvəli bu modul çıxarır. **(2) Platforma** — veb iş masası, 3D əkiz və xəbərdarlıq dövrəsi (repo kökü; kod tarixən `voltiz/` qovluğundadır).
+
 ## Hakatona təhvil — necə yoxlamaq
 
-Məhsulun adı **EnerjiGöz**-dür (komanda Khan Vision). Platformanın kodu tarixən `voltiz/` qovluğundadır və UI-da, skriptlərdə «Voltİz» adı qalıb.
 Tələb: Windows, Python 3.12 (`py -3.12`). Əmrlər `cmd`-də, repo kökündən başlayır.
 
 **1. Təhvil cədvəli:** `enerjigoz_v3\netice\Tapintilar_cedveli_KhanVision.xlsx` (25 sətir, eyni məzmunlu `.csv` yanındadır).
@@ -26,7 +29,7 @@ NUMAYIS_BASLAT.bat teslim\<tarix_saat>
 
 ---
 
-# Voltİz Enterprise — Enerji Forensikası, Rəqəmsal Əkiz & IPMVP M&V İş Masası
+# Voltİz platforması (Enterprise) — Enerji Forensikası, Rəqəmsal Əkiz & IPMVP M&V İş Masası
 
 **Voltİz Enterprise** dövlət və kommersiya binalarının saatlıq elektrik sayğac məlumatları üzərində qurulmuş **100% oflayn (on-prem)** analitik enerji iş masası, 6-detektorlu nasazlıq forensikası və **IPMVP Seçim C / ASHRAE Guideline 14** qənaət təsdiqləmə (M&V) sistemidir.
 

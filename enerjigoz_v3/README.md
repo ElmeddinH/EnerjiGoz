@@ -1,3 +1,5 @@
+Voltİz audit modulu (əvvəlki işçi adı: EnerjiGöz)
+
 Təhvil cədvəli: netice\Tapintilar_cedveli_KhanVision.xlsx = `python run.py data/Dataset_2025_ENERGY_AI_HACKATHON_v3.xlsx --table outputs/Tapintilar_cedveli.xlsx` çıxışı, 1 dəyişikliklə: 28.05 bayram sətri (80 kVt·s, müstəqil yoxlamada təsdiqlənmədi) çıxarılıb, Voltİz TESLIM v3-dən 25.09–22.10 gecə sətri (1 470) əlavə olunub.
 
 # ⚡ EnerjiGöz — israfı tap, səbəbini de, qarşısını al

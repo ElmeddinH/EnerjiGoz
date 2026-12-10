@@ -32,3 +32,6 @@ voltiz_menbe_kodu.fayllar.txt
 # T27: gələn datasetlər və göndəriləcək fayllar (lokal)
 gelen/
 gonder/
+
+# VS Code (lokal ayarlar repoda saxlanmir)
+.vscode/

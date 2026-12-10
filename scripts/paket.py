@@ -39,6 +39,8 @@ SECRET_PATTERNS = [
     ("GitHub tokeni", re.compile(rb"gh[pousr]_[A-Za-z0-9]{36}")),
     ("AWS açarı", re.compile(rb"AKIA[0-9A-Z]{16}")),
     ("Anthropic/OpenAI açarı", re.compile(rb"sk-(ant-)?[A-Za-z0-9_-]{32,}")),
+    ("Google/Gemini API açarı", re.compile(rb"AIza[0-9A-Za-z_-]{35}")),
+    ("GEMINI_API_KEY dəyəri", re.compile(rb"GEMINI_API_KEY[ \t]*=[ \t]*['\"]?[A-Za-z0-9_-]{20,}")),
     ("Slack tokeni", re.compile(rb"xox[baprs]-[A-Za-z0-9-]{10,}")),
 ]
 BINARY_EXT = {".xlsx", ".png", ".jpg", ".glb", ".ico", ".woff", ".woff2", ".zip"}

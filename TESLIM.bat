@@ -1,7 +1,7 @@
 @echo off
 rem T19-b: teslim - yeni dataset -> teslim\<tarix_saat>\ (tapintilar_KhanVision.xlsx/.csv, qisa_hesabat.html, run_log.txt)
 rem Istifade: TESLIM.bat yeni.xlsx [--tarix-formati auto|dmy|mdy|iso] [--vahid kvts|mvts|vts] [--kumulyativ]
-rem              [--equipment x.xlsx]   (VOLTIZ_NOPAUSE=1 - pauza yoxdur)
+rem              [--temperatur-vahidi f|c] [--equipment x.xlsx]   (VOLTIZ_NOPAUSE=1 - pauza yoxdur)
 chcp 65001 >nul
 if "%~1"=="" (
   echo Istifade: TESLIM.bat yeni.xlsx

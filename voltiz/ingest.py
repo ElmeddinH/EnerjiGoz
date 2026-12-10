@@ -359,6 +359,11 @@ def _t31b_warnings(tr: dict[str, Any]) -> list[dict[str, str]]:
         out.append({"code": "CUMULATIVE_DIFF", "text": deyer_yoxla.msg_cum_done(tr["kumulyativ_cevrildi"])})
     if tr["mvt"] is not None:
         out.append({"code": "KWH_UNIT_SUSPECT", "flag": "--vahid mvts", "alt": "--vahid kvts", "text": deyer_yoxla.msg_mvt(tr["mvt"])})
+    if tr["temp_f"]:
+        out.append({"code": "TEMP_F_SUSPECT", "flag": "--temperatur-vahidi f", "alt": "--temperatur-vahidi c",
+                    "text": deyer_yoxla.msg_temp_f(tr["temp_f"])})
+    if tr["temp_cevrildi"]:
+        out.append({"code": "TEMP_CONVERTED", "text": "Temperatur °F → °C çevrildi (--temperatur-vahidi f)"})
     return out
 
 

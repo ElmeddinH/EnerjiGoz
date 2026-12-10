@@ -180,13 +180,15 @@ def canonical_frame(df: pd.DataFrame, sp: dict[str, Any]) -> pd.DataFrame:
     if fac != 1.0:
         out[CANON["kwh"]] = ingest._to_num(df[m["kwh"]]) * fac
     if m.get("kwh") and m.get("temp") and (m.get("ts") or (m.get("date") and m.get("hour"))):
-        # T31b: ön yoxlama ilə eyni çevirmələr (kumulyativ fərq); teslim kanonik CSV-ni
+        # T31b: ön yoxlama ilə eyni çevirmələr (kumulyativ fərq, °F → °C); teslim kanonik CSV-ni
         # ingest-ə transforms=False ilə verir (iki dəfə çevrilmir). Heç nə dəyişmirsə sütunlar əvvəlki kimi qalır.
         ts, _, _ = _timestamps(df, m)
         kwh2, temp2, tr = deyer_yoxla.transform(ts, ingest._to_num(df[m["kwh"]]) * fac, ingest._to_num(df[m["temp"]]),
                                                 m["temp"], deyer_yoxla.settings())
         if tr["kumulyativ_cevrildi"]:
             out[CANON["kwh"]] = kwh2.to_numpy()
+        if tr["temp_cevrildi"]:
+            out[CANON["temp"]] = temp2.to_numpy()
     return out.reset_index(drop=True)
 
 
@@ -225,6 +227,14 @@ def _t31b_items(add: Any, st: dict[str, Any], tr: dict[str, Any], s: dict[str, A
         add(ERR, "Vahid", deyer_yoxla.msg_mvt(tr["mvt"]) + ".",
             f"Vahidi əl ilə ver: {e(FAYL_YERI, '--vahid mvts')} (MVt·s → ×1000) və ya {e(FAYL_YERI, '--vahid kvts')} "
             f"(həqiqətən kVt·s-dir, olduğu kimi) {_eyni_flag('--vahid mvts')}.")
+    if tr["temp_f"]:
+        add(ERR, "Temperatur vahidi", deyer_yoxla.msg_temp_f(tr["temp_f"]) + ".",
+            f"Vahidi əl ilə ver: {e(FAYL_YERI, '--temperatur-vahidi f')} (°F → °C: (x − 32) × 5/9) və ya "
+            f"{e(FAYL_YERI, '--temperatur-vahidi c')} (həqiqətən °C-dir) {_eyni_flag('--temperatur-vahidi f')}.")
+    if tr["temp_cevrildi"]:
+        add(OK, "Temperatur vahidi", "Temperatur °F → °C çevrildi (--temperatur-vahidi f): (x − 32) × 5/9.")
+    elif s["temp"] == "c":
+        add(OK, "Temperatur vahidi", "Temperatur °C kimi götürüldü (--temperatur-vahidi c).")
 
 
 def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
@@ -236,7 +246,7 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
         items.append({"seviyye": level, "movzu": topic, "metn": text, "ne_etmeli": todo})
 
     st: dict[str, Any] = {"bina": sp["ad"], "setir": int(len(df))}
-    s = deyer_yoxla.settings()  # T31b flag-ları (--vahid, --kumulyativ)
+    s = deyer_yoxla.settings()  # T31b flag-ları (--vahid, --kumulyativ, --temperatur-vahidi)
     for role in ("kwh", "temp"):
         if not m.get(role):
             add(ERR, ROLE_AZ[role], f"«{ROLE_AZ[role]}» sütunu tapılmadı.",
@@ -363,7 +373,7 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
         add(WARN, "Temperatur", f"{st['temp_nan']} sətirdə temperatur boşdur — atılacaq.", "Hava stansiyası datasını tamamla.")
     if st["kwh_menfi"]:
         add(WARN, "Sərfiyyat", f"{st['kwh_menfi']} mənfi sərfiyyat dəyəri.", "Sayğac sıfırlanması/generasiya ola bilər — mənbədə yoxla.")
-    if st["temp_min"] is not None and (st["temp_min"] < -40 or st["temp_max"] > 60):
+    if st["temp_min"] is not None and not tr["temp_f"] and (st["temp_min"] < -40 or st["temp_max"] > 60):
         add(WARN, "Temperatur", f"Temperatur aralığı qeyri-real: {st['temp_min']}…{st['temp_max']} °C.", "Vahidi yoxla (°F? ×10?).")
 
     # vahid

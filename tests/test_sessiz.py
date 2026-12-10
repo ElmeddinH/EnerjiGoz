@@ -2,6 +2,7 @@
 
   1 MVt·s: median < 1 → XƏTA, --vahid; «MVt·s» adlı sütun ×1000
   2 kumulyativ sayğac: --kumulyativ, sıfırlanma
+  3 °F: ad / orta / maks → XƏTA, --temperatur-vahidi
 Flag-lar TESLIM.bat və cli.py-yə ötürülür.
 """
 from __future__ import annotations
@@ -28,7 +29,7 @@ from voltiz.engine_eg import findings as eg_findings  # noqa: E402
 A = ROOT / "data" / "Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx"
 K, T = "Elektrik enerjisi sərfiyyatı (kVt·saat)", "Xarici temperatur (°C)"
 COLS = ["Tarix", "Saat", K, "İş / qeyri-iş günü", "İş / qeyri-iş saatı", T, "İşçi / istifadəçi sayı (mövcuddursa)"]
-ENVS = (deyer_yoxla.ENV_VAHID, deyer_yoxla.ENV_KUMULYATIV, ingest.DATE_FORMAT_ENV)
+ENVS = (deyer_yoxla.ENV_VAHID, deyer_yoxla.ENV_KUMULYATIV, deyer_yoxla.ENV_TEMP, ingest.DATE_FORMAT_ENV)
 _CACHE: dict[str, pd.DataFrame] = {}
 
 
@@ -185,6 +186,54 @@ class TestKumulyativ(Base):
         self.assertFalse(res["report"]["birbasa"])
         kwh = res["results"][0]["bds"].df["kwh"].to_numpy()
         np.testing.assert_allclose(kwh, a[K].to_numpy(dtype=float)[1:], rtol=1e-6, atol=1e-6)
+
+
+# ------------------------------------------------------------------------------------------------ 3) °F
+class TestTemperatur(Base):
+    def _f(self, name: str = "Xarici temperatur (°F)", days: int = 120) -> tuple[pd.DataFrame, Path]:
+        a = a_table(days)
+        df = a.rename(columns={T: name})
+        df[name] = df[name] * 9.0 / 5.0 + 32.0
+        return a, self.write(df, "f.csv")
+
+    def test_f_sutun_adi_xeta(self) -> None:
+        _, p = self._f()
+        rep = self.pre(p)
+        self.assertEqual(rep["status"], precheck.ERR)
+        err = self.items(rep, "Temperatur vahidi", precheck.ERR)
+        self.assertEqual(len(err), 1)
+        self.assertIn("Fahrenheit", err[0]["metn"])
+        self.assertIn('TESLIM.bat "f.csv" --temperatur-vahidi f', err[0]["ne_etmeli"])
+        self.assertIn("TEMP_F_SUSPECT", self.codes(ingest.load_building_dataset(p)))
+
+    def test_f_deyerler_ad_celsius(self) -> None:
+        """Ad «°C», dəyərlər °F: orta > 35 (≥ 90 gün) və ya maks > 60 → XƏTA."""
+        _, p = self._f(name=T, days=200)
+        rep = self.pre(p)
+        err = self.items(rep, "Temperatur vahidi", precheck.ERR)
+        self.assertEqual(len(err), 1)
+        self.assertRegex(err[0]["metn"], r"maksimum|orta")
+        self.assertIsNotNone(deyer_yoxla.temp_f_reason("t", pd.date_range("2025-01-01", periods=100 * 24, freq="h"), np.full(100 * 24, 36.0)))
+        self.assertIsNone(deyer_yoxla.temp_f_reason("t", pd.date_range("2025-01-01", periods=80 * 24, freq="h"), np.full(80 * 24, 36.0)))
+
+    def test_f_flag_kecir(self) -> None:
+        a, p = self._f()
+        os.environ[deyer_yoxla.ENV_TEMP] = "f"
+        rep = self.pre(p)
+        self.assertNotEqual(rep["status"], precheck.ERR)
+        self.assertTrue(self.items(rep, "Temperatur vahidi", precheck.OK))
+        bds = ingest.load_building_dataset(p)
+        np.testing.assert_allclose(bds.df["temp"].to_numpy(), a[T].to_numpy(dtype=float), atol=1e-9)
+        self.assertIn("TEMP_CONVERTED", self.codes(bds))
+
+    def test_c_flag_ad_ustunden(self) -> None:
+        a = a_table(120)
+        p = self.write(a.rename(columns={T: "Outdoor temp (F)"}), "c.csv")
+        self.assertTrue(self.items(self.pre(p), "Temperatur vahidi", precheck.ERR))
+        os.environ[deyer_yoxla.ENV_TEMP] = "c"
+        rep = self.pre(p)
+        self.assertFalse(self.items(rep, "Temperatur vahidi", precheck.ERR))
+        np.testing.assert_allclose(ingest.load_building_dataset(p).df["temp"].to_numpy(), a[T].to_numpy(dtype=float))
 
 
 if __name__ == "__main__":

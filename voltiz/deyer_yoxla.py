@@ -7,6 +7,7 @@ qaydanı görsün (TESLIM.bat → dataset_yoxla.py + teslim.py, cli.py):
 
   --vahid kvts|mvts|vts        sərfiyyatın vahidi (ad nə desə də); mvts → ×1000, vts → ×0.001       VOLTIZ_VAHID
   --kumulyativ                 sütun kumulyativ sayğac göstəricisidir → ardıcıl fərq                VOLTIZ_KUMULYATIV
+  --temperatur-vahidi f|c      temperaturun vahidi; f → (x − 32) × 5/9                             VOLTIZ_TEMPERATUR_VAHIDI
 
 Hədlər A, B, tests/fixtures və qırmızı komandanın d1–d15 datasetlərində işə düşmür (T31b ölçüsü: median ≥ 11.8 kVt·s,
 addımların ≤ 87%-i ≥ 0, temperatur ≤ 32 °C, sıfır ardıcıllığı/mənfi yoxdur, dövr 365 gün, ən uzun boşluq 14 gün).
@@ -14,6 +15,8 @@ addımların ≤ 87%-i ≥ 0, temperatur ≤ 32 °C, sıfır ardıcıllığı/m�
 from __future__ import annotations
 
 import os
+import re
+import unicodedata
 from typing import Any
 
 import numpy as np
@@ -21,28 +24,43 @@ import pandas as pd
 
 ENV_VAHID = "VOLTIZ_VAHID"
 ENV_KUMULYATIV = "VOLTIZ_KUMULYATIV"
+ENV_TEMP = "VOLTIZ_TEMPERATUR_VAHIDI"
 
 VAHIDLER = ("kvts", "mvts", "vts")
 VAHID_KEY = {"kvts": "kVt", "mvts": "MVt", "vts": "Vt"}  # ingest.KWH_UNIT_FACTOR açarları
+TEMP_VAHIDLER = ("f", "c")
 
 MVT_MEDIAN_MAX = 1.0       # saatlıq median < 1 kVt·s → vahid MVt·s ola bilər
 CUM_NONNEG = 0.98          # addımların ≥ 98%-i ≥ 0 …
 CUM_RATIO = 100.0          # … və max > 100 × median(fərq) → kumulyativ sayğac
+F_MEAN = 35.0              # ≥ 90 gün data və orta > 35 → °F
+F_MEAN_DAYS = 90
+F_MAX = 60.0               # max > 60 → °F
 
 # cli.py dayanır (exit 2), server və TESLIM ön yoxlaması bunları XƏTA kimi göstərir
-BLOCKING = frozenset({"KWH_UNIT_SUSPECT", "CUMULATIVE_SUSPECT"})
+BLOCKING = frozenset({"KWH_UNIT_SUSPECT", "CUMULATIVE_SUSPECT", "TEMP_F_SUSPECT"})
+
+_F_NAME = re.compile(r"°\s*f\b|\(\s*f\s*\)|fahrenheit|farenheyt")
+
+
+def _norm(value: Any) -> str:
+    t = unicodedata.normalize("NFKD", str(value))
+    return " ".join("".join(ch for ch in t if not unicodedata.combining(ch)).casefold().split())
 
 
 # ------------------------------------------------------------------------------------------------ flag-lar
 def settings() -> dict[str, Any]:
     """Aktiv flag-lar (mühitdən). Qeyri-düzgün dəyər → ValueError (aydın mesaj)."""
     v = (os.environ.get(ENV_VAHID) or "").strip().lower() or None
+    t = (os.environ.get(ENV_TEMP) or "").strip().lower() or None
     if v is not None and v not in VAHIDLER:
         raise ValueError(f"--vahid «{v}» tanınmır — mümkün dəyərlər: {', '.join(VAHIDLER)}")
-    return {"vahid": v, "kumulyativ": os.environ.get(ENV_KUMULYATIV) == "1"}
+    if t is not None and t not in TEMP_VAHIDLER:
+        raise ValueError(f"--temperatur-vahidi «{t}» tanınmır — mümkün dəyərlər: {', '.join(TEMP_VAHIDLER)}")
+    return {"vahid": v, "kumulyativ": os.environ.get(ENV_KUMULYATIV) == "1", "temp": t}
 
 
-OFF = {"vahid": None, "kumulyativ": False}
+OFF = {"vahid": None, "kumulyativ": False, "temp": None}
 
 
 def add_args(ap: Any) -> None:
@@ -51,6 +69,8 @@ def add_args(ap: Any) -> None:
                     help="Sərfiyyatın vahidi: kvts (kVt·s, olduğu kimi) | mvts (MVt·s → ×1000) | vts (Vt·s → ×0.001)")
     ap.add_argument("--kumulyativ", action="store_true",
                     help="Sərfiyyat sütunu kumulyativ sayğac göstəricisidir → ardıcıl fərq (mənfi fərq = sıfırlanma → boşluq)")
+    ap.add_argument("--temperatur-vahidi", default=None, choices=TEMP_VAHIDLER,
+                    help="Temperaturun vahidi: f (°F → °C) | c (°C, olduğu kimi)")
 
 
 def apply_args(a: Any) -> None:
@@ -59,6 +79,8 @@ def apply_args(a: Any) -> None:
         os.environ[ENV_VAHID] = a.vahid
     if getattr(a, "kumulyativ", False):
         os.environ[ENV_KUMULYATIV] = "1"
+    if getattr(a, "temperatur_vahidi", None):
+        os.environ[ENV_TEMP] = a.temperatur_vahidi
 
 
 def active_flags(exclude: tuple[str, ...] = ()) -> list[str]:
@@ -75,6 +97,8 @@ def active_flags(exclude: tuple[str, ...] = ()) -> list[str]:
         out += ["--vahid", s["vahid"]]
     if s["kumulyativ"]:
         out.append("--kumulyativ")
+    if s["temp"]:
+        out += ["--temperatur-vahidi", s["temp"]]
     res, skip = [], False
     for i, x in enumerate(out):
         if skip:
@@ -114,6 +138,14 @@ def step_of(ts: Any) -> pd.Timedelta:
     return d.median() if len(d) else pd.Timedelta(hours=1)
 
 
+def period_days(ts: Any) -> int:
+    """Dövr, gün: (son − ilk + addım) ÷ 1 gün, yuvarlaq (A 2025: 365)."""
+    t = pd.Series(pd.to_datetime(pd.Series(ts).to_numpy())).dropna()
+    if t.empty:
+        return 0
+    return int(round((t.max() - t.min() + step_of(t)) / pd.Timedelta(days=1)))
+
+
 # ------------------------------------------------------------------------------------------------ 2) kumulyativ
 def cumulative_suspect(ts: Any, kwh: Any) -> dict[str, float] | None:
     """Addımların ≥ 98%-i ≥ 0 və max > 100 × median(fərq) → kumulyativ sayğac göstəricisi (saatlıq sərfiyyat deyil)."""
@@ -144,11 +176,33 @@ def cumulative_to_interval(ts: Any, kwh: Any) -> tuple[pd.Series, dict[str, int]
     return out, {"sifirlanma": int(reset.sum()), "bosluqdan_sonra": int(after_gap.sum())}
 
 
+# ------------------------------------------------------------------------------------------------ 3) °F
+def temp_f_reason(col: str, ts: Any, temp: Any) -> str | None:
+    """Temperatur °F ola bilər: sütun adında °F/(F)/fahrenheit, və ya (≥ 90 gün və orta > 35), və ya max > 60."""
+    if _F_NAME.search(_norm(col)):
+        return f"sütun adı «{str(col).strip()}» Fahrenheit göstərir"
+    t = pd.to_numeric(pd.Series(np.asarray(temp, dtype=float)), errors="coerce")
+    if t.notna().sum() == 0:
+        return None
+    days = period_days(pd.Series(pd.to_datetime(pd.Series(ts).to_numpy()))[t.notna().to_numpy()])
+    mean, mx = float(t.mean()), float(t.max())
+    if mx > F_MAX:
+        return f"maksimum {mx:.1f}° > {F_MAX:g}"
+    if days >= F_MEAN_DAYS and mean > F_MEAN:
+        return f"{days} gündə orta {mean:.1f}° > {F_MEAN:g}"
+    return None
+
+
+def f_to_c(temp: Any) -> pd.Series:
+    return (pd.Series(temp, dtype=float) - 32.0) * 5.0 / 9.0
+
+
 # ------------------------------------------------------------------------------------------------ hamısı bir yerdə
 def transform(ts: Any, kwh: pd.Series, temp: pd.Series, temp_col: str, s: dict[str, Any]) -> tuple[pd.Series, pd.Series, dict[str, Any]]:
     """Ön yoxlama, kanonik CSV və ingest üçün eyni ardıcıllıq. kwh — vahidi artıq kVt·s-ə çevrilmiş (adla və ya --vahid ilə).
     Qaytarır: (kwh, temp, hesabat) — çevrilmiş seriyalar (eyni index) və şübhələr/çevirmələr."""
-    rep: dict[str, Any] = {"kumulyativ": None, "kumulyativ_cevrildi": None, "mvt": None, "median": None}
+    rep: dict[str, Any] = {"kumulyativ": None, "kumulyativ_cevrildi": None, "temp_f": None, "temp_cevrildi": False,
+                           "mvt": None, "median": None}
     kwh = pd.Series(kwh, dtype=float).copy()
     temp = pd.Series(temp, dtype=float).copy()
     if s.get("kumulyativ"):
@@ -156,6 +210,11 @@ def transform(ts: Any, kwh: pd.Series, temp: pd.Series, temp_col: str, s: dict[s
         rep["kumulyativ_cevrildi"] = info
     else:
         rep["kumulyativ"] = cumulative_suspect(ts, kwh)
+    if s.get("temp") == "f":
+        temp = f_to_c(temp)
+        rep["temp_cevrildi"] = True
+    elif s.get("temp") is None:
+        rep["temp_f"] = temp_f_reason(temp_col, ts, temp)
     if rep["kumulyativ"] is None:  # kumulyativ göstəricidə median mənasızdır
         med = float(np.nanmedian(kwh)) if kwh.notna().any() else float("nan")
         rep["median"] = med if np.isfinite(med) else None
@@ -183,3 +242,7 @@ def msg_cum(c: dict[str, float]) -> str:
 def msg_cum_done(info: dict[str, int]) -> str:
     return (f"Kumulyativ göstərici ardıcıl fərqə çevrildi (--kumulyativ): {info['sifirlanma']} mənfi fərq (sayğac sıfırlanması) və "
             f"{info['bosluqdan_sonra']} boşluqdan sonrakı fərq (bir neçə saatın cəmi) boşluq kimi götürüldü")
+
+
+def msg_temp_f(reason: str) -> str:
+    return f"Temperatur °F ola bilər: {reason} — °C kimi oxunsa isitmə/soyutma modeli və bütün tapıntılar səhv olar"

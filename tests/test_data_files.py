@@ -39,7 +39,7 @@ class TestDataFiles(unittest.TestCase):
         st = komanda.read_katalog(DATA)
         self.assertEqual(st["status"], "oxundu")
         self.assertEqual(set(st["items"]), set(forensics.FAULT_CATALOG))
-        self.assertEqual(len(st["items"]), 15)
+        self.assertEqual(len(st["items"]), len(forensics.FAULT_CATALOG))  # T35: 16 (CHRONIC_SCHED)
         for code, e in st["items"].items():
             for k in ("kime", "ne_vaxt", "nece_yoxlanir", "menbe"):
                 self.assertTrue(e[k], f"{code}.{k}")
@@ -171,7 +171,7 @@ class TestKatalogBuildingIndependent(unittest.TestCase):
         # mənbə, hədd və °C rəqəmləri qalır
         for keep in ("ASHRAE", "°C", "LBNL-3713E", "IPMVP"):
             self.assertIn(keep, txt)
-        self.assertEqual(len(json.loads(txt)), 15)
+        self.assertEqual(len(json.loads(txt)), len(forensics.FAULT_CATALOG))  # T35: 16
 
     def test_02_b_card_has_no_a_numbers(self) -> None:
         import server

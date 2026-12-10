@@ -680,8 +680,10 @@ CHRONIC_CAUSE = "HVAC/AHU cədvəli iş saatından əvvəl/sonra işləyir (bina
 
 def _findings_alloc(hourly: pd.DataFrame, findings: list[Any]) -> np.ndarray:
     """Mövcud tapıntıların saat-saat payı (kVt·s ölçülən artığa mütənasib — _dedup_overlap_hours ilə eyni paylanma)."""
-    meas = measured_excess(hourly)
     alloc = np.zeros(len(hourly))
+    if not findings:
+        return alloc
+    meas = measured_excess(hourly)
     for f in findings:
         m = hour_mask(hourly, f.start, f.end, f.hours_list, f.wd_in, f.nw_in)
         w = np.where(m, meas, 0.0)

@@ -2,7 +2,7 @@
 
   1 MVt·s: median < 1 → XƏTA, --vahid; «MVt·s» adlı sütun ×1000
   2 kumulyativ sayğac: --kumulyativ, sıfırlanma
-  3 °F: ad / orta / maks → XƏTA, --temperatur-vahidi
+  3 °F: bütün sütun (ad / orta) və ya ayrı dövr (ay / 7 gün, qonşudan > 15 °C) → avtomatik çevrilir + XƏBƏRDARLIQ; --temperatur-vahidi c söndürür
   4 ≥ 21 gün boşluq: --boslugu-qebul-et
   5 sıfır/mənfi → boşluq + «Dataset keyfiyyəti»ndə dövrlər
   6 natamam il: «dövr üzrə (N gün)», rəqəm çevrilmir
@@ -201,44 +201,80 @@ class TestTemperatur(Base):
         df[name] = df[name] * 9.0 / 5.0 + 32.0
         return a, self.write(df, "f.csv")
 
-    def test_f_sutun_adi_xeta(self) -> None:
-        _, p = self._f()
+    def test_f_sutun_adi_hamisi_cevrilir(self) -> None:
+        """Ad °F → bütün sütun avtomatik çevrilir + XƏBƏRDARLIQ (XƏTA yox), söndürmə əmri göstərilir."""
+        a, p = self._f()
         rep = self.pre(p)
-        self.assertEqual(rep["status"], precheck.ERR)
-        err = self.items(rep, "Temperatur vahidi", precheck.ERR)
-        self.assertEqual(len(err), 1)
-        self.assertIn("Fahrenheit", err[0]["metn"])
-        self.assertIn('TESLIM.bat "f.csv" --temperatur-vahidi f', err[0]["ne_etmeli"])
-        self.assertIn("TEMP_F_SUSPECT", self.codes(ingest.load_building_dataset(p)))
+        self.assertNotEqual(rep["status"], precheck.ERR)
+        w = self.items(rep, "Temperatur vahidi", precheck.WARN)
+        self.assertEqual(len(w), 1)
+        self.assertIn("Fahrenheit", w[0]["metn"])
+        self.assertIn('TESLIM.bat "f.csv" --temperatur-vahidi c', w[0]["ne_etmeli"])
+        bds = ingest.load_building_dataset(p)
+        np.testing.assert_allclose(bds.df["temp"].to_numpy(), a[T].to_numpy(dtype=float), atol=1e-9)
+        self.assertIn("TEMP_F_CONVERTED", self.codes(bds))
+        self.assertNotIn("TEMP_F_CONVERTED", deyer_yoxla.BLOCKING)
 
-    def test_f_deyerler_ad_celsius(self) -> None:
-        """Ad «°C», dəyərlər °F: orta > 35 (≥ 90 gün) və ya maks > 60 → XƏTA."""
-        _, p = self._f(name=T, days=200)
-        rep = self.pre(p)
-        err = self.items(rep, "Temperatur vahidi", precheck.ERR)
-        self.assertEqual(len(err), 1)
-        self.assertRegex(err[0]["metn"], r"maksimum|orta")
+    def test_f_deyerler_ad_celsius_orta(self) -> None:
+        """Ad «°C», dəyərlər °F, ≥ 90 gün orta > 35 → hamısı çevrilir."""
+        a, p = self._f(name=T, days=200)
+        bds = ingest.load_building_dataset(p)
+        np.testing.assert_allclose(bds.df["temp"].to_numpy(), a[T].to_numpy(dtype=float), atol=1e-9)
         self.assertIsNotNone(deyer_yoxla.temp_f_reason("t", pd.date_range("2025-01-01", periods=100 * 24, freq="h"), np.full(100 * 24, 36.0)))
         self.assertIsNone(deyer_yoxla.temp_f_reason("t", pd.date_range("2025-01-01", periods=80 * 24, freq="h"), np.full(80 * 24, 36.0)))
 
-    def test_f_flag_kecir(self) -> None:
-        a, p = self._f()
-        os.environ[deyer_yoxla.ENV_TEMP] = "f"
+    def test_f_yalniz_bir_dovr(self) -> None:
+        """Yalnız sentyabr °F (qonşulardan > 15 °C yüksək) → yalnız sentyabr çevrilir, dövr XƏBƏRDARLIQ və «°F dövrü»ndədir."""
+        a = a_table()
+        df = a.copy()
+        t = ts_of(a)
+        sep = ((t >= "2025-09-01") & (t < "2025-10-01")).to_numpy()
+        df.loc[sep, T] = df.loc[sep, T] * 9.0 / 5.0 + 32.0
+        p = self.write(df, "f_sep.csv")
+        bds = ingest.load_building_dataset(p)
+        np.testing.assert_allclose(bds.df["temp"].to_numpy(), a[T].to_numpy(dtype=float), atol=1e-9)
+        w = next(x for x in bds.data_warnings if x["code"] == "TEMP_F_CONVERTED")
+        self.assertIn("01.09.2025 – 30.09.2025 (720 saat", w["text"])
         rep = self.pre(p)
         self.assertNotEqual(rep["status"], precheck.ERR)
+        self.assertTrue(self.items(rep, "Temperatur vahidi", precheck.WARN))
+        dov = self.items(rep, "°F dövrü")
+        self.assertEqual(len(dov), 1)
+        self.assertIn("2025-09-01 00:00 – 2025-09-30 23:00: 720 saat", dov[0]["metn"])
+        canon = precheck.canonical_frame(precheck.building_frame(precheck.read_sheets(p), rep["binalar"][0]["spec"]), rep["binalar"][0]["spec"])
+        np.testing.assert_allclose(canon[T].to_numpy(dtype=float), a[T].to_numpy(dtype=float), atol=1e-9)
+
+    def test_a_ve_soyuq_dalga_cevrilmir(self) -> None:
+        """A (real hava) və süni 16 °C sıçrayış (soyuq dalğanın sonu) °F sayılmır."""
+        a = a_table()
+        self.assertEqual(deyer_yoxla.temp_f_periods(ts_of(a), a[T].astype(float))[0], [])
+        df = a.copy()
+        t = ts_of(a)
+        cold = ((t >= "2025-01-06") & (t < "2025-01-20")).to_numpy()
+        df.loc[cold, T] = df.loc[cold, T] - 16.0
+        self.assertEqual(deyer_yoxla.temp_f_periods(t, df[T].astype(float))[0], [])
+
+    def test_c_flag_sondurur(self) -> None:
+        a, p = self._f()
+        os.environ[deyer_yoxla.ENV_TEMP] = "c"
+        rep = self.pre(p)
+        self.assertFalse(self.items(rep, "Temperatur vahidi", precheck.WARN))
+        self.assertTrue(self.items(rep, "Temperatur vahidi", precheck.OK))
+        bds = ingest.load_building_dataset(p)
+        np.testing.assert_allclose(bds.df["temp"].to_numpy(), a[T].to_numpy(dtype=float) * 9.0 / 5.0 + 32.0)
+        self.assertNotIn("TEMP_F_CONVERTED", self.codes(bds))
+
+    def test_f_flag_hamisini_cevirir(self) -> None:
+        a = a_table(120)
+        df = a.copy()
+        df[T] = df[T] * 9.0 / 5.0 + 32.0
+        p = self.write(df, "f_flag.csv")
+        os.environ[deyer_yoxla.ENV_TEMP] = "f"
+        rep = self.pre(p)
         self.assertTrue(self.items(rep, "Temperatur vahidi", precheck.OK))
         bds = ingest.load_building_dataset(p)
         np.testing.assert_allclose(bds.df["temp"].to_numpy(), a[T].to_numpy(dtype=float), atol=1e-9)
         self.assertIn("TEMP_CONVERTED", self.codes(bds))
-
-    def test_c_flag_ad_ustunden(self) -> None:
-        a = a_table(120)
-        p = self.write(a.rename(columns={T: "Outdoor temp (F)"}), "c.csv")
-        self.assertTrue(self.items(self.pre(p), "Temperatur vahidi", precheck.ERR))
-        os.environ[deyer_yoxla.ENV_TEMP] = "c"
-        rep = self.pre(p)
-        self.assertFalse(self.items(rep, "Temperatur vahidi", precheck.ERR))
-        np.testing.assert_allclose(ingest.load_building_dataset(p).df["temp"].to_numpy(), a[T].to_numpy(dtype=float))
 
 
 # ------------------------------------------------------------------------------------------------ 5) sıfır / mənfi

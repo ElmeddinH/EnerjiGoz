@@ -7,7 +7,7 @@ qaydanı görsün (TESLIM.bat → dataset_yoxla.py + teslim.py, cli.py):
 
   --vahid kvts|mvts|vts        sərfiyyatın vahidi (ad nə desə də); mvts → ×1000, vts → ×0.001       VOLTIZ_VAHID
   --kumulyativ                 sütun kumulyativ sayğac göstəricisidir → ardıcıl fərq                VOLTIZ_KUMULYATIV
-  --temperatur-vahidi f|c      temperaturun vahidi; f → (x − 32) × 5/9                             VOLTIZ_TEMPERATUR_VAHIDI
+  --temperatur-vahidi f|c      f → bütün sütun (x − 32) × 5/9; c → °F avtomatik çevrilmir           VOLTIZ_TEMPERATUR_VAHIDI
   --boslugu-qebul-et           ≥ 21 günlük boşluqla davam et (XƏBƏRDARLIQ olaraq qalır)            VOLTIZ_BOSLUGU_QEBUL_ET
 
 Avtomatik (flag-sız): ≥ 3 saat ardıcıl dəqiq 0 və bütün mənfi dəyərlər → boşluq (NaN) + XƏBƏRDARLIQ; dövr < 330 gün →
@@ -37,16 +37,18 @@ TEMP_VAHIDLER = ("f", "c")
 MVT_MEDIAN_MAX = 1.0       # saatlıq median < 1 kVt·s → vahid MVt·s ola bilər
 CUM_NONNEG = 0.98          # addımların ≥ 98%-i ≥ 0 …
 CUM_RATIO = 100.0          # … və max > 100 × median(fərq) → kumulyativ sayğac
-F_MEAN = 35.0              # ≥ 90 gün data və orta > 35 → °F
+F_MEAN = 35.0              # ≥ 90 gün data və orta > 35 → bütün sütun °F (avtomatik çevrilir)
 F_MEAN_DAYS = 90
-F_MAX = 60.0               # max > 60 → °F
+F_JUMP = 15.0              # dövrün (ay / 7 gün / gün) medianı qonşudan > 15 °C yüksək …
+F_FIT = 0.25               # … və (m − 32) × 5/9 qonşuya sıçrayışın ¼-indən yaxın …
+F_AMP = 1.4                # … və saatlıq dəyişmə (median |Δ|) qonşudakının ≥ 1.4 qatı (°F-də 1.8×) → yalnız həmin dövr °F
 ZERO_RUN_H = 3             # ≥ 3 saat ardıcıl dəqiq 0 → boşluq
 PERIOD_MIN_DAYS = 330      # < 330 gün → natamam il
 PERIOD_TOO_SHORT = 60      # < 60 gün → baza modeli üçün data azdır
 GAP_ERR_DAYS = 21          # ≥ 21 gün boşluq → XƏTA (flag ilə XƏBƏRDARLIQ)
 
 # cli.py dayanır (exit 2), server və TESLIM ön yoxlaması bunları XƏTA kimi göstərir
-BLOCKING = frozenset({"KWH_UNIT_SUSPECT", "CUMULATIVE_SUSPECT", "TEMP_F_SUSPECT", "DATA_GAP_LONG"})
+BLOCKING = frozenset({"KWH_UNIT_SUSPECT", "CUMULATIVE_SUSPECT", "DATA_GAP_LONG"})  # °F bloklamır — avtomatik çevrilir
 
 _F_NAME = re.compile(r"°\s*f\b|\(\s*f\s*\)|fahrenheit|farenheyt")
 
@@ -193,16 +195,14 @@ def cumulative_to_interval(ts: Any, kwh: Any) -> tuple[pd.Series, dict[str, int]
 
 # ------------------------------------------------------------------------------------------------ 3) °F
 def temp_f_reason(col: str, ts: Any, temp: Any) -> str | None:
-    """Temperatur °F ola bilər: sütun adında °F/(F)/fahrenheit, və ya (≥ 90 gün və orta > 35), və ya max > 60."""
+    """Bütün sütun °F: sütun adında °F/(F)/fahrenheit, və ya (≥ 90 gün və orta > 35)."""
     if _F_NAME.search(_norm(col)):
         return f"sütun adı «{str(col).strip()}» Fahrenheit göstərir"
     t = pd.to_numeric(pd.Series(np.asarray(temp, dtype=float)), errors="coerce")
     if t.notna().sum() == 0:
         return None
     days = period_days(pd.Series(pd.to_datetime(pd.Series(ts).to_numpy()))[t.notna().to_numpy()])
-    mean, mx = float(t.mean()), float(t.max())
-    if mx > F_MAX:
-        return f"maksimum {mx:.1f}° > {F_MAX:g}"
+    mean = float(t.mean())
     if days >= F_MEAN_DAYS and mean > F_MEAN:
         return f"{days} gündə orta {mean:.1f}° > {F_MEAN:g}"
     return None
@@ -210,6 +210,82 @@ def temp_f_reason(col: str, ts: Any, temp: Any) -> str | None:
 
 def f_to_c(temp: Any) -> pd.Series:
     return (pd.Series(temp, dtype=float) - 32.0) * 5.0 / 9.0
+
+
+def _f_fits(m: float, ref: float | None) -> bool:
+    """m qonşu ref-dən > F_JUMP yüksəkdir və °C-yə çevriləndə ref-ə sıçrayışın F_FIT payından yaxındır."""
+    if ref is None or not np.isfinite(m) or not np.isfinite(ref):
+        return False
+    jump = m - ref
+    return jump > F_JUMP and abs((m - 32.0) * 5.0 / 9.0 - ref) < F_FIT * jump
+
+
+def temp_f_periods(ts: Any, temp: Any) -> tuple[list[Any], list[dict[str, Any]]]:
+    """Ayrı-ayrı dövrlərdə °F: ay-ay, sonra 7 günlük pəncərələr (qonşu = ən yaxın bayraqsız pəncərə, hər iki tərəf), sonra
+    kənar günlər bir-bir (genişlət/kəs). Qaytarır: (çevriləcək index etiketləri, dövrlər [{baslangic, son, saat, median_f,
+    median_c, qonsu}])."""
+    t, x, lab = _ordered(ts, temp)
+    if len(x) < 24 * 7:
+        return [], []
+    day = t.dt.normalize()
+    dmed = x.groupby(day.to_numpy()).median()
+    step = step_of(t)
+    dx = x.diff().abs().where(t.diff() <= step * 1.5)  # saatlıq dəyişmə (boşluqdan sonrakı fərq sayılmır)
+    days = pd.DatetimeIndex(dmed.index)
+    flag = pd.Series(False, index=days)
+    for key in (days.to_period("M"), (days - days[0]).days // 7):
+        kmap = pd.Series(np.asarray(key), index=days)
+        hkey = kmap.reindex(day.to_numpy()).to_numpy()
+        amp = dx.groupby(hkey).median()
+        wins = [(g.index, float(g.median()), float(amp.get(k, np.nan))) for k, g in dmed.groupby(np.asarray(key)) if len(g) >= 3]
+        changed = True
+        while changed:
+            changed = False
+            for i, (idx, m, a) in enumerate(wins):
+                if flag[idx].all():
+                    continue
+                left = next((w for w in reversed(wins[:i]) if not flag[w[0]].any()), None)
+                right = next((w for w in wins[i + 1:] if not flag[w[0]].any()), None)
+                if any(w is not None and _f_fits(m, w[1]) and a >= F_AMP * w[2] for w in (left, right)):
+                    flag[idx] = True
+                    changed = True
+    if not flag.any():
+        return [], []
+
+    def ref_of(d: pd.Timestamp) -> float | None:
+        near = dmed[(~flag) & (abs(days - d) <= pd.Timedelta(days=10))]
+        return float(near.median()) if len(near) else None
+
+    for _ in range(40):  # kənar günlər: qonşu bayraqsız gün °F-ə uyğundursa əlavə et, bayraqlı kənar gün uyğun deyilsə çıxar
+        changed = False
+        f = flag.to_numpy()
+        edge_out = [i for i in range(len(days)) if not f[i] and ((i > 0 and f[i - 1]) or (i + 1 < len(days) and f[i + 1]))]
+        edge_in = [i for i in range(len(days)) if f[i] and ((i > 0 and not f[i - 1]) or (i + 1 < len(days) and not f[i + 1]))]
+        for i in edge_out:
+            if _f_fits(float(dmed.iloc[i]), ref_of(days[i])):
+                flag.iloc[i] = True
+                changed = True
+        for i in edge_in:
+            r = ref_of(days[i])
+            if r is not None and not _f_fits(float(dmed.iloc[i]), r):
+                flag.iloc[i] = False
+                changed = True
+        if not changed:
+            break
+    hit = flag.reindex(day.to_numpy()).fillna(False).to_numpy(dtype=bool)
+    labels = lab[hit].tolist()
+    periods: list[dict[str, Any]] = []
+    fd = flag[flag].index
+    if len(fd):
+        blocks = np.split(np.arange(len(fd)), np.where(np.diff(fd) != pd.Timedelta(days=1))[0] + 1)
+        for bl in blocks:
+            d0, d1 = fd[bl[0]], fd[bl[-1]]
+            sel = (day >= d0) & (day <= d1)
+            mf = float(x[sel].median())
+            q = dmed[(~flag) & (((days < d0) & (days >= d0 - pd.Timedelta(days=14))) | ((days > d1) & (days <= d1 + pd.Timedelta(days=14))))]
+            periods.append({"baslangic": t[sel].min(), "son": t[sel].max(), "saat": int(sel.sum()), "median_f": mf,
+                            "median_c": (mf - 32.0) * 5.0 / 9.0, "qonsu": float(q.median()) if len(q) else None})
+    return labels, periods
 
 
 # ------------------------------------------------------------------------------------------------ 4) sıfır / mənfi
@@ -256,8 +332,18 @@ def transform(ts: Any, kwh: pd.Series, temp: pd.Series, temp_col: str, s: dict[s
     if s.get("temp") == "f":
         temp = f_to_c(temp)
         rep["temp_cevrildi"] = True
-    elif s.get("temp") is None:
-        rep["temp_f"] = temp_f_reason(temp_col, ts, temp)
+    elif s.get("temp") is None:  # avtomatik: bütün sütun və ya yalnız °F dövrləri çevrilir + XƏBƏRDARLIQ
+        why = temp_f_reason(temp_col, ts, temp)
+        if why:
+            temp = f_to_c(temp)
+            rep["temp_f"] = {"butun": True, "sebeb": why, "dovrler": []}
+            rep["temp_cevrildi"] = True
+        else:
+            labels, periods = temp_f_periods(ts, temp)
+            if labels:
+                temp.loc[labels] = f_to_c(temp.loc[labels]).to_numpy()
+                rep["temp_f"] = {"butun": False, "sebeb": None, "dovrler": periods}
+                rep["temp_cevrildi"] = True
     if rep["kumulyativ"] is None:  # kumulyativ göstəricidə sıfır/mənfi/median mənasızdır
         labels, periods = zero_neg(ts, kwh)
         if labels:
@@ -293,8 +379,13 @@ def msg_cum_done(info: dict[str, int]) -> str:
             f"{info['bosluqdan_sonra']} boşluqdan sonrakı fərq (bir neçə saatın cəmi) boşluq kimi götürüldü")
 
 
-def msg_temp_f(reason: str) -> str:
-    return f"Temperatur °F ola bilər: {reason} — °C kimi oxunsa isitmə/soyutma modeli və bütün tapıntılar səhv olar"
+def msg_temp_f(info: dict[str, Any]) -> str:
+    if info["butun"]:
+        return f"Temperatur °F-dir ({info['sebeb']}) — bütün sütun °C-yə çevrildi: (x − 32) × 5/9"
+    parts = [f"{p['baslangic']:%d.%m.%Y} – {p['son']:%d.%m.%Y} ({p['saat']} saat; median {p['median_f']:.0f}° → {p['median_c']:.0f} °C"
+             + (f", qonşu günlər {p['qonsu']:.0f} °C" if p["qonsu"] is not None else "") + ")" for p in info["dovrler"]]
+    return ("Temperatur bəzi dövrlərdə °F-dir — dövrün medianı qonşulardan > 15 °C yüksək idi, (x − 32) × 5/9 onu qonşulara "
+            "uyğunlaşdırır; yalnız bu dövrlər çevrildi: " + "; ".join(parts))
 
 
 def msg_sifir(periods: list[dict[str, Any]]) -> str:

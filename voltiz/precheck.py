@@ -228,11 +228,13 @@ def _t31b_items(add: Any, st: dict[str, Any], tr: dict[str, Any], s: dict[str, A
         add(ERR, "Vahid", deyer_yoxla.msg_mvt(tr["mvt"]) + ".",
             f"Vahidi əl ilə ver: {e(FAYL_YERI, '--vahid mvts')} (MVt·s → ×1000) və ya {e(FAYL_YERI, '--vahid kvts')} "
             f"(həqiqətən kVt·s-dir, olduğu kimi) {_eyni_flag('--vahid mvts')}.")
-    if tr["temp_f"]:
-        add(ERR, "Temperatur vahidi", deyer_yoxla.msg_temp_f(tr["temp_f"]) + ".",
-            f"Vahidi əl ilə ver: {e(FAYL_YERI, '--temperatur-vahidi f')} (°F → °C: (x − 32) × 5/9) və ya "
-            f"{e(FAYL_YERI, '--temperatur-vahidi c')} (həqiqətən °C-dir) {_eyni_flag('--temperatur-vahidi f')}.")
-    if tr["temp_cevrildi"]:
+    if tr["temp_f"]:  # avtomatik çevrildi — XƏBƏRDARLIQ (dövrlər mətndə və «°F dövrü» sətirlərində)
+        add(WARN, "Temperatur vahidi", deyer_yoxla.msg_temp_f(tr["temp_f"]) + ".",
+            f"Çevirmə səhvdirsə (temperatur həqiqətən °C-dir): {e(FAYL_YERI, '--temperatur-vahidi c')} "
+            f"{_eyni_flag('--temperatur-vahidi c')}.")
+        st["temp_f_dovrler"] = [{"baslangic": f"{p['baslangic']:%Y-%m-%d %H:%M}", "son": f"{p['son']:%Y-%m-%d %H:%M}", "saat": p["saat"]}
+                                for p in tr["temp_f"]["dovrler"]]
+    elif tr["temp_cevrildi"]:
         add(OK, "Temperatur vahidi", "Temperatur °F → °C çevrildi (--temperatur-vahidi f): (x − 32) × 5/9.")
     elif s["temp"] == "c":
         add(OK, "Temperatur vahidi", "Temperatur °C kimi götürüldü (--temperatur-vahidi c).")
@@ -596,6 +598,9 @@ def as_rows(rep: dict[str, Any]) -> list[dict[str, str]]:
                          "ne_etmeli": ""})
         for i in st.get("items", []):
             rows.append({"bina": sp["ad"], **i})
+        for d in st.get("temp_f_dovrler") or []:  # T31b-3: avtomatik °F → °C çevrilən dövrlər
+            rows.append({"bina": sp["ad"], "movzu": "°F dövrü", "seviyye": INFO,
+                         "metn": f"{d['baslangic']} – {d['son']}: {d['saat']} saat temperatur °F idi — °C-yə çevrildi", "ne_etmeli": ""})
         dov = st.get("sifir_dovrler") or []  # T31b: dövrlər (başlanğıc, son, saat) — status-a təsir etmir
         for d in dov[:SIFIR_ROWS_MAX]:
             rows.append({"bina": sp["ad"], "movzu": "Sıfır/mənfi dövr", "seviyye": INFO,

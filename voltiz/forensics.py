@@ -181,6 +181,18 @@ FAULT_CATALOG: dict[str, dict[str, Any]] = {
             "Panellər üzrə faza cərəyanlarını müqayisə edin — hansı xətt artıb",
         ],
     },
+    # T35: xronik cədvəl israfı (chronic_schedule_items) — epizod deyil, bütün il hər iş günü eyni saatlarda
+    "CHRONIC_SCHED": {
+        "title": "HVAC/AHU cədvəli iş saatından əvvəl/sonra işləyir (binada az adam)",
+        "owner": "BMS operatoru",
+        "lag_days": 1,
+        "system": "ahu_vav",
+        "guardrail": "BMS cədvəli insan sayına bağlanır: iş saatından kənar AHU/HVAC yalnız binada adam olduqda işləyir.",
+        "checklist": [
+            "BMS-də AHU/HVAC-ın iş günü start və stop saatlarını yoxlayın (cədvəl iş saatından xeyli geniş ola bilər)",
+            "Səhər/axşam saatlarında binada qalan insan sayı ilə AHU rejimini tutuşdurun",
+        ],
+    },
     "SPIKE": {
         "title": "Qısa müddətli sıçrayış (avadanlığın əl ilə işə salınması, sınaq rejimi və ya sayğac xətası)",
         "owner": "Növbətçi mühəndis",
@@ -659,6 +671,119 @@ def overlap_total(p_big: Any, p_small: Any, meas: Any) -> np.ndarray:
     yekun > p_big yalnız M > p_big olanda (böyüyün payı heç vaxt azalmır, cəm ölçülən artığı keçmir — p_big özü keçmirsə)."""
     p_big, p_small, meas = (np.asarray(x, dtype=float) for x in (p_big, p_small, meas))
     return np.maximum(p_big, np.minimum(p_big + p_small, meas))
+
+
+CHRONIC_HOURS = (5, 6, 7, 18, 19, 20, 21, 22)  # T35: yalnız iş günləri, səhər tezdən 05–07 və axşam 18–22
+CHRONIC_WORK_HOURS = range(8, 18)  # β üçün iş saatları (= «iş saatları» hissəsi)
+CHRONIC_REL = 0.30   # artıq > 30% gözlənilən
+CHRONIC_SHARE = 0.50  # iş günlərinin ≥ 50%-ində
+CHRONIC_CAUSE = "HVAC/AHU cədvəli iş saatından əvvəl/sonra işləyir (binada az adam)"
+
+
+def _findings_alloc(hourly: pd.DataFrame, findings: list[Any]) -> np.ndarray:
+    """Mövcud tapıntıların saat-saat payı (kVt·s ölçülən artığa mütənasib — _dedup_overlap_hours ilə eyni paylanma)."""
+    alloc = np.zeros(len(hourly))
+    if not findings:
+        return alloc
+    meas = measured_excess(hourly)
+    for f in findings:
+        m = hour_mask(hourly, f.start, f.end, f.hours_list, f.wd_in, f.nw_in)
+        w = np.where(m, meas, 0.0)
+        if w.sum() <= 0:
+            w = m.astype(float)
+        if w.sum() > 0:
+            alloc += float(f.waste_kwh) * w / w.sum()
+    return alloc
+
+
+def chronic_schedule_items(hourly: pd.DataFrame, findings: list[Any] | None = None) -> list[dict[str, Any]]:
+    """T35: xronik cədvəl israfı. Yalnız iş günləri, saatlar 05–07 və 18–22:
+        gözlənilən(h) = həmin günün gecə bazası (00–04 median) + β·insan(h);
+        β = iş saatlarında (yük − gecə bazası) / insan — medianı;
+        artıq(h, gün) = max(0, faktiki − gözlənilən).
+    Saat h iş günlərinin ≥ 50%-ində artıq > 30% gözlənilən olarsa → xronik. Ardıcıl xronik saatlar bir sətir
+    (səhər tezdən / axşam); dövr = artığın (> 30% gözlənilən) olduğu ilk–son iş günü; kVt·s = Σ artıq.
+    `findings` (mövcud epizod sətirləri) eyni saatları tutursa onların payı çıxılır — kVt·s ikiqat sayılmır.
+    İnsan sayı yoxdursa (hamısı 0) β təyin olunmur → boş siyahı."""
+    need = {"ts", "date", "h", "kwh", "occ", "work"}
+    if hourly.empty or not need.issubset(hourly.columns):
+        return []
+    df = hourly[["date", "h", "kwh", "occ", "work"]].copy()
+    df["i"] = np.arange(len(df))
+    wdf = df[df["work"].astype(bool) & df["kwh"].notna()]
+    if wdf.empty:
+        return []
+    night = wdf[wdf["h"].between(0, 4)].groupby("date")["kwh"].median()
+    wdf = wdf[wdf["date"].isin(night.index)].copy()
+    wdf["nb"] = wdf["date"].map(night)
+    wh = wdf[wdf["h"].isin(list(CHRONIC_WORK_HOURS)) & (wdf["occ"] > 0)]
+    if len(wh) < 50:
+        return []
+    beta = float(((wh["kwh"] - wh["nb"]) / wh["occ"]).median())
+    if not np.isfinite(beta) or beta <= 0:
+        return []
+    alloc = _findings_alloc(hourly, findings or [])
+    sub = wdf[wdf["h"].isin(list(CHRONIC_HOURS))].copy()
+    sub["exp"] = sub["nb"] + beta * sub["occ"].clip(lower=0)
+    sub["ex"] = (sub["kwh"] - sub["exp"]).clip(lower=0.0)
+    sub["flag"] = (sub["exp"] > 0) & (sub["ex"] > CHRONIC_REL * sub["exp"])
+    n_days = sub.groupby("h")["date"].nunique()
+    share = sub.groupby("h")["flag"].sum() / n_days
+    chronic = sorted(int(h) for h, p in share.items() if p >= CHRONIC_SHARE)
+    runs: list[list[int]] = []
+    for h in chronic:
+        if runs and h == runs[-1][-1] + 1:
+            runs[-1].append(h)
+        else:
+            runs.append([h])
+    items: list[dict[str, Any]] = []
+    for run in runs:
+        part = "səhər tezdən" if run[0] <= 7 else "axşam"
+        s = sub[sub["h"].isin(run)]
+        fl = s[s["flag"]]
+        if fl.empty:
+            continue
+        start, end = pd.Timestamp(fl["date"].min()), pd.Timestamp(fl["date"].max())
+        s = s[s["date"].between(start, end)]
+        net = np.clip(s["ex"].to_numpy(float) - alloc[s["i"].to_numpy()], 0.0, None)
+        kwh = float(net.sum())
+        if kwh <= 0:
+            continue
+        ev = []
+        for h in run:
+            sh = s[s["h"] == h]
+            ev.append(f"{h:02d}:00-da orta {sh['kwh'].mean():.1f} kVt, insan {sh['occ'].mean():.0f}; "
+                      f"gözlənilən {sh['exp'].mean():.1f} kVt; iş günlərinin {share[h] * 100:.0f}%-i")
+        ded = float(s["ex"].sum()) - kwh
+        if ded >= 0.5:
+            ev.append(f"mövcud tapıntılarla ortaq saatların {ded:,.0f} kVt·s-i çıxılıb".replace(",", " "))
+        items.append({
+            "code": "CHRONIC_SCHED", "start": start, "end": end, "alarm": start, "part": part, "hours": list(run),
+            "wd_in": True, "nw_in": False, "kwh": kwh, "mean_kw": kwh / max(len(s), 1),
+            "cause": CHRONIC_CAUSE, "evidence": "; ".join(ev), "confidence": "orta",
+        })
+    return items
+
+
+def add_chronic_findings(bundle: "ForensicsBundle", bds: BuildingDataset) -> "ForensicsBundle":
+    """T35: xronik sətirlər mövcud tapıntılardan SONRA əlavə olunur — mövcud sətirlər (№, kVt·s) dəyişmir.
+    Xronik sətir yoxdursa bundle olduğu kimi qaytarılır (A/B nəticəsi bit-bit eyni)."""
+    items = chronic_schedule_items(bundle.hourly, bundle.findings)
+    if not items:
+        return bundle
+    extra = build_bundle(items, bundle.hourly, {"cooling_drift": bundle.cooling_drift, "offhour_acf": bundle.offhour_acf,
+                                                "night_cusum": bundle.night_cusum, "weekend_stats": bundle.weekend_stats}, bds)
+    records = list(bundle.findings)
+    for r in extra.findings:
+        r.no = len(records) + 1
+        records.append(r)
+    tot_waste = sum(r.waste_kwh for r in records)
+    pct = tot_waste / max(float(bundle.hourly["kwh"].sum()), 1.0) * 100.0
+    bundle.findings = records
+    bundle.has_anomalies = True
+    bundle.verdict = (f"{len(records)} əsaslandırılmış israf halı aşkarlandı: cəmi ≈{_fmt_az(tot_waste)} kVt·saat "
+                      f"(illik sərfiyyatın {pct:.1f}%-i, ≈{_fmt_az(tot_waste * TARIFF_COMMERCIAL)} AZN).")
+    return bundle
 
 
 def _dedup_overlap_hours(items: list[dict[str, Any]], hourly: pd.DataFrame) -> list[dict[str, Any]]:

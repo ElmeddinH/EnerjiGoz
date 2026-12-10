@@ -62,6 +62,7 @@
     LOW_OCC: { label: "Adam az, sərfiyyat azalmır", short: "Az adam" },
     UNEXPLAINED: { label: "İzahsız artım (insan sayı və hava ilə izah olunmur)", short: "İzahsız artım" },
     SPIKE: { label: "Qısa müddətli sıçrayış", short: "Sıçrayış" },
+    CHRONIC_SCHED: { label: "HVAC cədvəli iş saatından kənar işləyir (xronik)", short: "Xronik cədvəl" },
   };
   // WEEKEND il boyu ola bilər (hər həftəsonu) və ya bir neçə ay (EnerjiGöz mühərriki dövrü özü tapır)
   const isAllYearWeekend = (f) => f.code === "WEEKEND" && daysSpan(f.start, f.end) >= 300;

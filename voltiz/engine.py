@@ -254,6 +254,7 @@ def run_forensics_eg(bds: BuildingDataset, model: vb.BaselineModel) -> forensics
         items.append(it)
     items = sorted(items[:forensics.OFFICIAL_MAX_ROWS], key=lambda x: (x["start"], 0 if x["part"] == "qeyri-iş günü" else 1))
     bundle = forensics.build_bundle(items, hourly, aux, bds)
+    bundle = forensics.add_chronic_findings(bundle, bds)  # T35: xronik cədvəl israfı — mövcud sətirlərdən sonra
     bundle.engine = "enerjigoz"
     bundle.engine_cut = cut
     for f in bundle.findings:

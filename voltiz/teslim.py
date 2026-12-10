@@ -442,12 +442,54 @@ def write_xlsx(path: Path, rows: list[dict[str, Any]], results: list[dict[str, A
     _sheet(ws4, ["Bina", "Mövzu", "Səviyyə", "Nə tapıldı", "Nə etməli"],
            [[r.get("bina") or DASH, r.get("movzu") or DASH, r.get("seviyye") or DASH, r.get("metn") or DASH, r.get("ne_etmeli") or DASH] for r in qrows],
            widths={4: 90, 5: 70}, wrap_from=4)
+    _qoruyucu_yaz(ws4, results)  # T32
     wb._sheets = [wb[n] for n in SHEETS]
     wb.active = 0
     buf = io.BytesIO()
     wb.save(buf)
     path.write_bytes(buf.getvalue())
     return {"qenaet_cem_kwh": q["cem"]["kwh"], "qenaet_cem_azn": q["cem"]["azn"], "ssenarili": q["cem"]["ssenarili"], "xeberdarliq": warns}
+
+
+# ------------------------------------------------------------------------------------------------ T32: qoruyucular
+QORUYUCU_MOVZU = {"data_problemi": "Data problemi", "qisa_sicrayis": "Qısa sıçrayışlar"}
+
+
+def qoruyucu_rows(results: list[dict[str, Any]]) -> list[list[Any]]:
+    """T32: qoruyucuların tapıntılardan çıxardığı sətirlər → «Dataset keyfiyyəti» (Bina, Mövzu, Səviyyə, Nə tapıldı, Nə etməli).
+    Q1 data problemi — XƏBƏRDARLIQ (hər sətir ayrıca, rəqəmlə); Q3 qısa sıçrayışlar (hədddən aşağı) — MƏLUMAT, bir sətir cəmlə."""
+    out: list[list[Any]] = []
+    for r in results:
+        name = r["spec"]["ad"]
+        rem = list(getattr(r["bundle"], "quality_removed", None) or [])
+        for e in [x for x in rem if x["kind"] == "data_problemi"]:
+            out.append([name, QORUYUCU_MOVZU["data_problemi"], precheck.WARN,
+                        f"{forensics.DATA_PROBLEM_LABEL}: {e['start']:%Y-%m-%d}–{e['end']:%Y-%m-%d}, {e['part']}, "
+                        f"{CODE_LABEL.get(e['code'], e['code'])}, {_n(e['kwh'])} kVt·s — " + "; ".join(e["reasons"]),
+                        "Sayğac/fayl formatını yoxla (vahid, kumulyativ sayğac, sürüşmə). Sətir Tapıntılar və Qənaət vərəqlərinə daxil edilmədi"])
+        sp = [x for x in rem if x["kind"] == "qisa_sicrayis"]
+        if sp:
+            days = ", ".join(f"{x['start']:%d.%m}" for x in sp[:20]) + (" …" if len(sp) > 20 else "")
+            out.append([name, QORUYUCU_MOVZU["qisa_sicrayis"], precheck.INFO,
+                        f"qısa sıçrayışlar (hədddən aşağı): {len(sp)} bir günlük sətir, Σ {_n(sum(x['kwh'] for x in sp))} kVt·s ({days}) — "
+                        + (sp[0]["reasons"][0] if sp[0]["reasons"] else ""),
+                        "Tapıntılara daxil edilmədi; təkrarlanırsa jurnalla tutuşdur"])
+    return out
+
+
+def qoruyucu_xeberdarliq(results: list[dict[str, Any]]) -> list[str]:
+    """T32 Q1: run_log XƏBƏRDARLIQ — data problemi sətirləri."""
+    return [f"{r['spec']['ad']}: {forensics.DATA_PROBLEM_LABEL} — {e['start']:%Y-%m-%d}–{e['end']:%Y-%m-%d}, {_n(e['kwh'])} kVt·s "
+            f"tapıntılardan çıxarıldı ({'; '.join(e['reasons'])})"
+            for r in results for e in (getattr(r["bundle"], "quality_removed", None) or []) if e["kind"] == "data_problemi"]
+
+
+def _qoruyucu_yaz(ws: Any, results: list[dict[str, Any]]) -> None:
+    """«Dataset keyfiyyəti» vərəqinin sonuna T32 qoruyucu sətirləri (ön yoxlama sətirlərinə toxunmur)."""
+    for vals in qoruyucu_rows(results):
+        ws.append(vals)
+        for c in (4, 5):
+            ws.cell(ws.max_row, c).alignment = Alignment(vertical="top", wrap_text=True)
 
 
 def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
@@ -545,7 +587,7 @@ def run(dataset: str | Path, out_root: Path = OUT_ROOT, stamp: str | None = None
                        if r["bundle"].engine_cut and r["bundle"].engine_cut.get("kesildi")]
     xinfo = write_xlsx(out / XLSX_NAME, rows, results, cut, rep)
     write_csv(out / CSV_NAME, rows)
-    warns = [w for res in results for w in res.get("xeberdarliq", [])] + xinfo["xeberdarliq"]
+    warns = [w for res in results for w in res.get("xeberdarliq", [])] + xinfo["xeberdarliq"] + qoruyucu_xeberdarliq(results)  # T32 Q1
     write_html(out / "qisa_hesabat.html", rows, results, cut, rep, started)
     manifest = {"dataset": str(p.resolve()), "birbasa": rep["birbasa"], "stamp": stamp,
                 "binalar": [{"no": r["spec"]["no"], "ad": r["spec"]["ad"], "giris": str(Path(r["input"]).resolve()),

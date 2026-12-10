@@ -243,6 +243,8 @@ class ForensicsBundle:
     engine: str = "voltiz"  # T11: tapıntıları hansı mühərrik verib (enerjigoz | voltiz)
     # T31b: mühərrik > 25 tapıntı tapıb kəsibsə {cemi, kesildi, kwh, qayda}; kəsilmə yoxdursa None (TESLIM Metod/Xülasə)
     engine_cut: dict[str, Any] | None = None
+    # T32: ağlabatanlıq qoruyucularının çıxardığı sətirlər (Q1 data problemi, Q3 qısa sıçrayış) — Dataset keyfiyyəti vərəqi
+    quality_removed: list[dict[str, Any]] = field(default_factory=list)
 
     def official_dataframe(self) -> pd.DataFrame:
         """Təşkilatçının 7 sütunlu formatı; ≤ OFFICIAL_MAX_ROWS sətir (run_forensics də məhdudlaşdırır — burada qoruyucu)."""
@@ -827,6 +829,72 @@ def _merge_fragments(items: list[dict[str, Any]], hourly: pd.DataFrame) -> list[
     return [it for k, it in enumerate(items) if k not in drop]
 
 
+# ----------------------------------------------------------------------------------------------- T32: ağlabatanlıq qoruyucuları
+# Mühərrikin tapdığı sətir fiziki cəhətdən ağlasığmazdırsa (sayğac/format xətası) — tapıntı deyil, data problemidir.
+# Cəmləmə qatında (build_bundle) BİR dəfə: UI, rəsmi cədvəl, Excel, Qənaət eyni siyahını oxuyur. Aşkarlama və model dəyişmir.
+# Hədlər SABİTDİR (tapşırıq T32) — tənzimlənmir.
+DP_BASE_LE0_FRAC = 0.10    # (a) pəncərədə baza ≤ 0 saatların payı ≥ 10%
+DP_TOTAL_FRAC = 0.15       # (b) sətrin artığı > datasetin ümumi sərfiyyatının 15%-i
+DP_WEEK_FRAC = 1.00        # (c) hər hansı təqvim həftəsində artıq > həmin həftənin bazasının 100%-i
+DATA_PROBLEM_LABEL = "data problemi (ehtimal sayğac/format xətası)"
+
+
+def _item_share(hourly: pd.DataFrame, it: dict[str, Any], mask: np.ndarray) -> np.ndarray:
+    """Sətrin kVt·s-i maskanın saatlarına ölçülən artığa mütənasib (dedup / 3D ilə eyni paylanma)."""
+    w = np.where(mask, measured_excess(hourly), 0.0)
+    if w.sum() <= 0:
+        w = mask.astype(float)
+    return float(it["kwh"]) * w / max(float(w.sum()), 1e-12)
+
+
+def data_problem_reasons(it: dict[str, Any], hourly: pd.DataFrame) -> list[str]:
+    """T32 Q1: sətir data problemidirsə səbəblər (rəqəmlə), əks halda boş siyahı."""
+    mask = hour_mask(hourly, it["start"], it["end"], it["hours"], it["wd_in"], it["nw_in"])
+    n = int(mask.sum())
+    out: list[str] = []
+    base = hourly["base"].to_numpy(float)
+    if n:
+        frac = float((base[mask] <= 0).sum()) / n
+        if frac >= DP_BASE_LE0_FRAC:
+            out.append(f"pəncərədə baza ≤ 0 olan saatlar {frac:.0%} (hədd {DP_BASE_LE0_FRAC:.0%})")
+    total = float(hourly["kwh"].sum())
+    kwh = float(it["kwh"])
+    if total > 0 and kwh > DP_TOTAL_FRAC * total:
+        out.append(f"artıq {_fmt_az(kwh)} kVt·s = ümumi sərfiyyatın {kwh / total:.1%}-i (hədd {DP_TOTAL_FRAC:.0%})")
+    if n:
+        share = _item_share(hourly, it, mask)
+        wk = (hourly["date"] - pd.to_timedelta(hourly["date"].dt.day_of_week, unit="D")).to_numpy()
+        df = pd.DataFrame({"wk": wk, "base": base, "share": share})
+        g = df.groupby("wk").agg(base=("base", "sum"), share=("share", "sum"))
+        g = g[g["share"] > 0]
+        bad = g[g["share"] > DP_WEEK_FRAC * g["base"]]
+        if len(bad):
+            w0 = bad.index[0]
+            r = bad.iloc[0]
+            out.append(f"{pd.Timestamp(w0):%d.%m.%Y} həftəsində artıq {_fmt_az(float(r['share']))} kVt·s > həftənin bazası "
+                       f"{_fmt_az(float(r['base']))} kVt·s (hədd {DP_WEEK_FRAC:.0%})")
+    return out
+
+
+def _removed_entry(it: dict[str, Any], kind: str, reasons: list[str]) -> dict[str, Any]:
+    return {"kind": kind, "code": it["code"], "start": pd.Timestamp(it["start"]), "end": pd.Timestamp(it["end"]), "part": it["part"],
+            "kwh": round(float(it["kwh"]), 1), "reasons": list(reasons)}
+
+
+def _apply_data_problem(items: list[dict[str, Any]], hourly: pd.DataFrame, removed: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """T32 Q1: data problemi olan sətirlər tapıntılardan çıxır (removed-ə yazılır)."""
+    if hourly.empty or "base" not in hourly:
+        return items
+    out = []
+    for it in items:
+        why = data_problem_reasons(it, hourly)
+        if why:
+            removed.append(_removed_entry(it, "data_problemi", why))
+        else:
+            out.append(it)
+    return out
+
+
 # T24: alternativ tip — əminlik BİR qatda (əvvəl yalnız teslim eksportunda idi, T22-5 → UI «yüksək» ↔ Excel «aşağı»).
 # Tip mühərrikdə seçilir və dəyişmir. CONSTANT ↔ CYCLING: mühərrikin öz periodiklik ölçüsü (`_periodicity`, ACF) həddə
 # yaxındırsa əminlik «aşağı», sübuta «tip qəti deyil — alternativ: …» qeydi. UI, rəsmi cədvəl (Sübut) və Excel eyni
@@ -1232,6 +1300,12 @@ def build_bundle(filtered: list[dict[str, Any]], hourly: pd.DataFrame, aux: dict
     filtered = _dedup_overlap_hours([dict(x) for x in filtered], hourly)  # T21 BUG-2: hər saat bir dəfə
     filtered = _apply_signature_rules(filtered, hourly)  # T23: imzasız spesifik tip → UNEXPLAINED
     filtered = _merge_fragments(filtered, hourly)  # T27: böyüyün saatları içində kiçik fraqment → B-yə, Σ dəyişmir
+    removed: list[dict[str, Any]] = []
+    filtered = _apply_data_problem(filtered, hourly, removed)  # T32 Q1: data problemi → tapıntı deyil
+    if not filtered:  # hamısı çıxdı — «anomaliya yoxdur» bundle-ı, çıxarılanlar Dataset keyfiyyəti üçün saxlanır
+        empty = build_bundle([], hourly, aux, bds)
+        empty.quality_removed = removed
+        return empty
     filtered = _apply_alternative_type(filtered, hourly)  # T24: qonşu tip yaxın → əminlik «aşağı» (bir qat)
     records: list[FindingRecord] = []
     rooms_total = max(bds.floors * bds.rooms_per_floor, 1)
@@ -1292,4 +1366,5 @@ def build_bundle(filtered: list[dict[str, Any]], hourly: pd.DataFrame, aux: dict
         offhour_acf=offhour_acf,
         night_cusum=night_cusum,
         weekend_stats=wk_stats,
+        quality_removed=removed,
     )

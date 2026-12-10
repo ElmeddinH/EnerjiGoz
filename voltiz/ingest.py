@@ -154,7 +154,24 @@ def _extract_excel_metadata(raw_top: pd.DataFrame) -> dict[str, Any]:
                 nums = re.findall(r"\d+", nxt.replace(" ", ""))
                 if nums:
                     meta["staff_capacity"] = int(nums[0])
+            # T34: 3D bina üçün (xam mətn; yoxlama/sıxma bina_qur.sanitize_params-dadır)
+            elif ("otaq" in low or "rooms" in low) and nxt:
+                per_floor = "mərtəbə" in low or "/" in low or "floor" in low
+                meta["rooms_per_floor" if per_floor else "rooms_total"] = nxt
+            elif ("mərtəbə" in low or "floors" in low) and nxt:
+                meta["floors"] = nxt
     return meta
+
+
+def read_building_meta(path: str | Path) -> dict[str, Any]:
+    """Faylın üst sətirlərindəki metadata (ad, sahə, mərtəbə, otaq) — yalnız Excel; xəta olsa boş dict."""
+    p = Path(path)
+    if p.suffix.lower() not in (".xlsx", ".xls"):
+        return {}
+    try:
+        return _extract_excel_metadata(pd.read_excel(p, header=None, nrows=18))
+    except Exception:  # noqa: BLE001 — metadata məcburi deyil; əsas oxunuş xətanı özü bildirir
+        return {}
 
 
 def _find_header_row(raw: pd.DataFrame) -> int:

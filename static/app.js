@@ -1704,7 +1704,8 @@
     let txt = `${m.floors} mərtəbə × ${m.rooms_per_floor} otaq = ${fmtNum(m.total_rooms)} otaq (${fmtNum(m.area_m2)} m²) · Simulyasiya hər saat baza modelinə uzlaşdırılıb; illik paylar alt-sayğacdan ən çox ${fmtNum(m.share_fit_max_abs_pp, 1)} faiz bəndi fərqlənir · Mənbə: ${m.equip_source}`;
     const b = state.bina;
     if (b && state.twin3dWs === state.wsId) {
-      txt += ` · 3D: ${fmtNum(b.olculer.uzunluq_m, 0)} × ${fmtNum(b.olculer.derinlik_m, 0)} m, ${b.olculer.forma} (parametrik)`;
+      txt += ` · 3D: ${fmtNum(b.olculer.uzunluq_m, 0)} × ${fmtNum(b.olculer.derinlik_m, 0)} m, ${b.olculer.forma} (parametrik${b.sertli ? ", şərti model" : ""})`;
+      if (b.giris_qeydleri && b.giris_qeydleri.length) txt += ` · Giriş düzəldildi: ${b.giris_qeydleri.join("; ")}`;
     }
     $("#twinMetaSub").textContent = txt;
   }
@@ -1728,7 +1729,7 @@
   }
 
   function ensureTwin3d() {
-    if (!WEBGL_OK || state.twin3dFailed || !state.wsId) return Promise.resolve(null);
+    if (!WEBGL_OK || state.twin3dFailed === state.wsId || !state.wsId) return Promise.resolve(null);
     const wsId = state.wsId;
     if (state.twin3d && state.twin3dWs === wsId) return Promise.resolve(state.twin3d);
     if (twin3dPending && twin3dPending.ws === wsId) return twin3dPending.p;
@@ -1760,8 +1761,9 @@
         setTwinMetaSub();
         return ctl;
       } catch (err) {
-        state.twin3dFailed = true;
+        state.twin3dFailed = wsId; // T34: yalnız bu bina üçün; başqa binada 3D yenə cəhd olunur
         reportClientError({ type: "js-error", message: `3D əkiz yüklənmədi: ${err.message}`, stack: err.stack });
+        showToast("3D modeli qurula bilmədi — sadə görünüş göstərilir", true);
         host.hidden = true;
         $("#chartTwin3d").style.display = "";
         renderTwin3d(); // Plotly ehtiyat görünüşü
@@ -2469,7 +2471,7 @@
   }
 
   function renderTwin3d() {
-    if (WEBGL_OK && !state.twin3dFailed) {
+    if (WEBGL_OK && state.twin3dFailed !== state.wsId) {
       renderTwin3dThree();
       return;
     }

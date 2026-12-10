@@ -106,20 +106,25 @@ class OperationalStore:
             cols = {r["name"] for r in con.execute("PRAGMA table_info(live_alerts)").fetchall()}
             if "repeats" not in cols:
                 con.execute("ALTER TABLE live_alerts ADD COLUMN repeats INTEGER NOT NULL DEFAULT 0")
+            # T34 miqrasiya: 3D bina girişinin mənşəyi (JSON: sertli, qeydler) — köhnə bazada yoxdur
+            cols = {r["name"] for r in con.execute("PRAGMA table_info(workspaces)").fetchall()}
+            if "bina_info" not in cols:
+                con.execute("ALTER TABLE workspaces ADD COLUMN bina_info TEXT")
 
     def upsert_workspace(
         self, ws_id: str, name: str, data_path: str, equip_path: str | None,
-        area_m2: float, floors: int, rooms_per_floor: int
+        area_m2: float, floors: int, rooms_per_floor: int, bina_info: str | None = None
     ) -> None:
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         with self._conn() as con:
             con.execute("""
-                INSERT INTO workspaces (ws_id, name, data_path, equip_path, area_m2, floors, rooms_per_floor, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO workspaces (ws_id, name, data_path, equip_path, area_m2, floors, rooms_per_floor, created_at, bina_info)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(ws_id) DO UPDATE SET
                     name=excluded.name, data_path=excluded.data_path, equip_path=excluded.equip_path,
-                    area_m2=excluded.area_m2, floors=excluded.floors, rooms_per_floor=excluded.rooms_per_floor
-            """, (ws_id, name, data_path, equip_path, area_m2, floors, rooms_per_floor, now))
+                    area_m2=excluded.area_m2, floors=excluded.floors, rooms_per_floor=excluded.rooms_per_floor,
+                    bina_info=excluded.bina_info
+            """, (ws_id, name, data_path, equip_path, area_m2, floors, rooms_per_floor, now, bina_info))
 
     def list_workspaces(self) -> list[dict[str, Any]]:
         with self._conn() as con:

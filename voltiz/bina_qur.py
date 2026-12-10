@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections import defaultdict
 import json
 import math
+import re
 import struct
 from typing import Any
 
@@ -238,6 +239,86 @@ def _footprint(plate_m2: float) -> tuple[str, list[tuple[float, float]], list[di
         {"x": (a / 2 - DEPTH, a / 2), "z": (zn, -DEPTH / 2), "shared": ("south",)},
     ]
     return "L-forma", outline, rects, a
+
+
+# ------------------------------------------------- giriş yoxlaması (T34) ----
+# Mərtəbə/otaq/sahə datasetdən, metadatadan və ya formadan gəlir — hər dəyər yoxlanır və sıxılır,
+# ona görə heç bir girişdə server/JS xətası və ya donma olmur. A/B (18600/12/55, 12400/8/40)
+# hədlərin içindədir: dəyişmir, GLB bit-bit eynidir.
+FLOORS_RANGE = (1, 60)
+ROOMS_PF_RANGE = (1, 120)
+AREA_MIN_M2 = 50.0
+AREA_MAX_M2 = 200000.0    # ümumi sahə (60 × 10000 m² → 22 MB GLB, brauzer üçün ağır)
+PLATE_MAX_M2 = 10000.0     # mərtəbə lövhəsi (test_bina «L»: 40000/4); böyük lövhə GLB-ni şişirdir (1e9 m² → donma)
+DEFAULT_PARAMS = {"area_m2": 18600.0, "floors": 12, "rooms_per_floor": 55}
+_FIELD_AZ = {"area_m2": "sahə", "floors": "mərtəbə", "rooms_per_floor": "otaq/mərtəbə"}
+
+
+def parse_number(v: Any) -> float | None:
+    """Rəqəm və ya None (boş, mətn, NaN, sonsuz). «18 600», «18600,5», «12 mərtəbə» qəbul olunur."""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        x = float(v)
+    else:
+        s = str(v).strip().replace(" ", "").replace(" ", "").replace(",", ".")
+        m = re.match(r"^[-+]?\d+(?:\.\d+)?", s)
+        if not m:
+            return None
+        x = float(m.group(0))
+    return x if math.isfinite(x) else None
+
+
+def _bad(key: str, v: Any, d: float) -> str:
+    what = "verilməyib" if v is None or str(v).strip() == "" else f"«{v}» etibarsızdır"
+    return f"{_FIELD_AZ[key]} {what} — şərti {d:g} götürüldü"
+
+
+def sanitize_params(area_m2: Any = None, floors: Any = None, rooms_per_floor: Any = None,
+                    rooms_total: Any = None) -> dict[str, Any]:
+    """Giriş → {"area_m2", "floors", "rooms_per_floor", "sertli", "qeydler"}.
+
+    Boş/qeyri-rəqəm/≤ 0 → şərti defolt (sertli=True, UI-da «şərti model» etiketi);
+    həddən kənar → sıxılır (qeyd yazılır). rooms_total verilib otaq/mərtəbə verilməyibsə,
+    otaq/mərtəbə = ⌈otaq cəmi ÷ mərtəbə⌉.
+    """
+    notes: list[str] = []
+    sertli = False
+    val: dict[str, float] = {}
+    for key, v in (("area_m2", area_m2), ("floors", floors)):
+        x = parse_number(v)
+        if x is None or x <= 0:
+            sertli = True
+            x = float(DEFAULT_PARAMS[key])
+            notes.append(_bad(key, v, x))
+        val[key] = x
+    lo, hi = FLOORS_RANGE
+    fl = int(round(val["floors"]))
+    if not lo <= fl <= hi:
+        notes.append(f"mərtəbə {fl} → {min(max(fl, lo), hi)} (hədd {lo}–{hi})")
+        fl = min(max(fl, lo), hi)
+    x = parse_number(rooms_per_floor)
+    tot = parse_number(rooms_total)
+    if (x is None or x <= 0) and tot is not None and tot > 0:
+        x = float(math.ceil(tot / fl))
+        if int(tot) % fl:
+            notes.append(f"{int(tot)} otaq {fl} mərtəbəyə bərabər bölünmür — mərtəbəyə {int(x)} götürüldü")
+    elif x is None or x <= 0:
+        sertli = True
+        x = float(DEFAULT_PARAMS["rooms_per_floor"])
+        notes.append(_bad("rooms_per_floor", rooms_per_floor, x))
+    lo, hi = ROOMS_PF_RANGE
+    rpf = max(int(round(x)), 0)
+    if not lo <= rpf <= hi:
+        notes.append(f"otaq/mərtəbə {rpf} → {min(max(rpf, lo), hi)} (hədd {lo}–{hi})")
+        rpf = min(max(rpf, lo), hi)
+    area = float(val["area_m2"])
+    a_hi = min(PLATE_MAX_M2 * fl, AREA_MAX_M2)
+    if not AREA_MIN_M2 <= area <= a_hi:
+        new = min(max(area, AREA_MIN_M2), a_hi)
+        notes.append(f"sahə {area:g} m² → {new:g} m² (hədd {AREA_MIN_M2:g}–{a_hi:g} m²: mərtəbə lövhəsi ≤ {PLATE_MAX_M2:g}, cəmi ≤ {AREA_MAX_M2:g} m²)")
+        area = new
+    return {"area_m2": area, "floors": fl, "rooms_per_floor": rpf, "sertli": sertli, "qeydler": notes}
 
 
 def build(area_m2: float, floors: int, rooms_per_floor: int, name: str = "Bina") -> tuple[bytes, dict[str, Any]]:

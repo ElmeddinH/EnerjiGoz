@@ -9,6 +9,9 @@
 (№, Başlanğıc tarixi, Son tarix, Günün hissəsi, Artıq istehlak kVt·saat, Ehtimal olunan səbəb, Sübut (qısa)), ən çox 25 sətir.
 Ətraflı (5 vərəq: Tapıntılar, Qənaət, Xülasə, Metod, Dataset keyfiyyəti): `tapintilar_KhanVision.xlsx`.
 
+Rəsmi tapıntılar cədvəli (v3): `enerjigoz_v3\netice\Tapintilar_cedveli_KhanVision.xlsx` (yaradılması: `enerjigoz_v3\README.md`).
+Voltİz platforması (UI, 3D, canlı nəzarət, çat): `TESLIM.bat` / `NUMAYIS_BASLAT.bat`.
+
 ---
 
 # Voltİz Enterprise — Enerji Forensikası, Rəqəmsal Əkiz & IPMVP M&V İş Masası

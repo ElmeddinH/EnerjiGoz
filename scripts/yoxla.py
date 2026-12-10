@@ -88,7 +88,7 @@ def check_static() -> None:
     add("xarici URL (static)", not url_hits, "yoxdur" if not url_hits else f"tapıldı: {url_hits}")
     node = shutil.which("node")
     if node:
-        r = subprocess.run([node, "--check", str(ROOT / "static" / "app.js")], capture_output=True, text=True)
+        r = subprocess.run([node, "--check", str(ROOT / "static" / "app.js")], capture_output=True, text=True, encoding="utf-8", errors="replace")
         add("app.js sintaksisi", r.returncode == 0, "OK" if r.returncode == 0 else r.stderr.strip()[:400])
     else:
         add("app.js sintaksisi", None, "node yoxdur — yoxlanmadı (brauzer xətaları logs/client_errors.log-dadır)")
@@ -196,7 +196,8 @@ def check_logs() -> None:
 def run_tests() -> None:
     print("\n[5] Unittest")
     t0 = time.time()
-    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], cwd=ROOT, capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], cwd=ROOT,
+                       env=dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8"), capture_output=True, text=True, encoding="utf-8", errors="replace")
     tail = (r.stderr or r.stdout).strip().splitlines()[-3:]
     add("testlər", r.returncode == 0, f"{' | '.join(tail)} · {time.time() - t0:.0f} san")
 

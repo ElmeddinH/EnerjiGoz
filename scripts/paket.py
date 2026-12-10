@@ -45,7 +45,7 @@ BINARY_EXT = {".xlsx", ".png", ".jpg", ".glb", ".ico", ".woff", ".woff2", ".zip"
 
 
 def _git(*args: str) -> str:
-    cp = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+    cp = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     return cp.stdout.strip() if cp.returncode == 0 else ""
 
 
@@ -86,15 +86,15 @@ def main() -> int:
     ap.add_argument("--out", default=str(ROOT / "voltiz_menbe_kodu.zip"))
     a = ap.parse_args()
     out = Path(a.out).resolve()
-    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True)
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if head.returncode != 0:
         print("XƏTA: git repozitoriyası tapılmadı", file=sys.stderr)
         return 1
-    dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
     if out.exists():
         out.unlink()
     cp = subprocess.run(["git", "archive", "--format=zip", f"--prefix={PREFIX}", "-o", str(out), "HEAD", "--", ".", *EXCLUDE],
-                        cwd=ROOT, capture_output=True, text=True)
+                        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if cp.returncode != 0:
         print(f"XƏTA: git archive: {cp.stderr.strip()}", file=sys.stderr)
         return 1

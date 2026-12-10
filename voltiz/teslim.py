@@ -132,7 +132,7 @@ class TeslimError(RuntimeError):
 
 def _git(*args: str) -> str:
     try:
-        cp = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=10)
+        cp = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
         return cp.stdout.strip() if cp.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""

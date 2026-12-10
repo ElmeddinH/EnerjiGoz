@@ -127,6 +127,49 @@ class TestBinaGiris(unittest.TestCase):
         finally:
             server.STORE, server.BINA_CACHE_DIR = old_store, old_cache
 
+    def test_06_api_upload_bad_form_unicode_name(self) -> None:
+        """Brauzerdən yükləmə: «A binası 2026 (yekun).xlsx», mərtəbə «abc», otaq 5000, sahə boş → 200 (əvvəl 500)."""
+        import io
+
+        import server
+        from starlette.datastructures import FormData, UploadFile
+
+        class _Req:  # api_upload_workspace yalnız request.form() oxuyur
+            def __init__(self, form: FormData) -> None:
+                self._form = form
+
+            async def form(self) -> FormData:
+                return self._form
+
+        saved = (server.STORE, server.BINA_CACHE_DIR, server.UPLOAD_DIR, dict(server.WORKSPACE_CACHE))
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                server.STORE = storage.OperationalStore(Path(tmp) / "t.db")
+                server.BINA_CACHE_DIR = Path(tmp) / "bina_cache"
+                server.UPLOAD_DIR = Path(tmp) / "Yükləmə qovluğu"
+                raw = (ROOT / "data" / "Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx").read_bytes()
+                up = UploadFile(file=io.BytesIO(raw), filename="A binası 2026 (yekun).xlsx")
+                form = FormData([("dataset", up), ("name", ""), ("area_m2", ""), ("floors", "abc"), ("rooms_per_floor", "5000")])
+                resp = asyncio.run(server.api_upload_workspace(_Req(form)))
+                body = json.loads(resp.body)
+                self.assertEqual(resp.status_code, 200, body)
+                self.assertEqual(body["name"], "A binası 2026 (yekun)")
+                self.assertEqual((body["bina"]["floors"], body["bina"]["rooms_per_floor"], body["bina"]["sertli"]), (12, 120, True))
+                self.assertEqual(body["bina"]["area_m2"], 18600.0)  # A metadatasındakı sahə
+                self.assertTrue(list(server.UPLOAD_DIR.glob("ws_*.xlsx")), "ASCII ad ilə saxlanmalıdır")
+                from starlette.requests import Request
+                req = Request({"type": "http", "method": "GET", "path_params": {"ws_id": body["ws_id"]}, "headers": []})
+                meta = json.loads(Path(asyncio.run(server.api_bina_json(req)).path).read_text(encoding="utf-8"))
+                self.assertTrue(meta["sertli"])
+                self.assertTrue(any("abc" in q for q in meta["giris_qeydleri"]))
+                # dataset seçilməyib → aydın 400
+                resp = asyncio.run(server.api_upload_workspace(_Req(FormData([("name", "x")]))))
+                self.assertEqual(resp.status_code, 400)
+        finally:
+            server.STORE, server.BINA_CACHE_DIR, server.UPLOAD_DIR = saved[:3]
+            server.WORKSPACE_CACHE.clear()
+            server.WORKSPACE_CACHE.update(saved[3])
+
 
 if __name__ == "__main__":
     unittest.main()

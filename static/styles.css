@@ -705,3 +705,10 @@ html.fs-lock, body.fs-lock { overflow: hidden !important; }
 /* T28b: neytral dizayn qeydi (sertifikat deyil), geri ödəmə fərziyyəsi */
 .design-note { margin-top: 6px; font-size: 12.5px; color: var(--ink-2); padding: 4px 10px; border-left: 3px solid var(--line-strong); background: var(--surface-soft); border-radius: 6px; }
 .capex-note { font-size: 11.5px; color: var(--ink-3); font-style: italic; }
+
+/* demo-11: Sadə rejimdə tövsiyə kartı yığcam — sensor, qaz müqayisəsi, mənbə nişanları, Telegram sətri yalnız Ətraflıda;
+   «İlk addım» 2 sətirə qədər. Heç nə silinmir: Ətraflı rejimdə və «ətraflı» açılanda hamısı görünür. */
+.mode-sade .tv-adv, .mode-sade .tv-card .tv-src { display: none !important; }
+.mode-sade .tv-card .tv-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mode-sade .tv-more[open] .tv-clamp, .mode-sade .tv-card:hover .tv-clamp { -webkit-line-clamp: unset; }
+.mode-sade .tv-row { grid-template-columns: 96px 1fr; padding: 4px 0; }

@@ -2521,17 +2521,17 @@
     box.innerHTML = `<div class="tv-card">
       <div class="tv-row"><span class="tv-k">Kimə</span><span><b>${esc(c.kime)}</b> ${src("kime")}</span></div>
       <div class="tv-row"><span class="tv-k">Nə vaxt</span><span>${esc(c.ne_vaxt || "—")} ${src("ne_vaxt")}</span></div>
-      <div class="tv-row"><span class="tv-k">İlk addım</span><span>${esc(todo[0] || "—")} ${src("ne_etmeli")}</span></div>
+      <div class="tv-row"><span class="tv-k">İlk addım</span><span><span class="tv-clamp">${esc(todo[0] || "—")}</span> ${src("ne_etmeli")}</span></div>
       <details class="tv-more"><summary>ətraflı</summary>
         ${todo.length > 1 ? `<div class="tv-row"><span class="tv-k">Sonrakı addımlar</span><span><ol start="2">${todo.slice(1).map((x) => `<li>${esc(x)}</li>`).join("")}</ol></span></div>` : ""}
         <div class="tv-row"><span class="tv-k">Necə yoxlanır</span><span>${esc(c.nece_yoxlanir)} ${src("nece_yoxlanir")}</span></div>
         <div class="tv-row"><span class="tv-k">Mənbə</span><span><small>${c.menbe ? esc(c.menbe) : "komanda faylı gözlənilir (data/tovsiye/katalog.json → menbe)"}</small></span></div>
       </details>
-      ${sens.length ? `<div class="tv-row"><span class="tv-k">Bunu birbaşa ölçən sensor</span><span>${sens.map((x) => `<div class="tv-sensor"><b>${esc(x.sensor)}</b> — ${esc(x.olcdu)}<br><small>${esc(x.yerlesme)}</small> · <b>${esc(x.price_text)}</b> ${x.texmini_qiymet_azn === null ? "" : provChips(["norma"])}</div>`).join("")}</span></div>` : ""}
-      ${qz ? `<div class="tv-row tv-gas"><span class="tv-k">Qazla müqayisə</span><span><span class="prov prov-ferziyye" tabindex="0" title="${esc(qzTip)}">fərziyyə</span> ${esc(qz.text)}.<br>
+      ${sens.length ? `<div class="tv-row tv-adv"><span class="tv-k">Bunu birbaşa ölçən sensor</span><span>${sens.map((x) => `<div class="tv-sensor"><b>${esc(x.sensor)}</b> — ${esc(x.olcdu)}<br><small>${esc(x.yerlesme)}</small> · <b>${esc(x.price_text)}</b> ${x.texmini_qiymet_azn === null ? "" : provChips(["norma"])}</div>`).join("")}</span></div>` : ""}
+      ${qz ? `<div class="tv-row tv-gas tv-adv"><span class="tv-k">Qazla müqayisə</span><span><span class="prov prov-ferziyye" tabindex="0" title="${esc(qzTip)}">fərziyyə</span> ${esc(qz.text)}.<br>
         Qızdırıcılar söndürülsə otaq yenə qazanxana ilə isidilir — <b>xalis qənaət ≈ ${fmtNum(qz.net_low_azn)}–${fmtNum(qz.net_high_azn)} AZN</b> <small class="muted">(${fmtNum(qz.x_kwh)} kVt·s israf üzrə; alt həd — qazanxana istiliyi çıxılır)</small> ${tip(qzTip)}</span></div>` : ""}
-      <div class="tv-row"><span class="tv-k">Tədbir görülsə</span><span>${sv ? `gözlənilən qənaət (proqnoz): <b>${fmtNum(sv.cons_kwh)}–${fmtNum(sv.base_kwh)} kVt·s</b> · ≈ ${fmtNum(sv.cons_azn)}–${fmtNum(sv.base_azn)} AZN ${provChips(["olculub", "model"])} <small>M&V ssenariləri: ehtiyatlı–gözlənilən; ölçülmüş qənaət deyil</small>` : "—"}</span></div>
-      <div class="tv-foot"><button class="btn btn-sm btn-tg-card" data-fno="${c.no}" ${tgOn ? "" : 'disabled title="Telegram qoşulmayıb (administrator tokeni təyin etməlidir)"'}>Telegram-a göndər</button>
+      <div class="tv-row"><span class="tv-k">Tədbir görülsə</span><span>${sv ? `gözlənilən qənaət (proqnoz): <b>${fmtNum(sv.cons_kwh)}–${fmtNum(sv.base_kwh)} kVt·s</b> · ≈ ${fmtNum(sv.cons_azn)}–${fmtNum(sv.base_azn)} AZN <span class="tv-adv">${provChips(["olculub", "model"])}</span> <small class="tv-adv">M&V ssenariləri: ehtiyatlı–gözlənilən; ölçülmüş qənaət deyil</small>` : "—"}</span></div>
+      <div class="tv-foot tv-adv"><button class="btn btn-sm btn-tg-card" data-fno="${c.no}" ${tgOn ? "" : 'disabled title="Telegram qoşulmayıb (administrator tokeni təyin etməlidir)"'}>Telegram-a göndər</button>
       <small class="muted">${esc(c.source.ne_etmeli)}</small></div>
     </div>`;
     const btn = box.querySelector(".btn-tg-card");

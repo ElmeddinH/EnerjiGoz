@@ -10,7 +10,8 @@ qaydanı görsün (TESLIM.bat → dataset_yoxla.py + teslim.py, cli.py):
   --temperatur-vahidi f|c      temperaturun vahidi; f → (x − 32) × 5/9                             VOLTIZ_TEMPERATUR_VAHIDI
   --boslugu-qebul-et           ≥ 21 günlük boşluqla davam et (XƏBƏRDARLIQ olaraq qalır)            VOLTIZ_BOSLUGU_QEBUL_ET
 
-Avtomatik (flag-sız): ≥ 3 saat ardıcıl dəqiq 0 və bütün mənfi dəyərlər → boşluq (NaN) + XƏBƏRDARLIQ.
+Avtomatik (flag-sız): ≥ 3 saat ardıcıl dəqiq 0 və bütün mənfi dəyərlər → boşluq (NaN) + XƏBƏRDARLIQ; dövr < 330 gün →
+XƏBƏRDARLIQ (hesabatda «illik» → «dövr üzrə (N gün)», rəqəm çevrilmir); < 60 gün → «nəticə etibarsızdır».
 Hədlər A, B, tests/fixtures və qırmızı komandanın d1–d15 datasetlərində işə düşmür (T31b ölçüsü: median ≥ 11.8 kVt·s,
 addımların ≤ 87%-i ≥ 0, temperatur ≤ 32 °C, sıfır ardıcıllığı/mənfi yoxdur, dövr 365 gün, ən uzun boşluq 14 gün).
 """
@@ -40,6 +41,8 @@ F_MEAN = 35.0              # ≥ 90 gün data və orta > 35 → °F
 F_MEAN_DAYS = 90
 F_MAX = 60.0               # max > 60 → °F
 ZERO_RUN_H = 3             # ≥ 3 saat ardıcıl dəqiq 0 → boşluq
+PERIOD_MIN_DAYS = 330      # < 330 gün → natamam il
+PERIOD_TOO_SHORT = 60      # < 60 gün → baza modeli üçün data azdır
 GAP_ERR_DAYS = 21          # ≥ 21 gün boşluq → XƏTA (flag ilə XƏBƏRDARLIQ)
 
 # cli.py dayanır (exit 2), server və TESLIM ön yoxlaması bunları XƏTA kimi göstərir
@@ -242,7 +245,7 @@ def transform(ts: Any, kwh: pd.Series, temp: pd.Series, temp_col: str, s: dict[s
     """Ön yoxlama, kanonik CSV və ingest üçün eyni ardıcıllıq. kwh — vahidi artıq kVt·s-ə çevrilmiş (adla və ya --vahid ilə).
     Qaytarır: (kwh, temp, hesabat) — çevrilmiş seriyalar (eyni index) və şübhələr/çevirmələr."""
     rep: dict[str, Any] = {"kumulyativ": None, "kumulyativ_cevrildi": None, "temp_f": None, "temp_cevrildi": False,
-                           "sifir": [], "sifir_setir": 0, "menfi_setir": 0, "mvt": None, "median": None}
+                           "sifir": [], "sifir_setir": 0, "menfi_setir": 0, "mvt": None, "median": None, "dovr_gun": period_days(ts)}
     kwh = pd.Series(kwh, dtype=float).copy()
     temp = pd.Series(temp, dtype=float).copy()
     if s.get("kumulyativ"):
@@ -304,3 +307,26 @@ def msg_sifir(periods: list[dict[str, Any]]) -> str:
         parts.append(f"{sum(p['setir'] for p in m)} mənfi dəyər")
     return ("Sərfiyyatda " + " və ".join(parts) + " — boşluq kimi götürüldü (NaN, təhlilə daxil deyil, tapıntı ola bilməz); "
             "dövrlər «Dataset keyfiyyəti»ndə")
+
+
+def msg_period(days: int) -> list[str]:
+    out = []
+    if days < PERIOD_MIN_DAYS:
+        out.append(f"Dövr {days} gündür (< {PERIOD_MIN_DAYS}) — il natamamdır: hesabatda kVt·s, AZN və qənaət dövr üzrədir "
+                   f"(«dövr üzrə ({days} gün)»), 365 günə çevrilmir")
+    if days < PERIOD_TOO_SHORT:
+        out.append(f"Dövr {days} gündür (< {PERIOD_TOO_SHORT}) — baza modeli üçün data azdır, nəticə etibarsızdır")
+    return out
+
+
+def dovr_ifadesi(days: int | None) -> str | None:
+    """Natamam ildə «illik» əvəzinə; tam ildə None."""
+    return f"dövr üzrə ({days} gün)" if days is not None and days < PERIOD_MIN_DAYS else None
+
+
+def illik_evez(text: str, days: int | None) -> str:
+    """«illik sərfiyyatın / illik istehlakın» → «dövr üzrə (N gün) sərfiyyatın» (natamam ildə; rəqəmə toxunmur)."""
+    d = dovr_ifadesi(days)
+    if not d or not isinstance(text, str):
+        return text
+    return re.sub(r"[İi]llik (sərfiyyatın|istehlakın)", lambda m: f"{d} {m.group(1)}", text)

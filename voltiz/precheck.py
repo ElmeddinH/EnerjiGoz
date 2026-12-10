@@ -241,6 +241,8 @@ def _t31b_items(add: Any, st: dict[str, Any], tr: dict[str, Any], s: dict[str, A
             "Sayğac/ötürmə nasazlığı və ya generasiya ola bilər — mənbədə həmin dövrləri yoxla.")
         st["sifir_dovrler"] = [{"nov": p["nov"], "baslangic": f"{p['baslangic']:%Y-%m-%d %H:%M}", "son": f"{p['son']:%Y-%m-%d %H:%M}",
                                 "saat": p["saat"], "setir": p["setir"]} for p in tr["sifir"]]
+    for t in deyer_yoxla.msg_period(tr["dovr_gun"]):
+        add(WARN, "Dövr", t + ".", "Tam il (≥ 330 gün) datası varsa onu ver; yoxdursa nəticəni dövr üzrə oxu.")
 
 
 def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
@@ -372,6 +374,7 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
     st["kwh_menfi"] = int((kwh < 0).sum())
     # T31b: dəyər yoxlamaları — ingest və kanonik CSV ilə eyni funksiya (deyer_yoxla.transform)
     kwh, temp, tr = deyer_yoxla.transform(ts, kwh, temp, m["temp"], s)
+    st["dovr_gun"] = tr["dovr_gun"]
     _t31b_items(add, st, tr, s)
     med = float(np.nanmedian(kwh)) if kwh.notna().any() else float("nan")
     st["kwh_median"] = round(med, 2) if np.isfinite(med) else None

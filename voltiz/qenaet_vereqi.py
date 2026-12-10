@@ -80,8 +80,11 @@ def _tedbir(kod: str, katalog: dict[str, Any]) -> str:
 
 def qenaet_hesabla(tapintilar: list[Any] | None, metod: str = "interval", *, mv_data: dict[str, Any] | None = None,
                    eg_savings: list[dict[str, Any]] | None = None, tarif: float | None = None,
-                   data_dir: Path | str | None = None) -> dict[str, Any]:
-    """Sətirlər + cəm. Sıfıra bölmə yoxdur; qənaət/xərc yoxdursa geri ödəmə None (yazılışda '—')."""
+                   data_dir: Path | str | None = None, dovr_gun: int | None = None) -> dict[str, Any]:
+    """Sətirlər + cəm. Sıfıra bölmə yoxdur; qənaət/xərc yoxdursa geri ödəmə None (yazılışda '—').
+    T31b: dovr_gun < 330 (natamam il) — qənaət dövr üzrədir; geri ödəmə illik qənaət tələb edir → None (rəqəm çevrilmir)."""
+    from .deyer_yoxla import dovr_ifadesi
+    natamam = dovr_ifadesi(dovr_gun) is not None
     if metod not in METODLAR:
         raise ValueError(f"naməlum qənaət metodu: {metod!r} (mümkün: {', '.join(METODLAR)})")
     from . import komanda  # gec import
@@ -121,7 +124,7 @@ def qenaet_hesabla(tapintilar: list[Any] | None, metod: str = "interval", *, mv_
             "azn": (None, None, None) if sc is None else (lo * tarif, mid * tarif, hi * tarif),
             "co2": None if sc is None else mid * CO2_KG_PER_KWH / 1000.0,
             "tedbir": _tedbir(kod, katalog), "sensor_azn": sensor_azn,
-            "payback": None if sc is None else _payback(sensor_azn, mid * tarif),
+            "payback": None if sc is None or natamam else _payback(sensor_azn, mid * tarif),
             "emin": "ssenari yoxdur — qənaətə daxil edilməyib" if sc is None else conf, "ssenari_yox": sc is None,
         })
     ok = [r for r in rows if not r["ssenari_yox"]]  # CƏM yalnız ssenarisi olan tapıntılardan
@@ -132,8 +135,8 @@ def qenaet_hesabla(tapintilar: list[Any] | None, metod: str = "interval", *, mv_
         "co2": sum(r["co2"] for r in ok), "sensor_azn": sum(r["sensor_azn"] for r in ok),
         "ssenarili": len(ok),
     }
-    cem["payback"] = _payback(cem["sensor_azn"], cem["azn"][1])
-    return {"metod": metod, "tarif": tarif, "rows": rows, "cem": cem}
+    cem["payback"] = None if natamam else _payback(cem["sensor_azn"], cem["azn"][1])
+    return {"metod": metod, "tarif": tarif, "rows": rows, "cem": cem, "dovr_gun": dovr_gun if natamam else None}
 
 
 def _payback(sensor_azn: float, azn_mid_yearly: float) -> float | None:
@@ -152,9 +155,9 @@ def _hdr(ws, row: int = 1) -> None:
 
 def qenaet_vereqi_yaz(wb: Any, tapintilar: list[Any] | None, metod: str = "interval", *, mv_data: dict[str, Any] | None = None,
                       eg_savings: list[dict[str, Any]] | None = None, tarif: float | None = None,
-                      data_dir: Path | str | None = None) -> Any:
+                      data_dir: Path | str | None = None, dovr_gun: int | None = None) -> Any:
     """`wb`-yə "Qənaət" vərəqi əlavə edir (varsa əvəz edir) və vərəqi qaytarır."""
-    h = qenaet_hesabla(tapintilar, metod, mv_data=mv_data, eg_savings=eg_savings, tarif=tarif, data_dir=data_dir)
+    h = qenaet_hesabla(tapintilar, metod, mv_data=mv_data, eg_savings=eg_savings, tarif=tarif, data_dir=data_dir, dovr_gun=dovr_gun)
     if SHEET in wb.sheetnames:
         del wb[SHEET]
     ws = wb.create_sheet(SHEET)
@@ -196,6 +199,9 @@ def _finish(ws: Any, h: dict[str, Any]) -> None:
             f"Tarif {h['tarif'] * 100:g} qəpik/kVt·s, CO2 {CO2_KG_PER_KWH:g} kq/kVt·s.")
     if h["metod"] == "enerjigoz":
         qeyd = qeyd.replace("M&V konservativ/baza", "EnerjiGöz konservativ/baza")
+    if h.get("dovr_gun"):  # T31b: natamam il — rəqəm çevrilmir
+        qeyd += (f" Qənaət dövr üzrədir ({h['dovr_gun']} gün), il üzrə deyil; geri ödəmə il üzrə qənaət tələb etdiyi üçün "
+                 "hesablanmır («—»).")
     ws.cell(n + 2, 1, qeyd).font = Font(italic=True, color="555555")
     widths = [6, 26, 13, 15, 15, 15, 11, 11, 11, 9, 60, 13, 12, 22]
     for i, w in enumerate(widths, 1):

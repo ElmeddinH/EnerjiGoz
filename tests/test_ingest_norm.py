@@ -57,6 +57,11 @@ class TestNormText(unittest.TestCase):
                 self.assertEqual(ingest._match_col(["Tarix", "Saat", col], ingest.COL_PATTERNS["work"]), col)
 
 
+def _w(bds: ingest.BuildingDataset) -> list[dict[str, str]]:
+    """T31b-6: 14 günlük test datası natamam ildir (PERIOD_SHORT) — bu testlərin mövzusu deyil, süzülür."""
+    return [w for w in bds.data_warnings if w["code"] != "PERIOD_SHORT"]
+
+
 class TestWorkdayGuard(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -70,7 +75,7 @@ class TestWorkdayGuard(unittest.TestCase):
         vals = ["İŞ GÜNÜ" if d < 5 else "QEYRİ-İŞ GÜNÜ" for d in [i % 7 for i in range(14)]]
         vals[2] = "Qeyri-iş günü"  # çərşənbə bayramı: təqvimdən fərqli olmalıdır
         bds = ingest.load_building_dataset(_csv(self.tmp, vals), area_m2=1000.0)
-        self.assertEqual(bds.data_warnings, [])
+        self.assertEqual(_w(bds), [])
         expected = self.calendar.copy()
         expected[2 * 24:3 * 24] = False
         np.testing.assert_array_equal(bds.df["work"].to_numpy(), expected)
@@ -81,14 +86,14 @@ class TestWorkdayGuard(unittest.TestCase):
                 with self.assertLogs("voltiz", level="WARNING"):
                     bds = ingest.load_building_dataset(_csv(self.tmp, [val] * 14), area_m2=1000.0)
                 np.testing.assert_array_equal(bds.df["work"].to_numpy(), self.calendar)
-                self.assertEqual([w["code"] for w in bds.data_warnings], ["WORKDAY_CALENDAR"])
-                self.assertEqual(bds.data_warnings[0]["text"], ingest.WARN_WORKDAY_CALENDAR)
+                self.assertEqual([w["code"] for w in _w(bds)], ["WORKDAY_CALENDAR"])
+                self.assertEqual(_w(bds)[0]["text"], ingest.WARN_WORKDAY_CALENDAR)
 
     def test_missing_column_falls_back_to_calendar(self) -> None:
         with self.assertLogs("voltiz", level="WARNING"):
             bds = ingest.load_building_dataset(_csv(self.tmp, None), area_m2=1000.0)
         np.testing.assert_array_equal(bds.df["work"].to_numpy(), self.calendar)
-        self.assertEqual([w["code"] for w in bds.data_warnings], ["WORKDAY_CALENDAR"])
+        self.assertEqual([w["code"] for w in _w(bds)], ["WORKDAY_CALENDAR"])
 
 
 class TestHeaderRowUpper(unittest.TestCase):

@@ -375,6 +375,8 @@ def _t31b_warnings(tr: dict[str, Any]) -> list[dict[str, str]]:
         out.append({"code": "TEMP_CONVERTED", "text": "Temperatur °F → °C çevrildi (--temperatur-vahidi f)"})
     if tr["sifir"]:
         out.append({"code": "ZERO_NEG", "text": deyer_yoxla.msg_sifir(tr["sifir"])})
+    for t in deyer_yoxla.msg_period(tr["dovr_gun"]):
+        out.append({"code": "PERIOD_SHORT", "text": t})
     return out
 
 

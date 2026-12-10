@@ -5,6 +5,7 @@
   3 °F: ad / orta / maks → XƏTA, --temperatur-vahidi
   4 ≥ 21 gün boşluq: --boslugu-qebul-et
   5 sıfır/mənfi → boşluq + «Dataset keyfiyyəti»ndə dövrlər
+  6 natamam il: «dövr üzrə (N gün)», rəqəm çevrilmir
 Flag-lar TESLIM.bat və cli.py-yə ötürülür.
 """
 from __future__ import annotations
@@ -263,6 +264,74 @@ class TestSifirMenfi(Base):
         self.assertEqual(len(bds.df), len(a) - 5 - 3)
         self.assertEqual(int((bds.df["kwh"] == 0).sum()), 2)
         self.assertFalse((bds.df["kwh"] < 0).any())
+
+
+# ------------------------------------------------------------------------------------------------ 6) natamam il (+ 5 TESLIM-də)
+class TestDovr(Base):
+    def test_natamam_il_xeberdarliq(self) -> None:
+        rep = self.pre(self.write(a_table(120), "d120.csv"))
+        w = [r["metn"] for r in self.items(rep, "Dövr", precheck.WARN)]
+        self.assertEqual(len(w), 1)
+        self.assertIn("120 gündür (< 330)", w[0])
+        rep = self.pre(self.write(a_table(40), "d40.csv"))
+        w = [r["metn"] for r in self.items(rep, "Dövr", precheck.WARN)]
+        self.assertEqual(len(w), 2)
+        self.assertIn("baza modeli üçün data azdır, nəticə etibarsızdır", w[1])
+        self.assertEqual(deyer_yoxla.period_days(ts_of(a_table())), 365)
+        self.assertEqual(deyer_yoxla.illik_evez("x (illik sərfiyyatın 7.8%-i)", 365), "x (illik sərfiyyatın 7.8%-i)")
+        self.assertEqual(deyer_yoxla.illik_evez("x (illik istehlakın 7.8%-i)", 120), "x (dövr üzrə (120 gün) istehlakın 7.8%-i)")
+
+
+class TestTeslimNatamamSifir(unittest.TestCase):
+    """TESLIM: 120 gün + sıfır dövrü → «Dataset keyfiyyəti»ndə dövrlər, Tapıntılar-a sətir əlavə olunmur, «illik» yox."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.td = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.tmp = Path(cls.td.name)
+        cls.env = mock.patch.dict(os.environ, {})
+        cls.env.start()
+        for k in ENVS:
+            os.environ.pop(k, None)
+        df = a_table(120)
+        df.loc[1000:1009, K] = 0.0
+        p = cls.tmp / "natamam.csv"
+        df.to_csv(p, index=False, encoding="utf-8")
+        cls.res = teslim.run(p, out_root=cls.tmp, stamp="n", map_file=cls.tmp / "map.json")
+        cls.wb = openpyxl.load_workbook(cls.res["out_dir"] / teslim.XLSX_NAME)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.env.stop()
+        cls.td.cleanup()
+
+    def _text(self, name: str) -> str:
+        return "\n".join(str(v) for row in self.wb[name].iter_rows(values_only=True) for v in row if v is not None)
+
+    def test_dataset_keyfiyyeti_dovrler(self) -> None:
+        q = self._text("Dataset keyfiyyəti")
+        self.assertIn("Sıfır/mənfi sərfiyyat", q)
+        self.assertIn("2025-02-11 16:00 – 2025-02-12 01:00: 10 saat, sıfır (10 sətir)", q)
+
+    def test_tapintilar_setir_elave_olunmur(self) -> None:
+        n = sum(len(r["bundle"].findings) for r in self.res["results"])
+        ws = self.wb["Tapıntılar"]
+        self.assertEqual(ws.max_row - 1, max(n, 1))
+        self.assertNotIn("Sıfır", self._text("Tapıntılar"))
+
+    def test_illik_yox_dovr_uzre(self) -> None:
+        self.assertEqual(self.wb["Xülasə"]["A5"].value, "İtki, dövr üzrə (120 gün) sərfiyyatın %-i")
+        html = (self.res["out_dir"] / "qisa_hesabat.html").read_text(encoding="utf-8")
+        for name, txt in (("Xülasə", self._text("Xülasə")), ("Metod", self._text("Metod")), ("Qənaət", self._text("Qənaət")),
+                          ("qisa_hesabat", html)):
+            self.assertNotRegex(txt.lower(), r"illik", name)
+        self.assertIn("dövr 120 gün", html)
+        self.assertIn("120 gün (< 330)", self._text("Metod"))
+        self.assertIn("Qənaət dövr üzrədir (120 gün)", self._text("Qənaət"))
+        ws = self.wb["Qənaət"]
+        pay = [ws.cell(r, 13).value for r in range(2, ws.max_row + 1) if ws.cell(r, 1).value not in (None,) and ws.cell(r, 2).value]
+        self.assertTrue(all(v in ("—", None) for v in pay), pay)
+        self.assertEqual(self.res["report"]["binalar"][0]["stats"]["dovr_gun"], 120)
 
 
 # ------------------------------------------------------------------------------------------------ 4) ≥ 21 gün boşluq

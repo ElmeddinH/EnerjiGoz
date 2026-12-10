@@ -240,12 +240,13 @@ def _t31b_items(add: Any, st: dict[str, Any], tr: dict[str, Any], s: dict[str, A
         add(OK, "Temperatur vahidi", "Temperatur °C kimi götürüldü (--temperatur-vahidi c).")
     if tr["sifir"]:
         add(WARN, "Sıfır/mənfi sərfiyyat", deyer_yoxla.msg_sifir(tr["sifir"]) + ".",
-            "Sayğac/ötürmə nasazlığı və ya generasiya ola bilər — mənbədə həmin dövrləri yoxla.")
+            "Sayğac/ötürmə nasazlığı və ya generasiya ola bilər — mənbədə həmin dövrləri yoxla (söndürmə flag-ı yoxdur).")
         st["sifir_dovrler"] = [{"nov": p["nov"], "baslangic": f"{p['baslangic']:%Y-%m-%d %H:%M}", "son": f"{p['son']:%Y-%m-%d %H:%M}",
                                 "saat": p["saat"], "setir": p["setir"]} for p in tr["sifir"]]
     if tr.get("sayqac"):  # T31b-5b/5c
         add(WARN, "Sayğac xətası", deyer_yoxla.msg_sayqac(tr["sayqac"]) + ".",
-            "Mənbədə həmin saatlarda sayğac/ötürmə jurnalını yoxla; düzəliş avtomatikdir.")
+            f"Mənbədə həmin saatlarda sayğac/ötürmə jurnalını yoxla; düzəliş avtomatikdir. Söndürmək: {e(FAYL_YERI, '--sayqac-xetasi-yox')} "
+            f"{_eyni_flag('--sayqac-xetasi-yox')}.")
         st["sayqac_dovrler"] = [{"nov": p["nov"] + (f" ×{p['emsal']:g}" if p["emsal"] else ""), "baslangic": f"{p['baslangic']:%Y-%m-%d %H:%M}",
                                  "son": f"{p['son']:%Y-%m-%d %H:%M}", "saat": p["saat"]} for p in tr["sayqac"]]
     for t in deyer_yoxla.msg_period(tr["dovr_gun"]):
@@ -292,7 +293,7 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
     if m.get("date") and m.get("hour"):  # T31b-0: 24:00 səssiz sıxılmır
         _hw = ingest.hour_offsets(df[m["hour"]])[1]
         if _hw:
-            add(WARN, "Saat 24:00", _hw + ".", "Mənbədə saat konvensiyasını yoxla; avtomatik düzəldilib, flag lazım deyil.")
+            add(WARN, "Saat 24:00", _hw + ".", "Mənbədə saat konvensiyasını yoxla; avtomatik düzəldilib (söndürmə flag-ı yoxdur — saatlar ardıcıl qalır).")
     bad_ts = int(ts.isna().sum())
     if bad_ts:
         add(WARN, "Tarix", f"{bad_ts} sətirdə tarix/saat oxunmadı — atılacaq.", "Tarix formatını yoxla (YYYY-MM-DD və ya GG.AA.İİİİ).")
@@ -608,7 +609,7 @@ def as_rows(rep: dict[str, Any]) -> list[dict[str, str]]:
                          "metn": f"{d['baslangic']} – {d['son']}: {d['saat']} saat temperatur °F idi — °C-yə çevrildi", "ne_etmeli": ""})
         for d in st.get("sayqac_dovrler") or []:  # T31b-5b/5c
             rows.append({"bina": sp["ad"], "movzu": "Sayğac xətası dövrü", "seviyye": INFO,
-                         "metn": f"{d['baslangic']} – {d['son']}: {d['saat']} saat, {d['nov']} — düzəldildi", "ne_etmeli": ""})
+                         "metn": f"{d['baslangic']} – {d['son']}: {d['saat']:g} saat, {d['nov']} — düzəldildi", "ne_etmeli": ""})
         dov = st.get("sifir_dovrler") or []  # T31b: dövrlər (başlanğıc, son, saat) — status-a təsir etmir
         for d in dov[:SIFIR_ROWS_MAX]:
             rows.append({"bina": sp["ad"], "movzu": "Sıfır/mənfi dövr", "seviyye": INFO,

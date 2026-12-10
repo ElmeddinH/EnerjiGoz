@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.cache_upload*
+.streamlit/secrets.toml
+.venv/
+outputs/bot_state.json*
+outputs/operator_log.csv

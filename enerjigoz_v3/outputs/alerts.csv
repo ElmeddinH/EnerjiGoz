@@ -1,0 +1,15 @@
+﻿building,seg,start,alarm,end,days,code,title,severity,excess_kwh,excess_azn,mean_excess_kw,temp,zone
+A binası,WH,2025-02-26,2025-02-26,2025-03-03,4,HEATER,Fərdi elektrik qızdırıcıları / mərkəzi isitmə çatışmır,yüksək,1807.0,225.9,45.2,1.5,heating
+A binası,WH,2025-03-27,2025-03-28,2025-04-03,3,OVERHEAT,Həddən artıq / vaxtından əvvəl isitmə,yüksək,849.7,106.2,28.3,13.7,deadband
+A binası,WH,2025-06-11,2025-06-11,2025-06-13,3,COOL_SETPOINT,Soyutma setpointi aşağı / əl ilə ötürmə,yüksək,1462.4,182.8,48.7,26.4,cooling
+A binası,WH,2025-06-24,2025-06-25,2025-07-04,8,COOL_SETPOINT,Soyutma setpointi aşağı / əl ilə ötürmə,kritik,6265.4,783.2,78.3,25.5,cooling
+A binası,WH,2025-07-10,2025-07-10,2025-07-10,1,COOL_SETPOINT,Soyutma setpointi aşağı / əl ilə ötürmə,orta,416.6,52.1,41.7,27.1,cooling
+A binası,WH,2025-07-17,2025-07-17,2025-07-28,7,COOL_SETPOINT,Soyutma setpointi aşağı / əl ilə ötürmə,kritik,3647.5,455.9,52.1,31.2,cooling
+A binası,WH,2025-08-05,2025-08-05,2025-08-13,7,COOL_SETPOINT,Soyutma setpointi aşağı / əl ilə ötürmə,kritik,6463.2,807.9,92.3,31.4,cooling
+A binası,WH,2025-08-19,2025-08-19,2025-08-28,8,COOL_SETPOINT,Soyutma setpointi aşağı / əl ilə ötürmə,kritik,6120.9,765.1,76.5,28.5,cooling
+A binası,WH,2025-09-12,2025-09-12,2025-09-17,4,SIMUL_HC,Eyni vaxtda isitmə və soyutma (keçid mövsümü),yüksək,1170.5,146.3,29.3,19.9,deadband
+A binası,WH,2025-09-24,2025-09-24,2025-10-09,11,SIMUL_HC,Eyni vaxtda isitmə və soyutma (keçid mövsümü),kritik,5312.3,664.0,48.3,20.3,deadband
+A binası,OFF,2025-09-27,2025-09-27,2025-10-04,6,OFFHOURS_RUN,Gecə / həftə sonu rejimi işləmir,yüksək,1432.2,179.0,12.6,15.9,deadband
+A binası,WH,2025-10-15,2025-10-15,2025-10-30,10,SIMUL_HC,Eyni vaxtda isitmə və soyutma (keçid mövsümü),kritik,5593.5,699.2,55.9,17.9,deadband
+A binası,OFF,2025-10-18,2025-10-18,2025-10-25,6,OFFHOURS_RUN,Gecə / həftə sonu rejimi işləmir,yüksək,857.2,107.1,7.5,16.3,deadband
+A binası,WH,2025-12-16,2025-12-16,2025-12-18,2,OVERHEAT,Həddən artıq / vaxtından əvvəl isitmə,orta,549.8,68.7,27.5,7.6,heating

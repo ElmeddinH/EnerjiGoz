@@ -1,7 +1,7 @@
 # Voltİz — vəziyyət, tarixçə və bilinən problemlər
 
 > Claude Code: sessiyanın əvvəlində bu faylı oxu. Problem düzələndə "Bilinən problemlər"də statusu yenilə; yeni qərar olanda "Qərarlar"a bir sətir əlavə et.
-> Son yenilənmə: 10.12.2026 (T29)
+> Son yenilənmə: 10.12.2026 (T31b, branch `t31b`)
 
 ## 1. Tarixçə (qısa)
 | Tarix | Harada | Nə edildi |
@@ -36,6 +36,7 @@
 | 10.12 00:30 | Claude Code (VS Code) | T24: (1) 335334c BUG-2b — ortaq saatda yekun = max(p_big, min(p_big + p_small, M)), M = `forensics.measured_excess` (BUG-5 ölçüsü, teslim/twin də ondan); kiçik yalnız M > p_big saatda pay saxlayır, cəmi 0 → əlaqəli səbəb; `related`-də `kept_kwh` + `excluded`. **D9 dəyişmir (−16.4%)**: CYCLING 3 156 ≥ pəncərədəki ΣM 3 146, M > p_big saatı 0 — kəsir pəncərə sonundan (03.20–03.23, 720 kVt·s), mühərrik. (2) 52e5726 əminlik bir qatda: `forensics._apply_alternative_type` (CONSTANT ↔ CYCLING, ACF 0.15 ± 0.075 → «aşağı» + Sübut-da alternativ); D14 №2 UI = Excel «aşağı». Golden FƏRQ YOX, qırmızı komanda d1/d9/d11/d12/d14 həcm xətası dəyişməz, UI↔Excel (API) A/D9/D14 uyğun. 185 test |
 | 10.12 01:45 | Claude Code (VS Code) | T27: (1) 95bc4e6 fraqment — böyüyün saatları içində (≥ 80%) və < 10% kVt·s kiçik sətir böyüyə birləşir (`forensics._merge_fragments`, Σ eyni; d15 5 → 4, D14 9 → 9 — şərt ödənmir); (2) 41c9b97 .gitignore gelen/ gonder/; (3) 9b42b4e dataset_yoxla hazır əmrdə istifadəçinin yolu. 13/13, golden FƏRQ YOX, 193 test, tag teslim-1012 |
 | 10.12 02:30 | Claude Code (VS Code) | T29 dürüstlük: (1) e6e5180 cli IPMVP cümləsi; (2) 4cf5c53 mv_esco yoxlanmamış iddialar (golden yalnız 6 mətn sahəsi); (3) 64f992c paketdən CLAUDE.md/HESABAT/VEZIYYET/.claude çıxdı; (4) 930d47a sahəsiz bina XƏBƏRDARLIĞI. 195 test, golden FƏRQ YOX, kor test eyni; static/ və tag toxunulmayıb |
+| 10.12 10:00 | Claude Code (VS Code) | T31b səssiz yanlışlar (branch `t31b`, 11 commit): 0 saat 24:00 (`ingest.hour_offsets`, «saatın sonu» −1 saat); 1 MVt·s, 2 kumulyativ, 4 ≥ 21 gün boşluq — XƏTA + hazır əmr + flag; 3/3b °F avtomatik (bütün sütun və ya ay/7 gün dövrü, XƏTA yox); 5/5b sıfır/mənfi → NaN, sıçrayış → interpolasiya, əmsal ×2/×0.5/×10 → ÷k; 6 natamam il «dövr üzrə (N gün)»; 7 mühərrik > 25 kəsməsi Metod/Xülasə-də; 8 tarif `config.TARIFF_AZN_PER_KWH`. 225 test, golden FƏRQ YOX; A/B/fixtures/d1–d15-də heç bir yeni qayda işə düşmür. C sınağı: 8/12 qaldı, «7 010» sayğac sıçrayışı sətri yox oldu |
 
 ## 2. Qərarlar
 - Voltİz EnerjiGöz-dən **ayrı** məhsuldur; `main` (Streamlit EnerjiGöz) ilə birləşdirilmir. Branch: `voltiz-enterprise`.

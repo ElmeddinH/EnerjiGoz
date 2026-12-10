@@ -780,6 +780,18 @@ FRAG_COVER = 0.80   # S-in saatlarının ≥ 80%-i B-nin saatlarıdır
 FRAG_RATIO = 0.10   # kVt·s(S) < 10% × kVt·s(B)
 
 
+def frag_compatible(s: dict[str, Any], b: dict[str, Any]) -> bool:
+    """T32 Q2: fraqment yalnız EYNİ səbəb etiketi (kod) + eyni gün tipi (wd_in/nw_in) + üst-üstə düşən saat zolağı ilə
+    birləşir. Fərqli səbəb → ayrı sətir (kVt·s itmir — öz sətrində qalır)."""
+    if str(s.get("code")) != str(b.get("code")):
+        return False
+    if (bool(s.get("wd_in")), bool(s.get("nw_in"))) != (bool(b.get("wd_in")), bool(b.get("nw_in"))):
+        return False
+    hs = set(int(h) for h in (s.get("hours") or range(24)))
+    hb = set(int(h) for h in (b.get("hours") or range(24)))
+    return bool(hs & hb)
+
+
 def _merge_fragments(items: list[dict[str, Any]], hourly: pd.DataFrame) -> list[dict[str, Any]]:
     """T27: kiçik S → böyük B (yuxarıdakı qayda). Kiçikdən başlayır; bir neçə B uyğundursa örtüyü ən böyük olan (bərabərdə kVt·s-i
     böyük). B-də dəyişən: kwh (+S), related (+{merged_kwh, cover_pct}); S sətri silinir (№ build_bundle-da yenidən ardıcıl)."""
@@ -795,6 +807,8 @@ def _merge_fragments(items: list[dict[str, Any]], hourly: pd.DataFrame) -> list[
         best = None
         for b in range(len(items)):
             if b == s or b in drop or float(items[s]["kwh"]) >= FRAG_RATIO * float(items[b]["kwh"]):
+                continue
+            if not frag_compatible(items[s], items[b]):  # T32 Q2
                 continue
             cover = float((masks[s] & masks[b]).sum()) / n_s
             if cover >= FRAG_COVER and (best is None or (cover, float(items[b]["kwh"])) > (best[1], float(items[best[0]]["kwh"]))):

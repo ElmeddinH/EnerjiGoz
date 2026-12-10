@@ -355,7 +355,8 @@ def method_rows(results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[st
                                    "tapıntıda qalır, kiçikdən həmin saatların payı (yuxarıdakı paylanma ilə) çıxılır; bütün saatları başqa tapıntının "
                                    "içində olan tapıntı ayrıca sətir olmur. «Analitik qeyd» sütununda göstərilir. Aşkarlama mühərrikinə toxunulmur"],
         ["Fraqment", f"Kiçik tapıntının saatlarının ≥ {forensics.FRAG_COVER:.0%}-i böyük tapıntının saatlarıdırsa (dövr ∩ saatlar ∩ gün tipi) "
-                     f"və kVt·s-i böyüyün {forensics.FRAG_RATIO:.0%}-indən azdırsa, ayrıca sətir olmur: kVt·s böyük tapıntıya əlavə olunur "
+                     f"və kVt·s-i böyüyün {forensics.FRAG_RATIO:.0%}-indən azdırsa VƏ səbəb (tip), gün tipi eynidir, saat zolaqları kəsişir "
+                     "(T32; fərqli səbəb → ayrı sətir), ayrıca sətir olmur: kVt·s böyük tapıntıya əlavə olunur "
                      "(cəm dəyişmir), «Analitik qeyd»də «əlaqəli: tip, kVt·s»; № yenidən ardıcıl"],
         ["Forma", "Tipdən sabit xəritə: " + "; ".join(f"{CODE_LABEL.get(k, k)} → {v}" for k, v in FORMA.items()) + f"; naməlum tip → {FORMA_DEFAULT}"],
         ["Qənaət vərəqi", "IPMVP geriyə test (voltiz/mv_esco.py, UI «Real nə qədər qənaət olar?» ilə eyni funksiya): aşağı = konservativ "

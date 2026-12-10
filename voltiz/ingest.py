@@ -353,6 +353,10 @@ def _t31b_warnings(tr: dict[str, Any]) -> list[dict[str, str]]:
     """T31b: deyer_yoxla.transform nəticəsi → data_warnings. «flag» olanlar bloklayır (deyer_yoxla.BLOCKING; cli exit 2)."""
     from . import deyer_yoxla
     out: list[dict[str, str]] = []
+    if tr["kumulyativ"]:
+        out.append({"code": "CUMULATIVE_SUSPECT", "flag": "--kumulyativ", "text": deyer_yoxla.msg_cum(tr["kumulyativ"])})
+    if tr["kumulyativ_cevrildi"]:
+        out.append({"code": "CUMULATIVE_DIFF", "text": deyer_yoxla.msg_cum_done(tr["kumulyativ_cevrildi"])})
     if tr["mvt"] is not None:
         out.append({"code": "KWH_UNIT_SUSPECT", "flag": "--vahid mvts", "alt": "--vahid kvts", "text": deyer_yoxla.msg_mvt(tr["mvt"])})
     return out
@@ -456,6 +460,7 @@ def load_building_dataset(
         ts = ts_full.dt.floor("h")
         dates = ts.dt.normalize()
         hours = ts.dt.hour.astype(int)
+    ts_fine = ts_full
 
     kwh = _to_num(df_raw[kwh_col])
     unit = kwh_unit_from_name(kwh_col)
@@ -467,7 +472,7 @@ def load_building_dataset(
     occ = _to_num(df_raw[occ_col]).fillna(0.0) if occ_col else pd.Series(0.0, index=df_raw.index)
     tr = None
     if transforms:  # T31b: ön yoxlama ilə eyni funksiya (deyer_yoxla.transform)
-        kwh, temp, tr = deyer_yoxla.transform(ts_full, kwh, temp, temp_col, ov)
+        kwh, temp, tr = deyer_yoxla.transform(ts_fine, kwh, temp, temp_col, ov)
 
     calendar_work, n_hol, n_moved = _calendar_workdays(dates)
     data_warnings: list[dict[str, str]] = []

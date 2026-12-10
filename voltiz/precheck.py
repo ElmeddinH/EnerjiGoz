@@ -179,6 +179,14 @@ def canonical_frame(df: pd.DataFrame, sp: dict[str, Any]) -> pd.DataFrame:
     fac = UNIT_FACTOR.get(sp.get("kwh_vahid") or "kVt", 1.0)
     if fac != 1.0:
         out[CANON["kwh"]] = ingest._to_num(df[m["kwh"]]) * fac
+    if m.get("kwh") and m.get("temp") and (m.get("ts") or (m.get("date") and m.get("hour"))):
+        # T31b: ön yoxlama ilə eyni çevirmələr (kumulyativ fərq); teslim kanonik CSV-ni
+        # ingest-ə transforms=False ilə verir (iki dəfə çevrilmir). Heç nə dəyişmirsə sütunlar əvvəlki kimi qalır.
+        ts, _, _ = _timestamps(df, m)
+        kwh2, temp2, tr = deyer_yoxla.transform(ts, ingest._to_num(df[m["kwh"]]) * fac, ingest._to_num(df[m["temp"]]),
+                                                m["temp"], deyer_yoxla.settings())
+        if tr["kumulyativ_cevrildi"]:
+            out[CANON["kwh"]] = kwh2.to_numpy()
     return out.reset_index(drop=True)
 
 
@@ -206,6 +214,13 @@ def _eyni_flag(flag: str) -> str:
 def _t31b_items(add: Any, st: dict[str, Any], tr: dict[str, Any], s: dict[str, Any]) -> None:
     """T31b: səssiz yanlışlar → XƏTA (hazır əmrlə) / XƏBƏRDARLIQ. Mətnlər deyer_yoxla-dadır (cli/ingest ilə eyni)."""
     e = deyer_yoxla.hazir_emr
+    if tr["kumulyativ"]:
+        add(ERR, "Kumulyativ sayğac", deyer_yoxla.msg_cum(tr["kumulyativ"]) + ".",
+            f"Sütun kumulyativdirsə: {e(FAYL_YERI, '--kumulyativ')} — saatlıq sərfiyyat = ardıcıl fərq, mənfi fərq sayğac "
+            f"sıfırlanması sayılır (boşluq) {_eyni_flag('--kumulyativ')}. Və ya mənbədən saatlıq sərfiyyat ixracını istə.")
+    if tr["kumulyativ_cevrildi"]:
+        add(WARN, "Kumulyativ sayğac", deyer_yoxla.msg_cum_done(tr["kumulyativ_cevrildi"]) + ".",
+            "Sıfırlanma çoxdursa mənbədə sayğac jurnalını yoxla.")
     if tr["mvt"] is not None:
         add(ERR, "Vahid", deyer_yoxla.msg_mvt(tr["mvt"]) + ".",
             f"Vahidi əl ilə ver: {e(FAYL_YERI, '--vahid mvts')} (MVt·s → ×1000) və ya {e(FAYL_YERI, '--vahid kvts')} "
@@ -221,7 +236,7 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
         items.append({"seviyye": level, "movzu": topic, "metn": text, "ne_etmeli": todo})
 
     st: dict[str, Any] = {"bina": sp["ad"], "setir": int(len(df))}
-    s = deyer_yoxla.settings()  # T31b flag-ları (--vahid)
+    s = deyer_yoxla.settings()  # T31b flag-ları (--vahid, --kumulyativ)
     for role in ("kwh", "temp"):
         if not m.get(role):
             add(ERR, ROLE_AZ[role], f"«{ROLE_AZ[role]}» sütunu tapılmadı.",
@@ -356,7 +371,7 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
     if sp["kwh_vahid"] != "kVt":
         add(OK if sp["vahid_menbe"] == "sütun adı" or str(sp["vahid_menbe"]).startswith("əl ilə (--vahid") else WARN, "Vahid",
             f"Sərfiyyat sütunu «{m['kwh']}» {sp['kwh_vahid']}·s-dədir ({sp['vahid_menbe']}) — ×{UNIT_FACTOR[sp['kwh_vahid']]:g} ilə kVt·s-ə çevrilir.")
-    if np.isfinite(med) and med > VT_MEDIAN_SUSPECT and sp["kwh_vahid"] == "kVt" and not s["vahid"]:
+    if np.isfinite(med) and med > VT_MEDIAN_SUSPECT and sp["kwh_vahid"] == "kVt" and not tr["kumulyativ"] and not s["kumulyativ"] and not s["vahid"]:
         add(WARN, "Vahid", f"Saatlıq median {_n(med)} «kVt·s» — inzibati bina üçün real deyil, çox güman Vt·s-dir.",
             "sutun_xeritesi.json-da bu bina üçün \"kwh_vahid\": \"Vt\" yaz, \"el_ile\": true et və yenidən işlət.")
 

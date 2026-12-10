@@ -1,6 +1,7 @@
 """T31b: səssiz yanlışları səsli et — hər bənd üçün pozitiv test (A-dan törəmə scratch dataset) + flag ilə keçid testi.
 
   1 MVt·s: median < 1 → XƏTA, --vahid; «MVt·s» adlı sütun ×1000
+  2 kumulyativ sayğac: --kumulyativ, sıfırlanma
 Flag-lar TESLIM.bat və cli.py-yə ötürülür.
 """
 from __future__ import annotations
@@ -27,7 +28,7 @@ from voltiz.engine_eg import findings as eg_findings  # noqa: E402
 A = ROOT / "data" / "Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx"
 K, T = "Elektrik enerjisi sərfiyyatı (kVt·saat)", "Xarici temperatur (°C)"
 COLS = ["Tarix", "Saat", K, "İş / qeyri-iş günü", "İş / qeyri-iş saatı", T, "İşçi / istifadəçi sayı (mövcuddursa)"]
-ENVS = (deyer_yoxla.ENV_VAHID, ingest.DATE_FORMAT_ENV)
+ENVS = (deyer_yoxla.ENV_VAHID, deyer_yoxla.ENV_KUMULYATIV, ingest.DATE_FORMAT_ENV)
 _CACHE: dict[str, pd.DataFrame] = {}
 
 
@@ -136,6 +137,54 @@ class TestVahid(Base):
                            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, cwd=ROOT, timeout=300)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue((self.tmp / "o2" / "Tapintilar_cedveli.csv").exists())
+
+
+# ------------------------------------------------------------------------------------------------ 2) kumulyativ
+class TestKumulyativ(Base):
+    def test_kumulyativ_xeta_vt_diaqnozu_yox(self) -> None:
+        df = a_table(120)
+        df[K] = df[K].cumsum()  # median ≫ 20 000 — köhnə «çox güman Vt·s» diaqnozu çıxmamalıdır
+        p = self.write(df, "kum.csv")
+        rep = self.pre(p)
+        self.assertEqual(rep["status"], precheck.ERR)
+        err = self.items(rep, "Kumulyativ sayğac", precheck.ERR)
+        self.assertEqual(len(err), 1)
+        self.assertIn('TESLIM.bat "kum.csv" --kumulyativ', err[0]["ne_etmeli"])
+        self.assertFalse([r for r in precheck.as_rows(rep) if "çox güman Vt·s" in r["metn"]])
+        self.assertFalse(self.items(rep, "Vahid", precheck.ERR))
+        self.assertIn("CUMULATIVE_SUSPECT", self.codes(ingest.load_building_dataset(p)))
+
+    def test_kumulyativ_flag_sifirlanma(self) -> None:
+        a = a_table(120)
+        df = a.copy()
+        c = df[K].cumsum()
+        c.iloc[500:] = c.iloc[500:] - c.iloc[499] - 7.0  # sayğac sıfırlanması: 500-cü saatda mənfi fərq
+        df[K] = c
+        p = self.write(df, "kum_reset.csv")
+        os.environ[deyer_yoxla.ENV_KUMULYATIV] = "1"
+        rep = self.pre(p)
+        self.assertNotEqual(rep["status"], precheck.ERR)
+        w = self.items(rep, "Kumulyativ sayğac", precheck.WARN)
+        self.assertEqual(len(w), 1)
+        self.assertIn("1 mənfi fərq", w[0]["metn"])
+        bds = ingest.load_building_dataset(p)
+        self.assertIn("CUMULATIVE_DIFF", self.codes(bds))
+        self.assertEqual(len(bds.df), len(a) - 2)  # ilk saat + sıfırlanma → boşluq
+        keep = a.drop(index=[0, 500])[K].to_numpy(dtype=float)
+        np.testing.assert_allclose(bds.df["kwh"].to_numpy(), keep, rtol=1e-6, atol=1e-6)
+
+    def test_teslim_kanonik_yol_bir_defe_cevirir(self) -> None:
+        """--vahid mvts → kanonik CSV (birbaşa yol yox): ön yoxlama çevirir, ingest transforms=False — iki dəfə ×1000/fərq yox."""
+        a = a_table(120)
+        df = a.copy()
+        df[K] = (df[K] / 1000.0).cumsum()
+        p = self.write(df, "kum_mvt.csv")
+        os.environ[deyer_yoxla.ENV_VAHID] = "mvts"
+        os.environ[deyer_yoxla.ENV_KUMULYATIV] = "1"
+        res = teslim.run(p, out_root=self.tmp / "out", stamp="k", map_file=self.map)
+        self.assertFalse(res["report"]["birbasa"])
+        kwh = res["results"][0]["bds"].df["kwh"].to_numpy()
+        np.testing.assert_allclose(kwh, a[K].to_numpy(dtype=float)[1:], rtol=1e-6, atol=1e-6)
 
 
 if __name__ == "__main__":

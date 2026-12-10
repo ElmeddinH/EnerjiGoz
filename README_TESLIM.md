@@ -21,6 +21,7 @@ python -m venv .venv
 ```
 `python --version` 3.12 deyilsə (kompüterdə bir neçə Python var), venv-i `py -3.12 -m venv .venv` ilə yaradın.
 Yoxlama: `.venv\Scripts\python scripts\qizil_nusxe.py --muqayise` → «FƏRQ YOX».
+`.bat` faylları istənilən qovluqdan (boşluq, ə/ş/ı, uzun yol, iç-içə qovluq) və istənilən cwd-dən işləyir. Python belə seçilir (`scripts\python_tap.bat`): `VOLTIZ_PYTHON` → `.venv` → `py -3.12` → `python`; paketləri olmayan Python atlanır, heç biri yoxdursa nə etmək lazım olduğu yazılır. Server xətası: `logs\server.log`; başqa port: `set VOLTIZ_PORT=8097`.
 İnternet yoxdursa (oflayn wheel):
 ```bat
 rem internetli kompüterdə, bir dəfə:

@@ -164,5 +164,16 @@
     "ne_vaxt": "24 saat (ilkin alt-sayğac lokallaşdırması və elektrik/yanğın təhlükəsizliyi yoxlaması); 3 iş günü (kök səbəb araşdırması və düzəldici tədbirin icrası)",
     "nece_yoxlanir": "IPMVP Seçim C/B və ASHRAE Guideline 14 üzrə nasazlığın aradan qaldırılmasından (və ya IPMVP Bölmə 8.2 üzrə sənədləşdirilmiş qeyri-müntəzəm baza düzəlişindən) sonra 14 gün ərzində saatlıq faktiki sərfin baza modelindən kənarlaşmasını (qalıqları) izləyin: izah olunmayan artım aradan qalxaraq hava və doluluğa normallaşdırılmış baza modelinə qayıtmalı (saatlıq CV(RMSE) ≤ 30%, |NMBE| ≤ 10% [ASHRAE G14]; aylıq CV(RMSE) ≤ 15%, |NMBE| ≤ 5%; R² ≥ 0.75 [IPMVP]; reqressiya xalis meyl xətası ≤ 0.005% [BPA/G14]), alt-sayğac cəmi əsas sayğacla uzlaşmalıdır.",
     "menbe": "IPMVP Vol I (2012), Bənd 4.4 və 8.2; DOE FEMP Metering Best Practices Rel. 3.0 PNNL-23892 (2015); ISO 50001 (2018), Bənd 10.1; PNNL Building Re-tuning (2008); NIST TN 2024; BPA M&V Regression Guide; ASHRAE Guideline 14 (2023)"
+  },
+  "CHRONIC_SCHED": {
+    "kime": "BMS operatoru",
+    "ne_etmeli": [
+      "BMS-də AHU/HVAC-ın iş günü start və stop saatlarını binanın real iş saatlarına uyğunlaşdırın: 05:00–07:59 və 18:00–22:59 aralığında sistem yalnız binada insan olduqda (turniket/insan sayı) işləsin.",
+      "İş saatından kənar rejimdə (Unoccupied) AHU-ları söndürün və ya minimum rejimə keçirin; cədvəli hər mövsüm yoxlayın.",
+      "Əl ilə ötürmə (override) rejimlərini maksimum 2 saatla məhdudlaşdırın."
+    ],
+    "ne_vaxt": "1–3 iş günü (BMS cədvəlinin yenidən qurulması)",
+    "nece_yoxlanir": "Düzəlişdən sonra 10 iş günü ərzində 05–07 və 18–22 saatlarının yükünü gözlənilən (gecə bazası + insan sayına mütənasib yük) ilə müqayisə edin: artıq 30%-dən aşağı düşməlidir.",
+    "menbe": "ASHRAE Standard 90.1, Bənd 6.4.3.3.1 (HVAC sistemlərinin avtomatik söndürülməsi / cədvəli); ASHRAE Guideline 36 (zona rejimləri: Occupied / Unoccupied)"
   }
 }

@@ -53,7 +53,7 @@ CODE_LABEL = {
     "NIGHT_SCHED": "İş vaxtından sonra işıq/AHU sönmür", "CYCLING": "Dövri qoşulan cihaz (boyler/kompressor)",
     "CONSTANT": "Söndürülməyən daimi yük", "EARLY_START": "Sistem səhər çox tez işə düşür",
     "LOW_OCC": "Adam az, sərfiyyat azalmır", "UNEXPLAINED": "İzahsız artım (insan sayı və hava ilə izah olunmur)",
-    "SPIKE": "Qısa müddətli sıçrayış",
+    "SPIKE": "Qısa müddətli sıçrayış", "CHRONIC_SCHED": "HVAC cədvəli iş saatından kənar işləyir (xronik)",
 }
 # Münsif brifinqi formatı (T20): ilk 8 sütun dəqiq bu sırada; rəsmi 7 sütunun hamısı burada (Rəsmi cədvəl ayrıca vərəq deyil)
 COLS = ["№", "Başlanğıc", "Son", "Günün hissəsi", "Artıq kVt·s", "Orta / maks artıq kVt", "Forma", "Ehtimal olunan səbəb",
@@ -72,6 +72,7 @@ FORMA = {
     "HEATER": "soyuqda artan (temperatura bağlı)", "OVERHEAT": "isitmə mövsümündə artım (temperatura bağlı)",
     "COOL_SETPOINT": "istidə artan (temperatura bağlı)", "SIMUL_HC": "keçid mövsümündə qabarma",
     "LOW_OCC": "insan sayından asılı olmayan plato", "UNEXPLAINED": "qeyri-müntəzəm",
+    "CHRONIC_SCHED": "hər iş günü eyni saatlarda pillə (xronik)",
 }
 FORMA_DEFAULT = "qeyri-müntəzəm"
 

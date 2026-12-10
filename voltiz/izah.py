@@ -25,6 +25,7 @@ SABLON: dict[str, tuple[str, str]] = {
     "EARLY_START": ("Erkən işə salınma", "HVAC səhər tezdən lazım olduğundan əvvəl işə düşür"),
     "LOW_OCC": ("Az adamla yüksək yük", "bina az doludur, amma istehlak iş günü səviyyəsində qalır"),
     "UNEXPLAINED": ("İzahsız artım", "əl ilə qoşulmuş avadanlıq və ya idarəetmə xətası ola bilər"),
+    "CHRONIC_SCHED": ("Xronik cədvəl israfı", "HVAC/AHU cədvəli hər iş günü iş saatından əvvəl/sonra işləyir, binada isə az adam var"),
     "SPIKE": ("Qısa sıçrayış", "avadanlıq əl ilə işə salınıb, sınaq rejimi və ya sayğac xətası"),
 }
 

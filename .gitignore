@@ -35,3 +35,5 @@ gonder/
 
 # VS Code (lokal ayarlar repoda saxlanmir)
 .vscode/
+# demo-11: energetikin WhatsApp nömrəsi yalnız lokal
+static/mobil_config.json

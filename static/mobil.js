@@ -35,6 +35,10 @@
     ".vm-banner.on{transform:none}",
     ".vm-banner b{display:block;font-size:12.5px;color:#0F2A1C}",
     ".vm-cap{font-size:11px;color:#6F8275;background:#fff;border-radius:999px;padding:4px 10px;box-shadow:0 1px 3px rgba(0,0,0,.1)}",
+    ".vm-wa{display:flex;flex-direction:column;align-items:center;gap:4px;background:#fff;border-radius:16px;padding:8px 12px;box-shadow:0 2px 8px rgba(0,0,0,.12)}",
+    ".vm-wa-btn{border:0;border-radius:999px;padding:9px 16px;background:#1F8A4C;color:#fff;font-weight:800;font-size:13px;cursor:pointer}",
+    ".vm-wa-btn:disabled{opacity:.5;cursor:default}",
+    ".vm-wa small{font-size:11px;color:#6F8275}.vm-wa a{color:#1F5130;font-weight:700;cursor:pointer;text-decoration:underline}",
     ".vm-x{position:absolute;top:-8px;right:-8px;width:28px;height:28px;border-radius:50%;border:0;background:#fff;color:#0F2A1C;font-weight:800;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.25);z-index:5}"
   ].join("");
   document.head.appendChild(css);
@@ -97,7 +101,69 @@
   phone.appendChild(screen);
   wrap.appendChild(phone);
   wrap.appendChild(el("div", "vm-cap", "NÜMAYİŞ · Voltİz Mobil tətbiqinin görünüşü (oflayn simulyasiya)"));
+
+  // ---------- real WhatsApp (yarı-avtomatik): hazır mesajla WhatsApp açılır, «Göndər»-i istifadəçi basır ----------
+  // Nömrə koda yazılmır: lokal static/mobil_config.json (gitignore) və ya brauzerdə (localStorage) saxlanılır.
+  var WA_KEY = "voltiz_wa_phone";
+  var waPhone = "";
+  try { waPhone = localStorage.getItem(WA_KEY) || ""; } catch (_e) {}
+  var wa = el("div", "vm-wa");
+  var waBtn = el("button", "vm-wa-btn", "WhatsApp-da real göndər");
+  waBtn.type = "button";
+  var waInfo = el("small");
+  var waNum = el("span");
+  var waEdit = el("a", null, "nömrəni dəyiş");
+  var waWeb = el("a", null, "WhatsApp Web");
+  waInfo.appendChild(waNum);
+  waInfo.appendChild(document.createTextNode(" · "));
+  waInfo.appendChild(waEdit);
+  waInfo.appendChild(document.createTextNode(" · "));
+  waInfo.appendChild(waWeb);
+  wa.appendChild(waBtn);
+  wa.appendChild(waInfo);
+  wrap.appendChild(wa);
   document.body.appendChild(wrap);
+
+  function waDigits(v) { return String(v || "").replace(/[^\d]/g, ""); }
+  function waShow() {
+    var d = waDigits(waPhone);
+    waNum.textContent = d ? "+" + d : "nömrə yazılmayıb";
+    waBtn.disabled = !d;
+  }
+  fetch("/static/mobil_config.json", { cache: "no-store" })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (j) { if (j && j.whatsapp && !waPhone) { waPhone = String(j.whatsapp); waShow(); } })
+    .catch(function () {});
+  waShow();
+  waEdit.addEventListener("click", function () {
+    var v = window.prompt("Energetikin WhatsApp nömrəsi (məs. +994…):", waPhone ? "+" + waDigits(waPhone) : "+994");
+    if (v === null) return;
+    waPhone = waDigits(v);
+    try { localStorage.setItem(WA_KEY, waPhone); } catch (_e) {}
+    waShow();
+  });
+  function waText(info) {
+    return [
+      "Voltİz · İsraf aşkarlandı №" + info.no,
+      info.title,
+      "Artıq istehlak: " + info.kwh + " kVt·s",
+      "Dövr: " + info.period + (info.part ? " · " + info.part : ""),
+      info.owner ? "Məsul: " + info.owner : "",
+      "Səbəb fərziyyədir — yerində yoxlayın. Qəbul etdinizsə «Qəbul» yazın."
+    ].filter(Boolean).join("\n");
+  }
+  function waOpen(web) {
+    if (!current) return;
+    var d = waDigits(waPhone);
+    if (!d) return;
+    var t = encodeURIComponent(waText(current));
+    if (web) window.open("https://wa.me/" + d + "?text=" + t, "_blank", "noopener");
+    else window.location.href = "whatsapp://send?phone=" + d + "&text=" + t;
+    markRow(current.no, "WhatsApp-da açıldı · " + hhmm());
+    toast("İnsident №" + current.no + " WhatsApp-da hazır mesajla açıldı — «Göndər» basın.");
+  }
+  waBtn.addEventListener("click", function () { waOpen(false); });
+  waWeb.addEventListener("click", function () { waOpen(true); });
 
   var current = null;
 

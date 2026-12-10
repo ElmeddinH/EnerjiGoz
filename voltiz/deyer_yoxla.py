@@ -43,6 +43,15 @@ F_JUMP = 15.0              # dövrün (ay / 7 gün / gün) medianı qonşudan > 
 F_FIT = 0.25               # … və (m − 32) × 5/9 qonşuya sıçrayışın ¼-indən yaxın …
 F_AMP = 1.4                # … və saatlıq dəyişmə (median |Δ|) qonşudakının ≥ 1.4 qatı (°F-də 1.8×) → yalnız həmin dövr °F
 ZERO_RUN_H = 3             # ≥ 3 saat ardıcıl dəqiq 0 → boşluq
+SPIKE_X = 5.0              # sıçrayış: dəyər eyni həftə-saatın möhkəm maksimumunun (q90) > 5 qatı …
+SPIKE_MAX_H = 3            # … 1–3 saat ardıcıl, qonşu saatlar normal (≤ 2 × q90) → xətti interpolasiya
+SPIKE_NEIGH = 2.0
+COEF_KS = (2.0, 0.5, 10.0)  # əmsal xətası: nisbət (eyni həftə-saat, ±1–3 həftə medianına) ~2 / 0.5 / 10 …
+COEF_MIN_H = 12            # … ≥ 12 saat ardıcıl, gecə (00–05) daxil …
+COEF_TOL = 0.05            # … blokun median nisbəti k-dan ≤ 5% …
+COEF_CV = 0.05             # … möhkəm CV(nisbət) < max(5%, 1.25 × datanın öz 12 saatlıq təbii CV-si) — küylü datada da …
+COEF_CV_REL = 1.25
+COEF_MULT = 0.8            # … və vurma modeli (x = k·ref) toplama modelindən (x = ref + c) yaxşı → x ÷ k
 PERIOD_MIN_DAYS = 330      # < 330 gün → natamam il
 PERIOD_TOO_SHORT = 60      # < 60 gün → baza modeli üçün data azdır
 GAP_ERR_DAYS = 21          # ≥ 21 gün boşluq → XƏTA (flag ilə XƏBƏRDARLIQ)
@@ -316,12 +325,102 @@ def zero_neg(ts: Any, kwh: Any) -> tuple[list[Any], list[dict[str, Any]]]:
     return labels, periods
 
 
+# ------------------------------------------------------------------------------------------------ 5b/5c) sayğac xətaları
+def _runs(mask: np.ndarray, t: pd.Series, step: pd.Timedelta) -> list[tuple[int, int]]:
+    """mask-ın ardıcıl True blokları (boşluq — addım > nominal — bloku qırır): [(i, j)] daxil."""
+    out, i, n = [], 0, len(mask)
+    while i < n:
+        if not mask[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < n and mask[j + 1] and (t[j + 1] - t[j]) <= step * 1.5:
+            j += 1
+        out.append((i, j))
+        i = j + 1
+    return out
+
+
+def meter_errors(ts: Any, kwh: Any) -> tuple[pd.Series, list[dict[str, Any]]]:
+    """Analizdən əvvəl sayğac xətaları (real israfa toxunmadan):
+    c) əmsal: ≥ 12 saat ardıcıl (gecə daxil) nisbət ~2 / 0.5 / 10, blok medianı k-dan ≤ 5%, möhkəm CV < 5%, vurma modeli
+       toplamadan ≥ 2× yaxşı → x ÷ k (gündüz +X israfı: gecə normal, nisbət sabit deyil → qalır);
+    b) sıçrayış: 1–3 saat dəyər > 5 × eyni həftə-saatın q90-ı, qonşu saatlar normal → xətti interpolasiya.
+    Yalnız saatlıq datada. Qaytarır: (düzəldilmiş kwh — eyni index, dövrlər [{nov, baslangic, son, saat, emsal}])."""
+    kwh = pd.Series(kwh, dtype=float)
+    t, x, lab = _ordered(ts, kwh)
+    periods: list[dict[str, Any]] = []
+    if len(x) < 24 * 28 or step_of(t) != pd.Timedelta(hours=1):
+        return kwh, periods
+    step = pd.Timedelta(hours=1)
+    xs = pd.Series(x.to_numpy(), index=pd.DatetimeIndex(t))
+    y = x.copy()
+    # c) əmsal
+    refs = pd.concat([xs.shift(k, freq="h").reindex(xs.index) for k in (168, -168, 336, -336, 504, -504)], axis=1)
+    ref = pd.Series(refs.median(axis=1).to_numpy())
+    r = (x / ref).where(ref > 0)
+    rs = r.rolling(5, center=True, min_periods=3).median()
+    roll_med = r.rolling(12).median()
+    nat = float((1.4826 * (r - roll_med).abs().rolling(12).median() / roll_med).median())  # təbii 12 saatlıq CV
+    cv_max = max(COEF_CV, COEF_CV_REL * nat) if np.isfinite(nat) else COEF_CV
+    hour = t.dt.hour.to_numpy()
+    rv = r.to_numpy()
+
+    def near_k(v: float, k: float) -> bool:  # log-məsafə: k-ya 1-dən yaxındır
+        return bool(np.isfinite(v) and v > 0 and abs(np.log(v / k)) < abs(np.log(v)))
+
+    for k in COEF_KS:
+        cand = ((rs / k - 1).abs() < 0.15).fillna(False).to_numpy()
+        for i, j in _runs(cand, t, step):
+            while i <= j and not near_k(rv[i], k):  # kənarlar: k-ya 1-dən yaxın saatlar qalır
+                i += 1
+            while j >= i and not near_k(rv[j], k):
+                j -= 1
+            if j - i + 1 < COEF_MIN_H or not ((hour[i:j + 1] <= 5).any()):
+                continue
+            rr, xx, ff = r[i:j + 1], x[i:j + 1], ref[i:j + 1]
+            med = float(rr.median())
+            cv = float(1.4826 * (rr - med).abs().median() / med)
+            sse_mult = float(((xx - k * ff) ** 2).sum())
+            sse_add = float(((xx - ff - (xx - ff).mean()) ** 2).sum())
+            if abs(med / k - 1) <= COEF_TOL and cv < cv_max and sse_mult < COEF_MULT * sse_add:
+                while i > 0 and near_k(rv[i - 1], k) and (t[i] - t[i - 1]) <= step * 1.5:
+                    i -= 1
+                while j + 1 < len(rv) and near_k(rv[j + 1], k) and (t[j + 1] - t[j]) <= step * 1.5:
+                    j += 1
+                y.iloc[i:j + 1] = x.iloc[i:j + 1] / k
+                periods.append({"nov": "əmsal", "emsal": k, "baslangic": t[i], "son": t[j], "saat": j - i + 1})
+    # b) sıçrayış
+    how = (t.dt.day_of_week * 24 + t.dt.hour).to_numpy()
+    q90 = y.groupby(how).quantile(0.9)
+    qq = q90.reindex(how).to_numpy()
+    big = (y.to_numpy() > SPIKE_X * qq) & (qq > 0)
+    for i, j in _runs(big, t, step):
+        if j - i + 1 > SPIKE_MAX_H or i == 0 or j == len(y) - 1:
+            continue
+        if (t[j + 1] - t[j]) > step * 1.5 or (t[i] - t[i - 1]) > step * 1.5:
+            continue
+        if y.iloc[i - 1] > SPIKE_NEIGH * qq[i - 1] or y.iloc[j + 1] > SPIKE_NEIGH * qq[j + 1]:
+            continue
+        a, b = float(y.iloc[i - 1]), float(y.iloc[j + 1])
+        n = j - i + 2
+        y.iloc[i:j + 1] = [a + (b - a) * (m / n) for m in range(1, n)]
+        periods.append({"nov": "sıçrayış", "emsal": None, "baslangic": t[i], "son": t[j], "saat": j - i + 1,
+                        "deyer": float(x.iloc[i:j + 1].max())})
+    if not periods:
+        return kwh, periods
+    out = kwh.copy()
+    out.loc[lab.to_numpy()] = y.to_numpy()
+    periods.sort(key=lambda p: p["baslangic"])
+    return out, periods
+
+
 # ------------------------------------------------------------------------------------------------ hamısı bir yerdə
 def transform(ts: Any, kwh: pd.Series, temp: pd.Series, temp_col: str, s: dict[str, Any]) -> tuple[pd.Series, pd.Series, dict[str, Any]]:
     """Ön yoxlama, kanonik CSV və ingest üçün eyni ardıcıllıq. kwh — vahidi artıq kVt·s-ə çevrilmiş (adla və ya --vahid ilə).
     Qaytarır: (kwh, temp, hesabat) — çevrilmiş seriyalar (eyni index) və şübhələr/çevirmələr."""
     rep: dict[str, Any] = {"kumulyativ": None, "kumulyativ_cevrildi": None, "temp_f": None, "temp_cevrildi": False,
-                           "sifir": [], "sifir_setir": 0, "menfi_setir": 0, "mvt": None, "median": None, "dovr_gun": period_days(ts)}
+                           "sifir": [], "sayqac": [], "sifir_setir": 0, "menfi_setir": 0, "mvt": None, "median": None, "dovr_gun": period_days(ts)}
     kwh = pd.Series(kwh, dtype=float).copy()
     temp = pd.Series(temp, dtype=float).copy()
     if s.get("kumulyativ"):
@@ -349,6 +448,7 @@ def transform(ts: Any, kwh: pd.Series, temp: pd.Series, temp_col: str, s: dict[s
         if labels:
             kwh.loc[labels] = np.nan
         rep["sifir"] = periods
+        kwh, rep["sayqac"] = meter_errors(ts, kwh)
         rep["sifir_setir"] = sum(p["setir"] for p in periods if p["nov"] == "sıfır")
         rep["menfi_setir"] = sum(p["setir"] for p in periods if p["nov"] == "mənfi")
         med = float(np.nanmedian(kwh)) if kwh.notna().any() else float("nan")
@@ -398,6 +498,19 @@ def msg_sifir(periods: list[dict[str, Any]]) -> str:
         parts.append(f"{sum(p['setir'] for p in m)} mənfi dəyər")
     return ("Sərfiyyatda " + " və ".join(parts) + " — boşluq kimi götürüldü (NaN, təhlilə daxil deyil, tapıntı ola bilməz); "
             "dövrlər «Dataset keyfiyyəti»ndə")
+
+
+def msg_sayqac(periods: list[dict[str, Any]]) -> str:
+    sp = [p for p in periods if p["nov"] == "sıçrayış"]
+    em = [p for p in periods if p["nov"] == "əmsal"]
+    parts = []
+    if sp:
+        parts.append(f"{len(sp)} qısa sıçrayış (1–{SPIKE_MAX_H} saat, eyni həftə-saatın möhkəm maksimumunun > {SPIKE_X:g} qatı, "
+                     "qonşu saatlar normal) — xətti interpolasiya ilə əvəzləndi")
+    if em:
+        parts.append(f"{len(em)} əmsal xətası (≥ {COEF_MIN_H} saat sabit nisbət " + ", ".join(sorted({f'×{p["emsal"]:g}' for p in em}))
+                     + ") — əmsala bölündü")
+    return "Sayğac xətası: " + "; ".join(parts) + " (tapıntı ola bilməz); dövrlər «Dataset keyfiyyəti»ndə"
 
 
 def msg_period(days: int) -> list[str]:

@@ -4,7 +4,7 @@
   2 kumulyativ sayğac: --kumulyativ, sıfırlanma
   3 °F: bütün sütun (ad / orta) və ya ayrı dövr (ay / 7 gün, qonşudan > 15 °C) → avtomatik çevrilir + XƏBƏRDARLIQ; --temperatur-vahidi c söndürür
   4 ≥ 21 gün boşluq: --boslugu-qebul-et
-  5 sıfır/mənfi → boşluq + «Dataset keyfiyyəti»ndə dövrlər
+  5 sıfır/mənfi → boşluq; 1–3 saat sıçrayış → interpolasiya; ≥ 12 saat əmsal ×2/×0.5/×10 → ÷k; dövrlər «Dataset keyfiyyəti»ndə
   6 natamam il: «dövr üzrə (N gün)», rəqəm çevrilmir
   7 mühərrik > 25 tapıntını kəsir → Metod/Xülasə dürüst say
   8 tarif config ilə 4 yerdə eyni
@@ -302,6 +302,49 @@ class TestSifirMenfi(Base):
         self.assertEqual(len(bds.df), len(a) - 5 - 3)
         self.assertEqual(int((bds.df["kwh"] == 0).sum()), 2)
         self.assertFalse((bds.df["kwh"] < 0).any())
+
+
+class TestSayqacXetasi(Base):
+    """5b/5c: sıçrayış və əmsal xətası düzəldilir, real israf (gündüz +X, gecə daxil +X) qalır."""
+
+    def test_sicrayis_interpolasiya(self) -> None:
+        a = a_table(120)
+        df = a.copy()
+        i = int(df.index[df["Saat"] == "03:00"][40])
+        df.loc[i, K] = 1487.3
+        p = self.write(df, "sicrayis.csv")
+        bds = ingest.load_building_dataset(p)
+        v = float(bds.df.loc[bds.df["ts"] == ts_of(a)[i], "kwh"].iloc[0])
+        self.assertAlmostEqual(v, (float(a.loc[i - 1, K]) + float(a.loc[i + 1, K])) / 2, places=6)
+        self.assertEqual(len(bds.df), len(a))
+        self.assertIn("METER_FIX", self.codes(bds))
+        rep = self.pre(p)
+        self.assertTrue(self.items(rep, "Sayğac xətası", precheck.WARN))
+        dov = self.items(rep, "Sayğac xətası dövrü")
+        self.assertEqual(len(dov), 1)
+        self.assertIn(f"{ts_of(a)[i]:%Y-%m-%d %H:%M}", dov[0]["metn"])
+        self.assertIn("sıçrayış", dov[0]["metn"])
+
+    def test_emsal_xetasi(self) -> None:
+        a = a_table()
+        t = ts_of(a)
+        x = a[K].astype(float)
+        for k, i0, n in ((2.0, 24 * 40 + 18, 30), (0.5, 24 * 100 + 20, 14), (10.0, 24 * 200 + 12, 48)):
+            y = x.copy()
+            y.iloc[i0:i0 + n] *= k
+            out, per = deyer_yoxla.meter_errors(t, y)
+            self.assertEqual([(p["nov"], p["emsal"], p["saat"]) for p in per], [("əmsal", k, n)], k)
+            np.testing.assert_allclose(out.to_numpy(), x.to_numpy(), atol=1e-9)
+
+    def test_real_israf_qalir_a_toxunulmur(self) -> None:
+        a = a_table()
+        t = ts_of(a)
+        x = a[K].astype(float)
+        self.assertEqual(deyer_yoxla.meter_errors(t, x)[1], [])
+        for add, i0, n in ((95.0, 24 * 190 + 6, 16), (40.0, 24 * 120 + 18, 30), (60.0, 24 * 300, 48)):
+            y = x.copy()
+            y.iloc[i0:i0 + n] += add  # gündüz +95 kVt (06–21), gecə daxil +40/+60 — nisbət sabit deyil
+            self.assertEqual(deyer_yoxla.meter_errors(t, y)[1], [], add)
 
 
 # ------------------------------------------------------------------------------------------------ 6) natamam il (+ 5 TESLIM-də)

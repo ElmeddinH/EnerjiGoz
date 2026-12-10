@@ -186,7 +186,7 @@ def canonical_frame(df: pd.DataFrame, sp: dict[str, Any]) -> pd.DataFrame:
         ts, _, _ = _timestamps(df, m)
         kwh2, temp2, tr = deyer_yoxla.transform(ts, ingest._to_num(df[m["kwh"]]) * fac, ingest._to_num(df[m["temp"]]),
                                                 m["temp"], deyer_yoxla.settings())
-        if tr["kumulyativ_cevrildi"] or tr["sifir"]:
+        if tr["kumulyativ_cevrildi"] or tr["sifir"] or tr.get("sayqac"):
             out[CANON["kwh"]] = kwh2.to_numpy()
         if tr["temp_cevrildi"]:
             out[CANON["temp"]] = temp2.to_numpy()
@@ -243,6 +243,11 @@ def _t31b_items(add: Any, st: dict[str, Any], tr: dict[str, Any], s: dict[str, A
             "Sayğac/ötürmə nasazlığı və ya generasiya ola bilər — mənbədə həmin dövrləri yoxla.")
         st["sifir_dovrler"] = [{"nov": p["nov"], "baslangic": f"{p['baslangic']:%Y-%m-%d %H:%M}", "son": f"{p['son']:%Y-%m-%d %H:%M}",
                                 "saat": p["saat"], "setir": p["setir"]} for p in tr["sifir"]]
+    if tr.get("sayqac"):  # T31b-5b/5c
+        add(WARN, "Sayğac xətası", deyer_yoxla.msg_sayqac(tr["sayqac"]) + ".",
+            "Mənbədə həmin saatlarda sayğac/ötürmə jurnalını yoxla; düzəliş avtomatikdir.")
+        st["sayqac_dovrler"] = [{"nov": p["nov"] + (f" ×{p['emsal']:g}" if p["emsal"] else ""), "baslangic": f"{p['baslangic']:%Y-%m-%d %H:%M}",
+                                 "son": f"{p['son']:%Y-%m-%d %H:%M}", "saat": p["saat"]} for p in tr["sayqac"]]
     for t in deyer_yoxla.msg_period(tr["dovr_gun"]):
         add(WARN, "Dövr", t + ".", "Tam il (≥ 330 gün) datası varsa onu ver; yoxdursa nəticəni dövr üzrə oxu.")
 
@@ -601,6 +606,9 @@ def as_rows(rep: dict[str, Any]) -> list[dict[str, str]]:
         for d in st.get("temp_f_dovrler") or []:  # T31b-3: avtomatik °F → °C çevrilən dövrlər
             rows.append({"bina": sp["ad"], "movzu": "°F dövrü", "seviyye": INFO,
                          "metn": f"{d['baslangic']} – {d['son']}: {d['saat']} saat temperatur °F idi — °C-yə çevrildi", "ne_etmeli": ""})
+        for d in st.get("sayqac_dovrler") or []:  # T31b-5b/5c
+            rows.append({"bina": sp["ad"], "movzu": "Sayğac xətası dövrü", "seviyye": INFO,
+                         "metn": f"{d['baslangic']} – {d['son']}: {d['saat']} saat, {d['nov']} — düzəldildi", "ne_etmeli": ""})
         dov = st.get("sifir_dovrler") or []  # T31b: dövrlər (başlanğıc, son, saat) — status-a təsir etmir
         for d in dov[:SIFIR_ROWS_MAX]:
             rows.append({"bina": sp["ad"], "movzu": "Sıfır/mənfi dövr", "seviyye": INFO,

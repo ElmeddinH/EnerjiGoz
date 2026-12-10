@@ -227,8 +227,27 @@
   // Açar .env-dədirsə (CALLMEBOT_APIKEY) — eyni mesaj energetikin real WhatsApp-ına avtomatik gedir (internet lazımdır)
   var waCfg = null;
   fetch("/api/mobil/whatsapp").then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { waCfg = j; }).catch(function () {});
+  // Avtomatik API qurulmayıbsa: «Mobilə göndər» → 1,5 san sonra WhatsApp öz nömrənizə hazır mesajla açılır (Enter = göndər).
+  var WA_OPEN_KEY = "voltiz_wa_autoopen";
+  var waAutoOpen = true;
+  try { waAutoOpen = localStorage.getItem(WA_OPEN_KEY) !== "0"; } catch (_e) {}
+  var waTgl = el("label");
+  waTgl.style.cssText = "display:flex;align-items:center;gap:6px;font-size:11px;color:#1F5130;cursor:pointer";
+  var waChk = document.createElement("input");
+  waChk.type = "checkbox";
+  waChk.checked = waAutoOpen;
+  waChk.addEventListener("change", function () {
+    waAutoOpen = waChk.checked;
+    try { localStorage.setItem(WA_OPEN_KEY, waAutoOpen ? "1" : "0"); } catch (_e) {}
+  });
+  waTgl.appendChild(waChk);
+  waTgl.appendChild(document.createTextNode("göndərəndə WhatsApp avtomatik açılsın"));
+  wa.appendChild(waTgl);
   function waAuto(info) {
-    if (!waCfg || !waCfg.configured) return;
+    if (!waCfg || !waCfg.configured) {
+      if (waAutoOpen && waDigits(waPhone)) setTimeout(function () { if (current === info) waOpen(false); }, 1500);
+      return;
+    }
     fetch("/api/mobil/whatsapp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: waText(info) }) })
       .then(function (r) { return r.json(); })
       .then(function (j) {

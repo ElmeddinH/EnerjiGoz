@@ -30,7 +30,9 @@ OK, WARN, ERR = "OK", "XƏBƏRDARLIQ", "XƏTA"
 XLSX_NAME = "tapintilar_KhanVision.xlsx"
 CSV_NAME = "tapintilar_KhanVision.csv"
 SHEETS = ["Tapıntılar", "Qənaət", "Xülasə", "Metod", "Dataset keyfiyyəti"]
-BRIEF_COLS = ["№", "Başlanğıc", "Son", "Günün hissəsi", "Artıq kVt·s", "Orta / maks artıq kVt", "Forma", "Ehtimal olunan səbəb"]
+# T36: texniki tapşırığın §4 «Tapıntılar cədvəlinin formatı» — ilk 7 sütun dəqiq bu ad və sırada
+BRIEF_COLS = ["№", "Başlanğıc tarixi", "Son tarix", "Günün hissəsi", "Artıq istehlak, kVt·saat", "Ehtimal olunan səbəb", "Sübut (qısa)"]
+ALIAS = {"Başlanğıc": "Başlanğıc tarixi", "Son": "Son tarix", "Artıq kVt·s": "Artıq istehlak, kVt·saat", "Sübut": "Sübut (qısa)"}
 TARIFF = 0.125            # AZN / kVt·s
 CO2 = 0.384               # kq / kVt·s (voltiz/config.py, UNFCCC IFI v3.2)
 SHARE_WARN = 20.0         # Σ artıq / ümumi istehlak, %
@@ -125,12 +127,13 @@ def check(folder: Path, xlsx: Path) -> Yoxlama:
         y.add("1", "Vərəqlər, sütun sırası", ERR, "«Tapıntılar» vərəqi yoxdur")
         return y
     head, rows = _rows(wb["Tapıntılar"])
-    if head[:8] != BRIEF_COLS:
-        pr.append((ERR, f"Tapıntılar ilk 8 sütun {head[:8]}, gözlənilən {BRIEF_COLS}"))
-    y.add("1", "Vərəqlər, sütun sırası", *_worst(pr, f"{len(SHEETS)} vərəq düzgün sırada, ilk 8 sütun brifinq sırası"))
+    if head[:7] != BRIEF_COLS:
+        pr.append((ERR, f"Tapıntılar ilk 7 sütun {head[:7]}, gözlənilən (texniki tapşırıq §4) {BRIEF_COLS}"))
+    y.add("1", "Vərəqlər, sütun sırası", *_worst(pr, f"{len(SHEETS)} vərəq düzgün sırada, ilk 7 sütun texniki tapşırığın formatı"))
     col = {h: i for i, h in enumerate(head)}
 
     def get(r: list[Any], name: str) -> Any:
+        name = ALIAS.get(name, name)
         return r[col[name]] if name in col else None
 
     none_rows = [r for r in rows if get(r, "Tip") == NO_ANOMALY]
@@ -269,10 +272,13 @@ def check(folder: Path, xlsx: Path) -> Yoxlama:
     else:
         raw = cp.read_bytes()
         with cp.open(encoding="utf-8-sig", newline="") as fh:
-            n_csv = max(0, sum(1 for _ in csv.reader(fh)) - 1)
+            lines = list(csv.reader(fh))
+        n_csv = max(0, len(lines) - 1)
         pr = []
         if not raw.startswith(b"\xef\xbb\xbf"):
             pr.append((ERR, "UTF-8 BOM yoxdur (Excel Azərbaycan hərflərini pozar)"))
+        if lines and lines[0][:7] != BRIEF_COLS:
+            pr.append((ERR, f"CSV ilk 7 sütun {lines[0][:7]}, gözlənilən (texniki tapşırıq §4) {BRIEF_COLS}"))
         if n_csv != len(rows):
             pr.append((ERR, f"CSV {n_csv} sətir ≠ xlsx {len(rows)} sətir"))
         y.add("10", "CSV", *_worst(pr, f"BOM var, {n_csv} sətir = xlsx"))

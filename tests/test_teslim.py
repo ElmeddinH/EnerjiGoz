@@ -289,24 +289,25 @@ class TestTeslimA(unittest.TestCase):
         tab = pd.read_csv(self.out / teslim.CSV_NAME, encoding="utf-8-sig")
         self.assertEqual(len(tab), 7)
         self.assertAlmostEqual(float(sum(r["_kwh"] for r in self.res["rows"])), 93964.4, delta=1.0)
-        self.assertEqual(list(tab.columns), teslim.COLS)
-        self.assertEqual(list(tab.columns[:8]), ["№", "Başlanğıc", "Son", "Günün hissəsi", "Artıq kVt·s", "Orta / maks artıq kVt", "Forma",
-                                                 "Ehtimal olunan səbəb"])
-        self.assertEqual(list(tab.columns[8:13]), ["Tip", "İzah", "Əminlik", "AZN", "CO2 t"])
-        for kwh, azn in zip(tab["Artıq kVt·s"], tab["AZN"]):  # sətir daxilində AZN = kVt·s × tarif
+        self.assertEqual(list(tab.columns), teslim.OUT_COLS)
+        # T36: texniki tapşırıq §4 — ilk 7 sütun dəqiq bu ad və sırada
+        self.assertEqual(list(tab.columns[:7]), ["№", "Başlanğıc tarixi", "Son tarix", "Günün hissəsi", "Artıq istehlak, kVt·saat",
+                                                 "Ehtimal olunan səbəb", "Sübut (qısa)"])
+        self.assertEqual(list(tab.columns[7:14]), ["Orta / maks artıq kVt", "Forma", "Tip", "İzah", "Əminlik", "AZN", "CO2 t"])
+        for kwh, azn in zip(tab["Artıq istehlak, kVt·saat"], tab["AZN"]):  # sətir daxilində AZN = kVt·s × tarif
             self.assertAlmostEqual(float(azn), float(kwh) * forensics.TARIFF_COMMERCIAL, delta=0.01)
         self.assertAlmostEqual(float(tab["AZN"].sum()), 11746.2, delta=2.0)
 
     def test_tapintilar_cli_resmi_cedveli_ile_eyni(self) -> None:
-        """Rəsmi cədvəl ayrıca vərəq deyil — 7 sütunun hamısı Tapıntılar-dadır və cli.py ilə eynidir."""
+        """T36: Tapıntılar vərəqinin və CSV-nin ilk 7 sütunu = cli.py-ın rəsmi cədvəli (ad, sıra, dəyər)."""
         bds = ingest.load_building_dataset(A)
         bundle = forensics.run_forensics(bds, baseline.fit_baseline_cached(bds.df, teslim.MODEL_CACHE_DIR)[0])
         ref = bundle.official_dataframe()
-        got = pd.read_excel(self.out / teslim.XLSX_NAME, sheet_name="Tapıntılar")
-        m = {"№": "№", "Başlanğıc": "Başlanğıc tarixi", "Son": "Son tarix", "Günün hissəsi": "Günün hissəsi",
-             "Artıq kVt·s": "Artıq istehlak, kVt·saat", "Ehtimal olunan səbəb": "Ehtimal olunan səbəb", "Sübut": "Sübut (qısa)"}
-        got = got[list(m)].rename(columns=m)[list(ref.columns)]
-        pd.testing.assert_frame_equal(got.astype(str), ref.astype(str), check_dtype=False)
+        for got in (pd.read_excel(self.out / teslim.XLSX_NAME, sheet_name="Tapıntılar"),
+                    pd.read_csv(self.out / teslim.CSV_NAME, encoding="utf-8-sig")):
+            got = got.iloc[:, :7]
+            self.assertEqual(list(got.columns), list(ref.columns))
+            pd.testing.assert_frame_equal(got.astype(str), ref.astype(str), check_dtype=False)
         self.assertEqual([r for res in self.res["results"] for r in res.get("xeberdarliq", [])], [])  # hissə saatlardan = rəsmi
 
     def test_csv_formati(self) -> None:
@@ -354,7 +355,7 @@ class TestTeslimA(unittest.TestCase):
         """T21 BUG-5 (P24): maks = max(min(paylanmış israf, max(0, sayğac − baza))); A №1 6.8 / 67.0 → 6.8 / 14.8. kVt·s dəyişmir."""
         tab = pd.read_excel(self.out / teslim.XLSX_NAME, sheet_name="Tapıntılar")
         self.assertEqual(tab["Orta / maks artıq kVt"].iloc[0], "6.8 / 14.8")
-        self.assertEqual(int(tab["Artıq kVt·s"].iloc[0]), 20340)
+        self.assertEqual(int(tab["Artıq istehlak, kVt·saat"].iloc[0]), 20340)
         b = self.res["results"][0]["bundle"]
         meas = np.clip(b.hourly["res"].to_numpy(float), 0.0, None)
         for f, cell in zip(b.findings, tab["Orta / maks artıq kVt"]):

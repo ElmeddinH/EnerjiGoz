@@ -139,8 +139,9 @@ def score(teslim_dir: Path, truths: dict[str, pd.DataFrame]) -> tuple[pd.DataFra
     per, allsc = [], []
     for name, truth in truths.items():
         t = tab[(tab["Bina"] == name) & (tab["Tip"] != teslim.NO_ANOMALY)]
-        rows = pd.DataFrame({"start": pd.to_datetime(t["Başlanğıc"]), "end": pd.to_datetime(t["Son"]), "part": t["Günün hissəsi"].astype(str),
-                             "kwh": t["Artıq kVt·s"].astype(float), "code": t["Tip"].map(LABEL_TO_CODE).fillna("")}).reset_index(drop=True)
+        h = teslim.HEADER  # T36: fayldakı başlıqlar (texniki tapşırıq §4)
+        rows = pd.DataFrame({"start": pd.to_datetime(t[h["Başlanğıc"]]), "end": pd.to_datetime(t[h["Son"]]), "part": t["Günün hissəsi"].astype(str),
+                             "kwh": t[h["Artıq kVt·s"]].astype(float), "code": t["Tip"].map(LABEL_TO_CODE).fillna("")}).reset_index(drop=True)
         sc, fp = kor_test.score(rows, truth)
         sc.insert(0, "bina", name)
         allsc.append(sc)

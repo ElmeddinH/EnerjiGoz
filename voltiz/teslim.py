@@ -55,11 +55,14 @@ CODE_LABEL = {
     "LOW_OCC": "Adam az, sərfiyyat azalmır", "UNEXPLAINED": "İzahsız artım (insan sayı və hava ilə izah olunmur)",
     "SPIKE": "Qısa müddətli sıçrayış",
 }
-# Münsif brifinqi formatı (T20): ilk 8 sütun dəqiq bu sırada; rəsmi 7 sütunun hamısı burada (Rəsmi cədvəl ayrıca vərəq deyil)
-COLS = ["№", "Başlanğıc", "Son", "Günün hissəsi", "Artıq kVt·s", "Orta / maks artıq kVt", "Forma", "Ehtimal olunan səbəb",
-        "Tip", "İzah", "Əminlik", "AZN", "CO2 t", "Bina", "Sübut", "Kimə", "İlk addım", "Analitik qeyd"]
-COL_BINA_NO = "Bina daxili №"  # yalnız bir neçə bina / kəsmə olanda (№ = ümumi sıra)
+# T36 (texniki tapşırıq §4, 10.12): ilk 7 sütun = tapşırığın «Tapıntılar cədvəlinin formatı» — eyni ad, eyni sıra;
+# sonra münsif brifinqi əlavələri (T20). COLS — daxili açarlar (sətir dict-ləri), HEADER — fayldakı başlıq.
 OFFICIAL_COLS = ["№", "Başlanğıc tarixi", "Son tarix", "Günün hissəsi", "Artıq istehlak, kVt·saat", "Ehtimal olunan səbəb", "Sübut (qısa)"]
+COLS = ["№", "Başlanğıc", "Son", "Günün hissəsi", "Artıq kVt·s", "Ehtimal olunan səbəb", "Sübut",
+        "Orta / maks artıq kVt", "Forma", "Tip", "İzah", "Əminlik", "AZN", "CO2 t", "Bina", "Kimə", "İlk addım", "Analitik qeyd"]
+HEADER = dict(zip(COLS[:7], OFFICIAL_COLS))  # Başlanğıc → Başlanğıc tarixi, Son → Son tarix, Artıq kVt·s → …, Sübut → Sübut (qısa)
+OUT_COLS = [HEADER.get(c, c) for c in COLS]
+COL_BINA_NO = "Bina daxili №"  # yalnız bir neçə bina / kəsmə olanda (№ = ümumi sıra)
 XLSX_NAME, CSV_NAME = "tapintilar_KhanVision.xlsx", "tapintilar_KhanVision.csv"
 SHEETS = ["Tapıntılar", "Qənaət", "Xülasə", "Metod", "Dataset keyfiyyəti"]
 DASH = "—"
@@ -286,7 +289,8 @@ def combine(rows: list[dict[str, Any]], n_buildings: int) -> tuple[list[dict[str
 
 
 def table_cols(rows: list[dict[str, Any]]) -> list[str]:
-    return COLS + ([COL_BINA_NO] if rows and "Sıra" in rows[0] else [])
+    """Fayldakı başlıqlar (ilk 7 = tapşırığın formatı)."""
+    return OUT_COLS + ([COL_BINA_NO] if rows and "Sıra" in rows[0] else [])
 
 
 def table_values(rows: list[dict[str, Any]]) -> list[list[Any]]:
@@ -357,7 +361,9 @@ def method_rows(results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[st
         ["Tarif", f"{TARIFF} AZN/kVt·s — Voltİz-in bütün hesablarında eyni (forensics.TARIFF_COMMERCIAL, EnerjiGöz main ilə eyni); "
                   "rəsmi tarif qərarı ilə uzlaşdırılması komandanın üzərindədir"],
         ["CO₂ əmsalı", f"{CO2_KG_PER_KWH} kq/kVt·s — {CO2_SOURCE}"],
-        ["Artıq kVt·s", "Faktiki − baza modeli, yalnız tapıntının günləri və saatlarında. Cədvəldə rəsmi cədvəlin (cli.py) yuvarlaqlaşdırması: "
+        ["Sütunlar", "Tapıntılar vərəqinin ilk 7 sütunu texniki tapşırığın «Tapıntılar cədvəlinin formatı»dır (№, Başlanğıc tarixi, Son tarix, "
+                     "Günün hissəsi, Artıq istehlak kVt·saat, Ehtimal olunan səbəb, Sübut (qısa)); sonrakılar əlavə izahdır"],
+        ["Artıq istehlak, kVt·saat", "Faktiki − baza modeli, yalnız tapıntının günləri və saatlarında. Cədvəldə rəsmi cədvəlin (cli.py) yuvarlaqlaşdırması: "
                         "≥ 200 kVt·s → 10-a, əks halda 1-ə. AZN = həmin kVt·s × tarif, CO2 t = kVt·s × əmsal ÷ 1000. "
                         "Xülasə və Qənaət vərəqləri yuvarlaqlaşdırılmamış dəyərlə (UI ilə eyni cəm)"],
         ["Günün hissəsi", "Epizodun saatlarından, mühərrikin qaydası ilə: yalnız qeyri-iş günləri → «qeyri-iş günü»; ≥ 20 saat → «bütün gün»; "
@@ -431,7 +437,7 @@ def write_xlsx(path: Path, rows: list[dict[str, Any]], results: list[dict[str, A
     ws.title = "Tapıntılar"
     cols = table_cols(rows)
     vals = table_values(rows)
-    ix = {c: cols.index(c) + 1 for c in cols}
+    ix = {c: COLS.index(c) + 1 for c in COLS}  # daxili açar → sütun nömrəsi
     _sheet(ws, cols, vals, wrap_from=99,
            widths={ix["Başlanğıc"]: 12, ix["Son"]: 12, ix["Günün hissəsi"]: 15, ix["Artıq kVt·s"]: 12, ix["Orta / maks artıq kVt"]: 14,
                    ix["Forma"]: 24, ix["Ehtimal olunan səbəb"]: 50, ix["Tip"]: 30, ix["İzah"]: 70, ix["Əminlik"]: 10, ix["AZN"]: 11,

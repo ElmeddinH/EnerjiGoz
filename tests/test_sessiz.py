@@ -7,6 +7,7 @@
   5 sıfır/mənfi → boşluq + «Dataset keyfiyyəti»ndə dövrlər
   6 natamam il: «dövr üzrə (N gün)», rəqəm çevrilmir
   7 mühərrik > 25 tapıntını kəsir → Metod/Xülasə dürüst say
+  8 tarif config ilə 4 yerdə eyni
 Flag-lar TESLIM.bat və cli.py-yə ötürülür.
 """
 from __future__ import annotations
@@ -431,6 +432,25 @@ class TestUzunBosluq(Base):
         self.assertEqual(r.returncode, 2, out)  # boşluq XƏTA-sı (flag verilməyib) — teslim başlamır
         self.assertIn("əl ilə (--vahid mvts)", out)
         self.assertIn("--boslugu-qebul-et", out)
+
+
+# ------------------------------------------------------------------------------------------------ 8) tarif
+class TestTarif(unittest.TestCase):
+    def test_tarif_config_ile_eyni(self) -> None:
+        t = config.TARIFF_AZN_PER_KWH
+        src = (ROOT / "voltiz" / "config.py").read_text(encoding="utf-8")
+        self.assertIn("Tarif Şurası 29.12.2024, qeyri-əhali, ƏDV daxil", src)
+        self.assertEqual(forensics.TARIFF_COMMERCIAL, t)
+        # dəyərin əl ilə yazıldığı 4 yer
+        self.assertEqual(eg_findings.TARIFF, t)
+        app = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
+        self.assertEqual(float(re.search(r'#wiTariff"\)\.value \|\| ([0-9.]+)', app).group(1)), t)
+        idx = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(float(re.search(r'<option value="([0-9.]+)">[0-9.]+ AZN — Dövlət / Kommersiya', idx).group(1)), t)
+        ty = (ROOT / "scripts" / "teslim_yoxla.py").read_text(encoding="utf-8")
+        self.assertEqual(float(re.search(r"^TARIFF = ([0-9.]+)", ty, re.M).group(1)), t)
+        for f in ("server.py", "voltiz/telegram_gateway.py"):  # kodda tarif rəqəmi yazılmır — config-dən
+            self.assertNotIn("0.125", (ROOT / f).read_text(encoding="utf-8"), f)
 
 
 if __name__ == "__main__":

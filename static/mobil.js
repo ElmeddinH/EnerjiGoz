@@ -222,6 +222,24 @@
     setTimeout(function () { banner.classList.remove("on"); }, 3200);
     markRow(info.no, "📱 Göndərildi · " + hhmm());
     toast("İnsident №" + info.no + " energetikin telefonuna göndərildi (Voltİz Mobil, nümayiş).");
+    waAuto(info);
+  }
+  // Açar .env-dədirsə (CALLMEBOT_APIKEY) — eyni mesaj energetikin real WhatsApp-ına avtomatik gedir (internet lazımdır)
+  var waCfg = null;
+  fetch("/api/mobil/whatsapp").then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { waCfg = j; }).catch(function () {});
+  function waAuto(info) {
+    if (!waCfg || !waCfg.configured) return;
+    fetch("/api/mobil/whatsapp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: waText(info) }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j && j.sent) {
+          markRow(info.no, "WhatsApp ✓ " + (j.phone || "") + " · " + hhmm());
+          toast("İnsident №" + info.no + " energetikin WhatsApp-ına avtomatik göndərildi (" + (j.phone || "") + ").");
+        } else {
+          toast("WhatsApp avtomatik getmədi (" + ((j && j.reason) || "xəta") + ") — «WhatsApp-da real göndər» düyməsindən istifadə edin.");
+        }
+      })
+      .catch(function () { toast("WhatsApp avtomatik getmədi (şəbəkə) — «WhatsApp-da real göndər» düyməsindən istifadə edin."); });
   }
 
   // ---------- insident cədvəlinə düymə ----------

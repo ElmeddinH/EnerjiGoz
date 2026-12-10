@@ -10,6 +10,7 @@ qaydanı görsün (TESLIM.bat → dataset_yoxla.py + teslim.py, cli.py):
   --temperatur-vahidi f|c      temperaturun vahidi; f → (x − 32) × 5/9                             VOLTIZ_TEMPERATUR_VAHIDI
   --boslugu-qebul-et           ≥ 21 günlük boşluqla davam et (XƏBƏRDARLIQ olaraq qalır)            VOLTIZ_BOSLUGU_QEBUL_ET
 
+Avtomatik (flag-sız): ≥ 3 saat ardıcıl dəqiq 0 və bütün mənfi dəyərlər → boşluq (NaN) + XƏBƏRDARLIQ.
 Hədlər A, B, tests/fixtures və qırmızı komandanın d1–d15 datasetlərində işə düşmür (T31b ölçüsü: median ≥ 11.8 kVt·s,
 addımların ≤ 87%-i ≥ 0, temperatur ≤ 32 °C, sıfır ardıcıllığı/mənfi yoxdur, dövr 365 gün, ən uzun boşluq 14 gün).
 """
@@ -38,6 +39,7 @@ CUM_RATIO = 100.0          # … və max > 100 × median(fərq) → kumulyativ s
 F_MEAN = 35.0              # ≥ 90 gün data və orta > 35 → °F
 F_MEAN_DAYS = 90
 F_MAX = 60.0               # max > 60 → °F
+ZERO_RUN_H = 3             # ≥ 3 saat ardıcıl dəqiq 0 → boşluq
 GAP_ERR_DAYS = 21          # ≥ 21 gün boşluq → XƏTA (flag ilə XƏBƏRDARLIQ)
 
 # cli.py dayanır (exit 2), server və TESLIM ön yoxlaması bunları XƏTA kimi göstərir
@@ -207,12 +209,40 @@ def f_to_c(temp: Any) -> pd.Series:
     return (pd.Series(temp, dtype=float) - 32.0) * 5.0 / 9.0
 
 
+# ------------------------------------------------------------------------------------------------ 4) sıfır / mənfi
+def zero_neg(ts: Any, kwh: Any) -> tuple[list[Any], list[dict[str, Any]]]:
+    """≥ 3 saat ardıcıl dəqiq 0 və bütün mənfi dəyərlər → boşluq. Qaytarır: (NaN ediləcək index etiketləri, dövrlər
+    [{nov, baslangic, son, saat, setir}]). Ardıcıllıq zaman sırası ilədir; boşluq (addım > nominal) ardıcıllığı qırır."""
+    t, x, lab = _ordered(ts, kwh)
+    if x.empty:
+        return [], []
+    step = step_of(t)
+    labels: list[Any] = []
+    periods: list[dict[str, Any]] = []
+    for kind, mask in (("sıfır", (x == 0).to_numpy()), ("mənfi", (x < 0).to_numpy())):
+        i, n = 0, len(x)
+        while i < n:
+            if not mask[i]:
+                i += 1
+                continue
+            j = i
+            while j + 1 < n and mask[j + 1] and (t[j + 1] - t[j]) <= step * 1.5:
+                j += 1
+            hours = (t[j] - t[i] + step) / pd.Timedelta(hours=1)
+            if kind == "mənfi" or hours >= ZERO_RUN_H:
+                labels += lab[i:j + 1].tolist()
+                periods.append({"nov": kind, "baslangic": t[i], "son": t[j], "saat": round(float(hours), 2), "setir": j - i + 1})
+            i = j + 1
+    periods.sort(key=lambda p: p["baslangic"])
+    return labels, periods
+
+
 # ------------------------------------------------------------------------------------------------ hamısı bir yerdə
 def transform(ts: Any, kwh: pd.Series, temp: pd.Series, temp_col: str, s: dict[str, Any]) -> tuple[pd.Series, pd.Series, dict[str, Any]]:
     """Ön yoxlama, kanonik CSV və ingest üçün eyni ardıcıllıq. kwh — vahidi artıq kVt·s-ə çevrilmiş (adla və ya --vahid ilə).
     Qaytarır: (kwh, temp, hesabat) — çevrilmiş seriyalar (eyni index) və şübhələr/çevirmələr."""
     rep: dict[str, Any] = {"kumulyativ": None, "kumulyativ_cevrildi": None, "temp_f": None, "temp_cevrildi": False,
-                           "mvt": None, "median": None}
+                           "sifir": [], "sifir_setir": 0, "menfi_setir": 0, "mvt": None, "median": None}
     kwh = pd.Series(kwh, dtype=float).copy()
     temp = pd.Series(temp, dtype=float).copy()
     if s.get("kumulyativ"):
@@ -225,7 +255,13 @@ def transform(ts: Any, kwh: pd.Series, temp: pd.Series, temp_col: str, s: dict[s
         rep["temp_cevrildi"] = True
     elif s.get("temp") is None:
         rep["temp_f"] = temp_f_reason(temp_col, ts, temp)
-    if rep["kumulyativ"] is None:  # kumulyativ göstəricidə median mənasızdır
+    if rep["kumulyativ"] is None:  # kumulyativ göstəricidə sıfır/mənfi/median mənasızdır
+        labels, periods = zero_neg(ts, kwh)
+        if labels:
+            kwh.loc[labels] = np.nan
+        rep["sifir"] = periods
+        rep["sifir_setir"] = sum(p["setir"] for p in periods if p["nov"] == "sıfır")
+        rep["menfi_setir"] = sum(p["setir"] for p in periods if p["nov"] == "mənfi")
         med = float(np.nanmedian(kwh)) if kwh.notna().any() else float("nan")
         rep["median"] = med if np.isfinite(med) else None
         if s.get("vahid") is None and np.isfinite(med) and med < MVT_MEDIAN_MAX:
@@ -256,3 +292,15 @@ def msg_cum_done(info: dict[str, int]) -> str:
 
 def msg_temp_f(reason: str) -> str:
     return f"Temperatur °F ola bilər: {reason} — °C kimi oxunsa isitmə/soyutma modeli və bütün tapıntılar səhv olar"
+
+
+def msg_sifir(periods: list[dict[str, Any]]) -> str:
+    z = [p for p in periods if p["nov"] == "sıfır"]
+    m = [p for p in periods if p["nov"] == "mənfi"]
+    parts = []
+    if z:
+        parts.append(f"{len(z)} dövr ≥ {ZERO_RUN_H} saat ardıcıl dəqiq 0 ({sum(p['setir'] for p in z)} sətir)")
+    if m:
+        parts.append(f"{sum(p['setir'] for p in m)} mənfi dəyər")
+    return ("Sərfiyyatda " + " və ".join(parts) + " — boşluq kimi götürüldü (NaN, təhlilə daxil deyil, tapıntı ola bilməz); "
+            "dövrlər «Dataset keyfiyyəti»ndə")

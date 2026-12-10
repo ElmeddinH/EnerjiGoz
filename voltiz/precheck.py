@@ -42,6 +42,7 @@ VT_MEDIAN_SUSPECT = 20_000.0  # saatlıq median > 20 MVt·s — inzibati bina ü
 OK, WARN, ERR = "OK", "XƏBƏRDARLIQ", "XƏTA"
 FAYL_YERI = "<fayl>"  # T22: «Nə etməli» əmr nümunəsində faylın adı ilə əvəz olunur (run)
 INFO = "MƏLUMAT"  # status-a təsir etmir (yalnız ERR/WARN sayılır)
+SIFIR_ROWS_MAX = 60  # T31b: «Dataset keyfiyyəti»ndə sıfır/mənfi dövr sətirləri
 _HG = ["B.e.", "Ç.a.", "Ç.", "C.a.", "C.", "Ş.", "B."]
 
 
@@ -180,12 +181,12 @@ def canonical_frame(df: pd.DataFrame, sp: dict[str, Any]) -> pd.DataFrame:
     if fac != 1.0:
         out[CANON["kwh"]] = ingest._to_num(df[m["kwh"]]) * fac
     if m.get("kwh") and m.get("temp") and (m.get("ts") or (m.get("date") and m.get("hour"))):
-        # T31b: ön yoxlama ilə eyni çevirmələr (kumulyativ fərq, °F → °C); teslim kanonik CSV-ni
+        # T31b: ön yoxlama ilə eyni çevirmələr (kumulyativ fərq, °F → °C, sıfır/mənfi → boşluq); teslim kanonik CSV-ni
         # ingest-ə transforms=False ilə verir (iki dəfə çevrilmir). Heç nə dəyişmirsə sütunlar əvvəlki kimi qalır.
         ts, _, _ = _timestamps(df, m)
         kwh2, temp2, tr = deyer_yoxla.transform(ts, ingest._to_num(df[m["kwh"]]) * fac, ingest._to_num(df[m["temp"]]),
                                                 m["temp"], deyer_yoxla.settings())
-        if tr["kumulyativ_cevrildi"]:
+        if tr["kumulyativ_cevrildi"] or tr["sifir"]:
             out[CANON["kwh"]] = kwh2.to_numpy()
         if tr["temp_cevrildi"]:
             out[CANON["temp"]] = temp2.to_numpy()
@@ -235,6 +236,11 @@ def _t31b_items(add: Any, st: dict[str, Any], tr: dict[str, Any], s: dict[str, A
         add(OK, "Temperatur vahidi", "Temperatur °F → °C çevrildi (--temperatur-vahidi f): (x − 32) × 5/9.")
     elif s["temp"] == "c":
         add(OK, "Temperatur vahidi", "Temperatur °C kimi götürüldü (--temperatur-vahidi c).")
+    if tr["sifir"]:
+        add(WARN, "Sıfır/mənfi sərfiyyat", deyer_yoxla.msg_sifir(tr["sifir"]) + ".",
+            "Sayğac/ötürmə nasazlığı və ya generasiya ola bilər — mənbədə həmin dövrləri yoxla.")
+        st["sifir_dovrler"] = [{"nov": p["nov"], "baslangic": f"{p['baslangic']:%Y-%m-%d %H:%M}", "son": f"{p['son']:%Y-%m-%d %H:%M}",
+                                "saat": p["saat"], "setir": p["setir"]} for p in tr["sifir"]]
 
 
 def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
@@ -376,8 +382,6 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
         add(WARN, "Sərfiyyat", f"{st['kwh_nan']} sətirdə sərfiyyat boşdur/rəqəm deyil — atılacaq.", "Mənbədə həmin saatları yoxla.")
     if st["temp_nan"]:
         add(WARN, "Temperatur", f"{st['temp_nan']} sətirdə temperatur boşdur — atılacaq.", "Hava stansiyası datasını tamamla.")
-    if st["kwh_menfi"]:
-        add(WARN, "Sərfiyyat", f"{st['kwh_menfi']} mənfi sərfiyyat dəyəri.", "Sayğac sıfırlanması/generasiya ola bilər — mənbədə yoxla.")
     if st["temp_min"] is not None and not tr["temp_f"] and (st["temp_min"] < -40 or st["temp_max"] > 60):
         add(WARN, "Temperatur", f"Temperatur aralığı qeyri-real: {st['temp_min']}…{st['temp_max']} °C.", "Vahidi yoxla (°F? ×10?).")
 
@@ -589,6 +593,13 @@ def as_rows(rep: dict[str, Any]) -> list[dict[str, str]]:
                          "ne_etmeli": ""})
         for i in st.get("items", []):
             rows.append({"bina": sp["ad"], **i})
+        dov = st.get("sifir_dovrler") or []  # T31b: dövrlər (başlanğıc, son, saat) — status-a təsir etmir
+        for d in dov[:SIFIR_ROWS_MAX]:
+            rows.append({"bina": sp["ad"], "movzu": "Sıfır/mənfi dövr", "seviyye": INFO,
+                         "metn": f"{d['baslangic']} – {d['son']}: {d['saat']:g} saat, {d['nov']} ({d['setir']} sətir) — boşluq kimi", "ne_etmeli": ""})
+        if len(dov) > SIFIR_ROWS_MAX:
+            rows.append({"bina": sp["ad"], "movzu": "Sıfır/mənfi dövr", "seviyye": INFO,
+                         "metn": f"… və daha {len(dov) - SIFIR_ROWS_MAX} dövr (tam siyahı dataset_yoxlama.json-da)", "ne_etmeli": ""})
     return rows
 
 

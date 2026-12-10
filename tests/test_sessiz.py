@@ -4,6 +4,7 @@
   2 kumulyativ sayğac: --kumulyativ, sıfırlanma
   3 °F: ad / orta / maks → XƏTA, --temperatur-vahidi
   4 ≥ 21 gün boşluq: --boslugu-qebul-et
+  5 sıfır/mənfi → boşluq + «Dataset keyfiyyəti»ndə dövrlər
 Flag-lar TESLIM.bat və cli.py-yə ötürülür.
 """
 from __future__ import annotations
@@ -235,6 +236,33 @@ class TestTemperatur(Base):
         rep = self.pre(p)
         self.assertFalse(self.items(rep, "Temperatur vahidi", precheck.ERR))
         np.testing.assert_allclose(ingest.load_building_dataset(p).df["temp"].to_numpy(), a[T].to_numpy(dtype=float))
+
+
+# ------------------------------------------------------------------------------------------------ 5) sıfır / mənfi
+class TestSifirMenfi(Base):
+    def test_sifir_menfi_bosluq_dovrler(self) -> None:
+        a = a_table(120)
+        df = a.copy()
+        df.loc[200:204, K] = 0.0   # 5 saat ardıcıl 0 → boşluq
+        df.loc[300:301, K] = 0.0   # 2 saat — qalır (< 3)
+        df.loc[[400, 401, 700], K] = -3.0  # bütün mənfi → boşluq
+        p = self.write(df, "sifir.csv")
+        rep = self.pre(p)
+        w = self.items(rep, "Sıfır/mənfi sərfiyyat", precheck.WARN)
+        self.assertEqual(len(w), 1)
+        self.assertIn("1 dövr ≥ 3 saat ardıcıl dəqiq 0 (5 sətir)", w[0]["metn"])
+        self.assertIn("3 mənfi dəyər", w[0]["metn"])
+        dov = self.items(rep, "Sıfır/mənfi dövr")
+        self.assertEqual(len(dov), 3)  # sıfır 5 saat; mənfi 400–401; mənfi 700
+        t = ts_of(a)
+        self.assertIn(f"{t[200]:%Y-%m-%d %H:%M} – {t[204]:%Y-%m-%d %H:%M}: 5 saat, sıfır", dov[0]["metn"])
+        self.assertIn("2 saat, mənfi", dov[1]["metn"])
+        self.assertNotEqual(rep["status"], precheck.ERR)
+        bds = ingest.load_building_dataset(p)
+        self.assertIn("ZERO_NEG", self.codes(bds))
+        self.assertEqual(len(bds.df), len(a) - 5 - 3)
+        self.assertEqual(int((bds.df["kwh"] == 0).sum()), 2)
+        self.assertFalse((bds.df["kwh"] < 0).any())
 
 
 # ------------------------------------------------------------------------------------------------ 4) ≥ 21 gün boşluq

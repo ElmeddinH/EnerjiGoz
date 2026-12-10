@@ -373,6 +373,8 @@ def _t31b_warnings(tr: dict[str, Any]) -> list[dict[str, str]]:
                     "text": deyer_yoxla.msg_temp_f(tr["temp_f"])})
     if tr["temp_cevrildi"]:
         out.append({"code": "TEMP_CONVERTED", "text": "Temperatur °F → °C çevrildi (--temperatur-vahidi f)"})
+    if tr["sifir"]:
+        out.append({"code": "ZERO_NEG", "text": deyer_yoxla.msg_sifir(tr["sifir"])})
     return out
 
 

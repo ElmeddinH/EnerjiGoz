@@ -58,6 +58,10 @@ class TestTehvil(unittest.TestCase):
         html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="wbTehvilPanel"', html)
         self.assertIn("/static/tehvil.js", html)
+        self.assertIn("/static/mobil.js", html)
+        js = (ROOT / "static" / "mobil.js").read_text(encoding="utf-8")
+        self.assertIn("NÜMAYİŞ", js)  # simulyasiya olduğu ekranda yazılır
+        self.assertNotIn("innerHTML", js)
 
 
 if __name__ == "__main__":

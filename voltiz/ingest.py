@@ -41,6 +41,9 @@ class BuildingDataset:
     equip_source: str = "standart inzibati bina profili"
     source_filename: str = ""
     data_warnings: list[dict[str, str]] = field(default_factory=list)
+    # M3: otaq sayı real verilib (fayl metadatası və ya defoltdan fərqli arqument); False → 12×55 = 660 yalnız 3D üçün şərtidir,
+    # sübut mətnində «otaq başına … (660 otaq)» yazılmır (engine.run_forensics_eg)
+    rooms_given: bool = False
     # T32 Q4: sahə real verilib (arqument və ya fayl metadatası); False → area_m2 yalnız 3D üçün şərti dəyərdir,
     # kVt·s/m² (EUI) ondan hesablanmır — hesabatlarda «—»
     area_given: bool = True
@@ -617,6 +620,7 @@ def load_building_dataset(
         building_name=b_name,
         area_m2=b_area,
         area_given=area_given,
+        rooms_given=bool(meta.get("rooms_per_floor") or meta.get("rooms_total")) or int(floors) != 12 or int(rooms_per_floor) != 55,
         floors=int(floors),
         rooms_per_floor=int(rooms_per_floor),
         staff_capacity=b_staff,

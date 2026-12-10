@@ -232,6 +232,9 @@ def eg_rows_cut(bds: BuildingDataset) -> tuple[list[dict[str, Any]], dict[str, A
 
 _MEANS_RE = re.compile(r"orta [0-9]+(?:\.[0-9]+)? kVt, iş günü gecəsi [0-9]+(?:\.[0-9]+)? kVt")
 _GAP_RE = re.compile(r"həftə-həftə cütlənmiş fərq \+([0-9]+(?:\.[0-9]+)?) kVt")
+# M3: mühərrikin «; otaq başına N Vt (M otaq)» əlavəsi (engine_eg/findings.py) şərti 12×55 bina ilə hesablanır —
+# otaq sayı verilməyibsə sübutdan çıxır (rəqəmlər dəyişmir; engine_eg-ə toxunulmur)
+_ROOM_RE = re.compile(r";\s*otaq başına [0-9]+(?:[.,][0-9]+)? Vt \([0-9]+ otaq\)")
 
 
 def run_forensics_eg(bds: BuildingDataset, model: vb.BaselineModel) -> forensics.ForensicsBundle:
@@ -242,6 +245,8 @@ def run_forensics_eg(bds: BuildingDataset, model: vb.BaselineModel) -> forensics
         if r["code"] not in forensics.FAULT_CATALOG:
             raise KeyError(f"EnerjiGöz kodu Voltİz kataloqunda yoxdur: {r['code']}")
         it = dict(r)
+        if not getattr(bds, "rooms_given", False):
+            it["evidence"] = _ROOM_RE.sub("", it["evidence"])
         if it["code"] == "WEEKEND":
             # T13-0 P1: mətndəki iki orta ilə "fərq" eyni rəqəm deyil — mühərrikin fərqi həftə-həftə cütlənmişdir
             ev = it["evidence"].replace("; fərq +", "; həftə-həftə cütlənmiş fərq +", 1)

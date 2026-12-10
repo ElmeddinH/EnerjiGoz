@@ -4,6 +4,7 @@
   .venv\\Scripts\\python scripts/qizil_diff.py                          # bütün fərqlər (yol: köhnə → yeni)
   .venv\\Scripts\\python scripts/qizil_diff.py --co2 0.632 0.384         # yoxla: dəyişən YALNIZ CO₂ sahələridir, nisbət yeni/köhnə
   .venv\\Scripts\\python scripts/qizil_diff.py --co2 0.632 0.384 --yaz   # yoxlama keçərsə dəyişən golden fayllarını yaz
+  .venv\\Scripts\\python scripts/qizil_diff.py --otaq [--yaz]             # M3: yalnız «; otaq başına N Vt (M otaq)» mətndən çıxıb
 
 CO₂ sahəsi: açarında "co2" olan rəqəm (co2_tonnes, saved_co2_t_yr) və ya mətndə "… t CO₂" rəqəmi (akt mətni).
 Rəqəm üçün: |yeni − köhnə × nisbət| ≤ yuvarlaqlaşdırma xətası (köhnənin onluq sayına görə). Mətn üçün: "t CO₂"-dan
@@ -84,9 +85,18 @@ def classify(path: str, old: Any, new: Any, ratio: float) -> tuple[bool, str]:
     return False, "tip/struktur fərqi"
 
 
+def classify_otaq(path: str, old: Any, new: Any) -> tuple[bool, str]:
+    """M3: icazəli dəyişiklik — mətndən yalnız «; otaq başına N Vt (M otaq)» çıxıb (engine._ROOM_RE), qalan hər şey eyni."""
+    from voltiz.engine import _ROOM_RE
+    if isinstance(old, str) and isinstance(new, str) and _ROOM_RE.search(old) and _ROOM_RE.sub("", old) == new:
+        return True, "mətn: yalnız otaq ifadəsi çıxıb"
+    return False, "otaq ifadəsindən başqa fərq"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--co2", nargs=2, type=float, metavar=("KOHNE", "YENI"), help="icazəli dəyişiklik: CO₂ əmsalı köhnə → yeni")
+    ap.add_argument("--otaq", action="store_true", help="icazəli dəyişiklik: sübutdan «otaq başına … (N otaq)» çıxıb (M3)")
     ap.add_argument("--yaz", action="store_true", help="yoxlama keçərsə dəyişən golden fayllarını yaz")
     a = ap.parse_args()
 
@@ -104,7 +114,7 @@ def main() -> int:
         if diffs:
             changed_files.append(name)
         for p, o, n in diffs:
-            ok, why = classify(p, o, n, ratio) if ratio else (False, "")
+            ok, why = classify(p, o, n, ratio) if ratio else classify_otaq(p, o, n) if a.otaq else (False, "")
             all_diffs.append((name, p, o, n, ok, why))
 
     print(f"Fərq: {len(all_diffs)} sahə, {len(changed_files)} fayl ({', '.join(changed_files) or '—'})")
@@ -116,15 +126,15 @@ def main() -> int:
             mo, mn = CO2_TXT.findall(o), CO2_TXT.findall(n)
             so = "mətn: " + ", ".join(x + " t CO₂" for x, _ in mo) if mo else so[:80]
             sn = "mətn: " + ", ".join(x + " t CO₂" for x, _ in mn) if mn else sn[:80]
-        mark = ("✓" if ok else "✗") if ratio else "·"
+        mark = ("✓" if ok else "✗") if (ratio or a.otaq) else "·"
         print(f"  {mark} {p}: {so} → {sn}  {why}")
-    if not ratio:
+    if not (ratio or a.otaq):
         return 0 if not all_diffs else 1
     bad = [d for d in all_diffs if not d[4]]
     if bad:
-        print(f"DAYAN: {len(bad)} sahə CO₂ deyil və ya nisbət uyğun deyil — golden yazılmadı.")
+        print(f"DAYAN: {len(bad)} sahə icazəli dəyişiklik deyil — golden yazılmadı.")
         return 1
-    print(f"OK: dəyişən YALNIZ CO₂ sahələridir ({len(all_diffs)}), nisbət {ratio:.4f}.")
+    print(f"OK: dəyişən YALNIZ icazəli sahələrdir ({len(all_diffs)})" + (f", nisbət {ratio:.4f}." if ratio else " — otaq ifadəsi."))
     if a.yaz:
         for name in changed_files:
             (qn.GOLDEN / f"{name}.json").write_text(json.dumps(results[name], ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

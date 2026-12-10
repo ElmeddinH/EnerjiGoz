@@ -83,7 +83,8 @@ class TestEngineA(unittest.TestCase):
         codes = [f.code for f in self.bundle.findings]
         means = re.compile(r"orta [0-9.]+ kVt, iş günü gecəsi [0-9.]+ kVt")
         norm = lambda x, c: means.sub("orta X kVt, iş günü gecəsi Y kVt", x) if c == "WEEKEND" else x  # noqa: E731
-        self.assertEqual([norm(str(x), c) for x, c in zip(main["Sübut (qısa)"], codes)],
+        # M3: «; otaq başına N Vt (660 otaq)» şərti 12×55 binadandır — otaq sayı verilməyibsə bizdə çıxır (engine._ROOM_RE)
+        self.assertEqual([norm(engine._ROOM_RE.sub("", str(x)), c) for x, c in zip(main["Sübut (qısa)"], codes)],
                          [norm(str(x).replace("həftə-həftə cütlənmiş fərq +", "fərq +"), c) for x, c in zip(ours["Sübut (qısa)"], codes)])
         wk = [str(x) for x, c in zip(ours["Sübut (qısa)"], codes) if c == "WEEKEND"]
         self.assertTrue(wk and all("həftə-həftə cütlənmiş fərq +" in x for x in wk))

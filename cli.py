@@ -37,7 +37,7 @@ def main() -> None:
     ap.add_argument("--equipment", default=None, help="Avadanlıqlar üzrə illik istehlak (.xlsx, istəyə bağlı)")
     ap.add_argument("--building", default=None, help="Obyektin adı")
     ap.add_argument("--area", type=float, default=None, help="Sahə (m²)")
-    ap.add_argument("--out", default="exports", help="Çıxış qovluğu")
+    ap.add_argument("--out", default=str(Path(__file__).resolve().parent / "exports"), help="Çıxış qovluğu (defolt: layihənin exports\\)")
     ap.add_argument("--tarix-formati", default="auto", choices=ingest.DATE_FORMATS, help="Tarix formatı: auto (defolt, avtomatik aşkarlama) | dmy (GG.AA.İİİİ) | mdy (AA/GG/İİİİ) | iso (İİİİ-AA-GG)")
     args = ap.parse_args()
     if args.tarix_formati != "auto":  # T22: ingest bu dəyəri mühitdən oxuyur

@@ -1,7 +1,9 @@
 @echo off
 chcp 65001 >nul
-cd /d "%~dp0"
-set PYTHONUTF8=1
-.venv\Scripts\python.exe scripts\yoxla.py %*
+pushd "%~dp0"
+call scripts\python_tap.bat || goto :son
+"%VOLTIZ_PY%" scripts\yoxla.py %*
+:son
+popd
 echo.
-pause
+if not "%VOLTIZ_NOPAUSE%"=="1" pause

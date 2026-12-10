@@ -1,0 +1,3 @@
+# T34: .bat fayllari her komputerde CRLF olmalidir (LF ile cmd label/goto xetalari verir; PAKET git archive)
+*.bat text eol=crlf
+*.cmd text eol=crlf

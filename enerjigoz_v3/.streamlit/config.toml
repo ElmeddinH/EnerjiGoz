@@ -1,0 +1,12 @@
+# EnerjiGöz — tünd "idarəetmə mərkəzi" teması (təqdimatla eyni rənglər: tünd göy + narıncı)
+[theme]
+base = "dark"
+primaryColor = "#F28C38"
+backgroundColor = "#0B1626"
+secondaryBackgroundColor = "#14263F"
+textColor = "#EAF0F8"
+baseFontSize = 16
+baseRadius = "10px"
+
+[browser]
+gatherUsageStats = false

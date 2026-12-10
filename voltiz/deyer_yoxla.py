@@ -8,6 +8,7 @@ qaydanı görsün (TESLIM.bat → dataset_yoxla.py + teslim.py, cli.py):
   --vahid kvts|mvts|vts        sərfiyyatın vahidi (ad nə desə də); mvts → ×1000, vts → ×0.001       VOLTIZ_VAHID
   --kumulyativ                 sütun kumulyativ sayğac göstəricisidir → ardıcıl fərq                VOLTIZ_KUMULYATIV
   --temperatur-vahidi f|c      temperaturun vahidi; f → (x − 32) × 5/9                             VOLTIZ_TEMPERATUR_VAHIDI
+  --boslugu-qebul-et           ≥ 21 günlük boşluqla davam et (XƏBƏRDARLIQ olaraq qalır)            VOLTIZ_BOSLUGU_QEBUL_ET
 
 Hədlər A, B, tests/fixtures və qırmızı komandanın d1–d15 datasetlərində işə düşmür (T31b ölçüsü: median ≥ 11.8 kVt·s,
 addımların ≤ 87%-i ≥ 0, temperatur ≤ 32 °C, sıfır ardıcıllığı/mənfi yoxdur, dövr 365 gün, ən uzun boşluq 14 gün).
@@ -25,6 +26,7 @@ import pandas as pd
 ENV_VAHID = "VOLTIZ_VAHID"
 ENV_KUMULYATIV = "VOLTIZ_KUMULYATIV"
 ENV_TEMP = "VOLTIZ_TEMPERATUR_VAHIDI"
+ENV_BOSLUQ = "VOLTIZ_BOSLUGU_QEBUL_ET"
 
 VAHIDLER = ("kvts", "mvts", "vts")
 VAHID_KEY = {"kvts": "kVt", "mvts": "MVt", "vts": "Vt"}  # ingest.KWH_UNIT_FACTOR açarları
@@ -36,9 +38,10 @@ CUM_RATIO = 100.0          # … və max > 100 × median(fərq) → kumulyativ s
 F_MEAN = 35.0              # ≥ 90 gün data və orta > 35 → °F
 F_MEAN_DAYS = 90
 F_MAX = 60.0               # max > 60 → °F
+GAP_ERR_DAYS = 21          # ≥ 21 gün boşluq → XƏTA (flag ilə XƏBƏRDARLIQ)
 
 # cli.py dayanır (exit 2), server və TESLIM ön yoxlaması bunları XƏTA kimi göstərir
-BLOCKING = frozenset({"KWH_UNIT_SUSPECT", "CUMULATIVE_SUSPECT", "TEMP_F_SUSPECT"})
+BLOCKING = frozenset({"KWH_UNIT_SUSPECT", "CUMULATIVE_SUSPECT", "TEMP_F_SUSPECT", "DATA_GAP_LONG"})
 
 _F_NAME = re.compile(r"°\s*f\b|\(\s*f\s*\)|fahrenheit|farenheyt")
 
@@ -57,10 +60,11 @@ def settings() -> dict[str, Any]:
         raise ValueError(f"--vahid «{v}» tanınmır — mümkün dəyərlər: {', '.join(VAHIDLER)}")
     if t is not None and t not in TEMP_VAHIDLER:
         raise ValueError(f"--temperatur-vahidi «{t}» tanınmır — mümkün dəyərlər: {', '.join(TEMP_VAHIDLER)}")
-    return {"vahid": v, "kumulyativ": os.environ.get(ENV_KUMULYATIV) == "1", "temp": t}
+    return {"vahid": v, "kumulyativ": os.environ.get(ENV_KUMULYATIV) == "1", "temp": t,
+            "bosluq": os.environ.get(ENV_BOSLUQ) == "1"}
 
 
-OFF = {"vahid": None, "kumulyativ": False, "temp": None}
+OFF = {"vahid": None, "kumulyativ": False, "temp": None, "bosluq": False}
 
 
 def add_args(ap: Any) -> None:
@@ -71,6 +75,8 @@ def add_args(ap: Any) -> None:
                     help="Sərfiyyat sütunu kumulyativ sayğac göstəricisidir → ardıcıl fərq (mənfi fərq = sıfırlanma → boşluq)")
     ap.add_argument("--temperatur-vahidi", default=None, choices=TEMP_VAHIDLER,
                     help="Temperaturun vahidi: f (°F → °C) | c (°C, olduğu kimi)")
+    ap.add_argument("--boslugu-qebul-et", action="store_true",
+                    help="≥ 21 günlük boşluqla davam et (XƏBƏRDARLIQ olaraq qalır)")
 
 
 def apply_args(a: Any) -> None:
@@ -81,6 +87,8 @@ def apply_args(a: Any) -> None:
         os.environ[ENV_KUMULYATIV] = "1"
     if getattr(a, "temperatur_vahidi", None):
         os.environ[ENV_TEMP] = a.temperatur_vahidi
+    if getattr(a, "boslugu_qebul_et", False):
+        os.environ[ENV_BOSLUQ] = "1"
 
 
 def active_flags(exclude: tuple[str, ...] = ()) -> list[str]:
@@ -99,6 +107,8 @@ def active_flags(exclude: tuple[str, ...] = ()) -> list[str]:
         out.append("--kumulyativ")
     if s["temp"]:
         out += ["--temperatur-vahidi", s["temp"]]
+    if s["bosluq"]:
+        out.append("--boslugu-qebul-et")
     res, skip = [], False
     for i, x in enumerate(out):
         if skip:

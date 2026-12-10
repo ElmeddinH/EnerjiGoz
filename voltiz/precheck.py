@@ -246,7 +246,7 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
         items.append({"seviyye": level, "movzu": topic, "metn": text, "ne_etmeli": todo})
 
     st: dict[str, Any] = {"bina": sp["ad"], "setir": int(len(df))}
-    s = deyer_yoxla.settings()  # T31b flag-ları (--vahid, --kumulyativ, --temperatur-vahidi)
+    s = deyer_yoxla.settings()  # T31b flag-ları (--vahid, --kumulyativ, --temperatur-vahidi, --boslugu-qebul-et)
     for role in ("kwh", "temp"):
         if not m.get(role):
             add(ERR, ROLE_AZ[role], f"«{ROLE_AZ[role]}» sütunu tapılmadı.",
@@ -333,10 +333,15 @@ def check_building(df: pd.DataFrame, sp: dict[str, Any]) -> dict[str, Any]:
         n_long = int((lng[1] - lng[0]) / pd.Timedelta(hours=1)) + 1
         st["en_uzun_bosluq"] = f"{lng[0]:%d.%m.%Y %H:%M} – {lng[1]:%d.%m.%Y %H:%M} ({n_long} saat)"
         st["bosluq_sayi"] = len(runs)
-        lvl = WARN if n_long < 24 * 21 else ERR
-        add(lvl, "Boşluq", f"{len(missing)} saat çatışmır ({len(runs)} boşluq; ən uzunu {st['en_uzun_bosluq']}).",
+        long_gap = n_long >= 24 * deyer_yoxla.GAP_ERR_DAYS
+        lvl = ERR if long_gap and not s["bosluq"] else WARN
+        add(lvl, "Boşluq", f"{len(missing)} saat çatışmır ({len(runs)} boşluq; ən uzunu {st['en_uzun_bosluq']})"
+            + (" — ≥ 21 gün, --boslugu-qebul-et ilə qəbul edildi." if long_gap and s["bosluq"] else "."),
             "Boşluq saatları təhlilə daxil edilmir; həmin dövrdə tapıntı ola bilməz. " +
-            ("3 həftədən uzun boşluq baza modelini zəiflədir — mənbədən tam datanı istə." if lvl == ERR else "Hesabatda qeyd olunur."))
+            ("3 həftədən uzun boşluq baza modelini zəiflədir — mənbədən tam datanı istə. Boşluqla davam etmək üçün: "
+             f"{deyer_yoxla.hazir_emr(FAYL_YERI, '--boslugu-qebul-et')} (XƏBƏRDARLIQ olaraq qalır; eyni flag: python cli.py ... "
+             "--boslugu-qebul-et, scripts/dataset_yoxla.py ... --boslugu-qebul-et)." if lvl == ERR
+             else ("3 həftədən uzun boşluq baza modelini zəiflədir — nəticəni ehtiyatla işlət." if long_gap else "Hesabatda qeyd olunur.")))
 
     # DST izi: martın son bazarı 03/04:00 yoxdur, oktyabrın son bazarı bir saat təkrar
     dst = []

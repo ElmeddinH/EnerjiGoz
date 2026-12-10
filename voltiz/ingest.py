@@ -215,6 +215,18 @@ def _to_num(s: pd.Series) -> pd.Series:
 
 def _gap_warning(ts: pd.Series) -> dict[str, str] | None:
     """T9: saatlıq sırada çatışmayan saatlar (boşluq) — xəbərdarlıq, təhlil davam edir."""
+    g = _gap_runs(ts)
+    if g is None:
+        return None
+    missing, runs = g
+    s0, s1, n = max(runs, key=lambda r: r[2])
+    more = f"; cəmi {len(runs)} boşluq" if len(runs) > 1 else ""
+    return {"code": "DATA_GAP", "text": f"Datada {len(missing)} saat çatışmır (ən uzun boşluq: {s0:%d.%m.%Y %H:%M} – {s1:%d.%m.%Y %H:%M}, "
+                                        f"{n} saat{more}) — bu saatlar təhlilə daxil edilmədi"}
+
+
+def _gap_runs(ts: pd.Series) -> tuple[pd.DatetimeIndex, list[tuple[pd.Timestamp, pd.Timestamp, int]]] | None:
+    """Çatışmayan saatlar və ardıcıl blokları [(başlanğıc, son, saat)]; boşluq yoxdursa None."""
     full = pd.date_range(ts.min(), ts.max(), freq="h")
     missing = full.difference(pd.DatetimeIndex(ts))
     if len(missing) == 0:
@@ -227,10 +239,7 @@ def _gap_warning(ts: pd.Series) -> dict[str, str] | None:
             start = t
         prev = t
     runs.append((start, prev, int((prev - start) / pd.Timedelta(hours=1)) + 1))
-    s0, s1, n = max(runs, key=lambda r: r[2])
-    more = f"; cəmi {len(runs)} boşluq" if len(runs) > 1 else ""
-    return {"code": "DATA_GAP", "text": f"Datada {len(missing)} saat çatışmır (ən uzun boşluq: {s0:%d.%m.%Y %H:%M} – {s1:%d.%m.%Y %H:%M}, "
-                                        f"{n} saat{more}) — bu saatlar təhlilə daxil edilmədi"}
+    return missing, runs
 
 
 # T21 BUG-1: TƏK tarix parseri (ingest, precheck, dataset_yoxla hamısı bunu çağırır). Format nümunə dəyərlərdən regex ilə
@@ -552,6 +561,13 @@ def load_building_dataset(
     if gap:
         data_warnings.append(gap)
         _LOG.warning("%s: %s", p.name, gap["text"])
+        n_long = max(r[2] for r in _gap_runs(clean["ts"])[1])
+        if transforms and n_long >= 24 * deyer_yoxla.GAP_ERR_DAYS:  # T31b: ≥ 21 gün — cli dayanır, flag ilə XƏBƏRDARLIQ
+            if ov["bosluq"]:
+                gap["text"] += " (≥ 21 gün — --boslugu-qebul-et ilə qəbul edildi)"
+            else:
+                data_warnings.append({"code": "DATA_GAP_LONG", "flag": "--boslugu-qebul-et",
+                                      "text": f"Ən uzun boşluq {n_long} saatdır (≥ {deyer_yoxla.GAP_ERR_DAYS} gün) — baza modelini zəiflədir"})
 
     eq_shares = dict(DEFAULT_SHARES)
     eq_src = "standart inzibati bina profili (simulyasiya)"

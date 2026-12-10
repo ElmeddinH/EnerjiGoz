@@ -3,6 +3,7 @@
   1 MVt·s: median < 1 → XƏTA, --vahid; «MVt·s» adlı sütun ×1000
   2 kumulyativ sayğac: --kumulyativ, sıfırlanma
   3 °F: ad / orta / maks → XƏTA, --temperatur-vahidi
+  4 ≥ 21 gün boşluq: --boslugu-qebul-et
 Flag-lar TESLIM.bat və cli.py-yə ötürülür.
 """
 from __future__ import annotations
@@ -29,7 +30,7 @@ from voltiz.engine_eg import findings as eg_findings  # noqa: E402
 A = ROOT / "data" / "Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx"
 K, T = "Elektrik enerjisi sərfiyyatı (kVt·saat)", "Xarici temperatur (°C)"
 COLS = ["Tarix", "Saat", K, "İş / qeyri-iş günü", "İş / qeyri-iş saatı", T, "İşçi / istifadəçi sayı (mövcuddursa)"]
-ENVS = (deyer_yoxla.ENV_VAHID, deyer_yoxla.ENV_KUMULYATIV, deyer_yoxla.ENV_TEMP, ingest.DATE_FORMAT_ENV)
+ENVS = (deyer_yoxla.ENV_VAHID, deyer_yoxla.ENV_KUMULYATIV, deyer_yoxla.ENV_TEMP, deyer_yoxla.ENV_BOSLUQ, ingest.DATE_FORMAT_ENV)
 _CACHE: dict[str, pd.DataFrame] = {}
 
 
@@ -234,6 +235,50 @@ class TestTemperatur(Base):
         rep = self.pre(p)
         self.assertFalse(self.items(rep, "Temperatur vahidi", precheck.ERR))
         np.testing.assert_allclose(ingest.load_building_dataset(p).df["temp"].to_numpy(), a[T].to_numpy(dtype=float))
+
+
+# ------------------------------------------------------------------------------------------------ 4) ≥ 21 gün boşluq
+class TestUzunBosluq(Base):
+    def _gap(self) -> Path:
+        df = a_table(150)
+        return self.write(df.drop(index=range(30 * 24, 52 * 24)).reset_index(drop=True), "bosluq.csv")  # 22 gün
+
+    def test_bosluq_xeta_hazir_emr(self) -> None:
+        p = self._gap()
+        os.environ[deyer_yoxla.ENV_VAHID] = "kvts"  # verilmiş flag hazır əmrdə qalır
+        rep = self.pre(p)
+        self.assertEqual(rep["status"], precheck.ERR)
+        err = self.items(rep, "Boşluq", precheck.ERR)
+        self.assertEqual(len(err), 1)
+        self.assertIn('TESLIM.bat "bosluq.csv" --vahid kvts --boslugu-qebul-et', err[0]["ne_etmeli"])
+        self.assertIn("python cli.py ... --boslugu-qebul-et", err[0]["ne_etmeli"])
+        self.assertIn("DATA_GAP_LONG", self.codes(ingest.load_building_dataset(p)))
+
+    def test_bosluq_flag_xeberdarliq_qalir(self) -> None:
+        p = self._gap()
+        os.environ[deyer_yoxla.ENV_BOSLUQ] = "1"
+        rep = self.pre(p)
+        self.assertNotEqual(rep["status"], precheck.ERR)
+        w = self.items(rep, "Boşluq", precheck.WARN)
+        self.assertEqual(len(w), 1)
+        self.assertIn("qəbul edildi", w[0]["metn"])
+        bds = ingest.load_building_dataset(p)
+        self.assertNotIn("DATA_GAP_LONG", self.codes(bds))
+        self.assertIn("qəbul edildi", next(w["text"] for w in bds.data_warnings if w["code"] == "DATA_GAP"))
+
+    @unittest.skipUnless(os.name == "nt", "TESLIM.bat yalnız Windows-da")
+    def test_teslim_bat_5den_cox_flag(self) -> None:
+        """TESLIM.bat əvvəl yalnız %2..%6 ötürürdü — 6-cı flag itirdi. İndi hamısı dataset_yoxla.py-yə çatır."""
+        df = a_table(150)
+        df[K] = df[K] / 1000.0
+        p = self.write(df.drop(index=range(30 * 24, 52 * 24)).reset_index(drop=True), "bat.csv")
+        env = {**os.environ, "VOLTIZ_NOPAUSE": "1"}
+        r = subprocess.run(["cmd", "/c", str(ROOT / "TESLIM.bat"), str(p), "--tarix-formati", "auto", "--temperatur-vahidi", "c",
+                            "--vahid", "mvts"], capture_output=True, env=env, cwd=ROOT, timeout=300)
+        out = r.stdout.decode("utf-8", errors="replace") + r.stderr.decode("utf-8", errors="replace")
+        self.assertEqual(r.returncode, 2, out)  # boşluq XƏTA-sı (flag verilməyib) — teslim başlamır
+        self.assertIn("əl ilə (--vahid mvts)", out)
+        self.assertIn("--boslugu-qebul-et", out)
 
 
 if __name__ == "__main__":

@@ -701,9 +701,9 @@
           <input type="file" name="equipment" accept=".xlsx,.xls" />
         </div>
         <div class="form-grid" style="margin-bottom:14px;">
-          <div class="field"><label>Sahə (m²)</label><input type="number" name="area_m2" value="18600" /></div>
-          <div class="field"><label>Mərtəbə</label><input type="number" name="floors" value="12" /></div>
-          <div class="field"><label>Otaq / Mərtəbə</label><input type="number" name="rooms_per_floor" value="55" /></div>
+          <div class="field"><label>Sahə (m²)</label><input type="number" name="area_m2" min="1" placeholder="boş: datasetdən / şərti" /></div>
+          <div class="field"><label>Mərtəbə</label><input type="number" name="floors" min="1" max="60" placeholder="boş: datasetdən / şərti" /></div>
+          <div class="field"><label>Otaq / Mərtəbə</label><input type="number" name="rooms_per_floor" min="1" max="120" placeholder="boş: datasetdən / şərti" /></div>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:8px;">
           <button type="button" class="btn" id="btnCloseUpload">Ləğv et</button>
@@ -731,6 +731,6 @@
     <div class="boot-status" id="bootStatus">Fiziki baza modeli qurulur…</div>
     <div class="boot-foot">ENERGY &amp; AI HACKATHON 2026 · ON-PREM</div>
   </div>
-  <script src="/static/app.js?v=42"></script>
+  <script src="/static/app.js?v=43"></script>
 </body>
 </html>

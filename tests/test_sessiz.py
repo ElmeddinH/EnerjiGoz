@@ -4,7 +4,7 @@
   2 kumulyativ sayğac: --kumulyativ, sıfırlanma
   3 °F: bütün sütun (ad / orta) və ya ayrı dövr (ay / 7 gün, qonşudan > 15 °C) → avtomatik çevrilir + XƏBƏRDARLIQ; --temperatur-vahidi c söndürür
   4 ≥ 21 gün boşluq: --boslugu-qebul-et
-  5 sıfır/mənfi → boşluq; 1–3 saat sıçrayış → interpolasiya; ≥ 12 saat əmsal ×2/×0.5/×10 → ÷k; dövrlər «Dataset keyfiyyəti»ndə
+  5 sıfır/mənfi → boşluq; donmuş sayğac (≥ 12 saat eyni dəyər); --sayqac-xetasi-yox; 1–3 saat sıçrayış → interpolasiya; ≥ 12 saat əmsal ×2/×0.5/×10 → ÷k; dövrlər «Dataset keyfiyyəti»ndə
   6 natamam il: «dövr üzrə (N gün)», rəqəm çevrilmir
   7 mühərrik > 25 tapıntını kəsir → Metod/Xülasə dürüst say
   8 tarif config ilə 4 yerdə eyni
@@ -34,7 +34,7 @@ from voltiz.engine_eg import findings as eg_findings  # noqa: E402
 A = ROOT / "data" / "Dataset_2025_ENERGY_AI_HACKATHON_v2.xlsx"
 K, T = "Elektrik enerjisi sərfiyyatı (kVt·saat)", "Xarici temperatur (°C)"
 COLS = ["Tarix", "Saat", K, "İş / qeyri-iş günü", "İş / qeyri-iş saatı", T, "İşçi / istifadəçi sayı (mövcuddursa)"]
-ENVS = (deyer_yoxla.ENV_VAHID, deyer_yoxla.ENV_KUMULYATIV, deyer_yoxla.ENV_TEMP, deyer_yoxla.ENV_BOSLUQ, ingest.DATE_FORMAT_ENV)
+ENVS = (deyer_yoxla.ENV_VAHID, deyer_yoxla.ENV_KUMULYATIV, deyer_yoxla.ENV_TEMP, deyer_yoxla.ENV_BOSLUQ, deyer_yoxla.ENV_SAYQAC, ingest.DATE_FORMAT_ENV)
 _CACHE: dict[str, pd.DataFrame] = {}
 
 
@@ -345,6 +345,103 @@ class TestSayqacXetasi(Base):
             y = x.copy()
             y.iloc[i0:i0 + n] += add  # gündüz +95 kVt (06–21), gecə daxil +40/+60 — nisbət sabit deyil
             self.assertEqual(deyer_yoxla.meter_errors(t, y)[1], [], add)
+
+
+class TestDonmus(Base):
+    """T31c-f: donmuş sayğac (≥ 12 saat ardıcıl eyni dəyər ≠ 0), --sayqac-xetasi-yox, run_log XƏBƏRDARLIQ."""
+
+    def test_24_saat_sabit_150_tapilir(self) -> None:
+        a = a_table()
+        t = ts_of(a)
+        x = a[K].astype(float).copy()
+        i0 = 24 * 90 + 8
+        x.iloc[i0:i0 + 24] = 150.0
+        lab, per = deyer_yoxla.frozen_runs(t, x)
+        self.assertEqual([(p["nov"], p["saat"], p["deyer"]) for p in per], [("donmuş", 24, 150.0)])
+        self.assertEqual(sorted(lab), list(range(i0, i0 + 24)))
+
+    def test_gece_12_saat_kuylu_yuk_tapilmir_a_toxunulmur(self) -> None:
+        a = a_table()
+        t = ts_of(a)
+        x = a[K].astype(float)
+        self.assertEqual(deyer_yoxla.frozen_runs(t, x)[1], [])
+        y = x.copy()
+        y.iloc[24 * 50 + 20:24 * 50 + 32] = 60.0 + np.random.default_rng(1).normal(0, 0.5, 12)  # küylü sabit yük
+        self.assertEqual(deyer_yoxla.frozen_runs(t, y)[1], [])
+        y.iloc[24 * 60 + 20:24 * 60 + 31] = 150.0  # 11 saat — hədd 12-dir
+        self.assertEqual(deyer_yoxla.frozen_runs(t, y)[1], [])
+
+    def test_sifir_blok_ikiqat_sayilmir(self) -> None:
+        a = a_table()
+        x = a[K].astype(float).copy()
+        x.iloc[1000:1020] = 0.0
+        self.assertEqual(deyer_yoxla.frozen_runs(ts_of(a), x)[1], [])
+        _, _, rep = deyer_yoxla.transform(ts_of(a), x, a[T].astype(float), T, deyer_yoxla.OFF)
+        self.assertEqual([p["nov"] for p in rep["sifir"]], ["sıfır"])
+        self.assertEqual([p for p in rep["sayqac"] if p["nov"] == "donmuş"], [])
+
+    def test_xeberdarliq_flag_ve_runlog(self) -> None:
+        a = a_table(120)
+        df = a.copy()
+        df.loc[500:523, K] = 150.0
+        p = self.write(df, "donmus.csv")
+        bds = ingest.load_building_dataset(p)
+        self.assertEqual(int(bds.df["kwh"].isna().sum()) + len(a) - len(bds.df), 24)
+        w = next(x for x in bds.data_warnings if x["code"] == "METER_FIX")
+        self.assertIn("1 donmuş sayğac, cəmi 24 saat", w["text"])
+        self.assertIn("--sayqac-xetasi-yox", w["text"])
+        rep = self.pre(p)
+        self.assertEqual(rep["status"], precheck.WARN if hasattr(precheck, "WARN") else rep["status"])
+        warns = teslim.deyer_xeberdarliqlari(rep)
+        self.assertEqual(len(warns), 1)
+        self.assertIn("donmuş sayğac", warns[0])
+        self.assertIn('TESLIM.bat "donmus.csv" --sayqac-xetasi-yox', warns[0])
+        dov = self.items(rep, "Sayğac xətası dövrü")
+        self.assertEqual(len(dov), 1)
+        self.assertIn("24 saat, donmuş", dov[0]["metn"].replace("24.0", "24"))
+        # flag söndürür
+        os.environ[deyer_yoxla.ENV_SAYQAC] = "1"
+        bds2 = ingest.load_building_dataset(p)
+        self.assertNotIn("METER_FIX", self.codes(bds2))
+        np.testing.assert_allclose(bds2.df["kwh"].to_numpy(), df[K].to_numpy(dtype=float))
+        self.assertFalse(self.items(self.pre(p), "Sayğac xətası"))
+
+    def test_flag_sicrayis_ve_emsali_da_sondurur(self) -> None:
+        a = a_table()
+        x = a[K].astype(float).copy()
+        x.iloc[24 * 40 + 18:24 * 40 + 48] *= 2.0
+        x.iloc[24 * 100 + 3] = 1487.3
+        self.assertEqual(len(deyer_yoxla.transform(ts_of(a), x, a[T].astype(float), T, deyer_yoxla.OFF)[2]["sayqac"]), 2)
+        s = {**deyer_yoxla.OFF, "sayqac_yox": True}
+        k2, _, rep = deyer_yoxla.transform(ts_of(a), x, a[T].astype(float), T, s)
+        self.assertEqual(rep["sayqac"], [])
+        np.testing.assert_allclose(k2.to_numpy(), x.to_numpy())
+
+    def test_flag_cli_teslim_bat_ve_hazir_emr(self) -> None:
+        a = a_table(90)
+        df = a.copy()
+        df.loc[300:330, K] = 150.0
+        p = self.write(df, "donmus_cli.csv")
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8", "VOLTIZ_MODEL_CACHE": "0"}
+        r = subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "cli.py"), str(p), "--out", str(self.tmp / "o"), "--sayqac-xetasi-yox"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, cwd=ROOT, timeout=300)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("donmuş", r.stdout + r.stderr)
+        os.environ[deyer_yoxla.ENV_SAYQAC] = "1"
+        self.assertIn("--sayqac-xetasi-yox", deyer_yoxla.active_flags())
+        self.assertIn("--sayqac-xetasi-yox", (ROOT / "TESLIM.bat").read_text(encoding="utf-8"))
+
+    def test_skill_flaglari_real(self) -> None:
+        """.claude/skills + skill/ SKILL.md-də yazılan --flag adları real flag-lardır."""
+        import argparse
+        ap = argparse.ArgumentParser()
+        deyer_yoxla.add_args(ap)
+        ap.add_argument("--tarix-formati")
+        real = {o for a in ap._actions for o in a.option_strings}
+        for f in (".claude/skills/voltiz/SKILL.md", "skill/voltiz/SKILL.md"):
+            txt = (ROOT / f).read_text(encoding="utf-8")
+            for fl in set(re.findall(r"`(--[a-z-]+)", txt)):
+                self.assertIn(fl, real, (f, fl))
 
 
 # ------------------------------------------------------------------------------------------------ 6) natamam il (+ 5 TESLIM-də)

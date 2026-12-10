@@ -1,7 +1,7 @@
 @echo off
 rem T19-b: teslim - yeni dataset -> teslim\<tarix_saat>\ (tapintilar_KhanVision.xlsx/.csv, qisa_hesabat.html, run_log.txt)
 rem Istifade: TESLIM.bat yeni.xlsx [--tarix-formati auto|dmy|mdy|iso] [--vahid kvts|mvts|vts] [--kumulyativ]
-rem              [--temperatur-vahidi f|c] [--boslugu-qebul-et] [--equipment x.xlsx]   (VOLTIZ_NOPAUSE=1 - pauza yoxdur)
+rem              [--temperatur-vahidi f|c] [--boslugu-qebul-et] [--sayqac-xetasi-yox] [--equipment x.xlsx]   (VOLTIZ_NOPAUSE=1 - pauza yoxdur)
 rem T34: dataset yolu cagiran qovluga gore hell olunur; layihe qovlugu ve dataset adinda bosluq/e/s/i/moterize ola biler.
 chcp 65001 >nul
 if "%~1"=="" (

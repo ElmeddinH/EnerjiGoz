@@ -1,10 +1,12 @@
-/* demo-11 — İş Masasında «Münsiflərə təhvil verilmiş tapıntılar» paneli (audit modulu, enerjigoz_v3).
+/* demo-11 (gizli rejim: yalnız ?tehvil=1) — İş Masasında «Münsiflərə təhvil verilmiş tapıntılar» paneli (audit modulu, enerjigoz_v3).
    GET /api/tehvil → 25 sətir və cəm; rəqəmlər fayldan olduğu kimi (hesablama yoxdur). app.js-dən asılı deyil; öz CSS-i bu faylda.
    Mətn textContent ilə yazılır (HTML inyeksiyası yoxdur). */
 (function () {
   "use strict";
   var panel = document.getElementById("wbTehvilPanel");
   if (!panel) return;
+  // Nümayişdə gizli: panel yalnız ?tehvil=1 ilə açılır (məs. http://127.0.0.1:8090/?tehvil=1). Kod və /api/tehvil qalır.
+  if (!/[?&]tehvil=1\b/.test(location.search)) return;
 
   var css = document.createElement("style");
   css.textContent =

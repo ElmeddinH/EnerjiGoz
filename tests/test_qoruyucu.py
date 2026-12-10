@@ -1,6 +1,8 @@
 """T32: ağlabatanlıq qoruyucuları (voltiz/forensics.py, build_bundle-da bir qat — UI = rəsmi cədvəl = Excel).
 Q1 data problemi: (a) pəncərədə baza ≤ 0 saatlar ≥ 10%; (b) sətrin artığı > ümumi sərfiyyatın 15%-i;
 (c) hər hansı təqvim həftəsində artıq > həftənin bazasının 100%-i → tapıntı deyil, Dataset keyfiyyəti + run_log.
+Q3 bir günlük sıçrayış: artıq < 25% × orta gündəlik sərfiyyat → Dataset keyfiyyəti; eyni gün tipi + saat zolağında ≥ 3 →
+bir «təkrarlanan qısa sıçrayış» sətri (ilk–son, Σ kVt·s), hədddən asılı deyil.
 Hədlər sabitdir. A-da heç biri işə düşmür."""
 from __future__ import annotations
 
@@ -91,6 +93,50 @@ class TestDataProblem(unittest.TestCase):
         w = teslim.qoruyucu_xeberdarliq(res)
         self.assertEqual(len(w), 1)
         self.assertIn("tapıntılardan çıxarıldı", w[0])
+
+
+class TestShortSpike(unittest.TestCase):
+    """Orta gündəlik sərfiyyat = 24 × 52 = 1 248 kVt·s → hədd 312 kVt·s."""
+
+    def test_hedd(self) -> None:
+        h = _hourly()
+        lo = _item("SPIKE", "2025-03-12", "2025-03-12", "axşam", [19, 20], 300.0)
+        hi = _item("SPIKE", "2025-03-19", "2025-03-19", "axşam", [19, 20], 320.0)
+        long_ = _item("NIGHT_AC", "2025-03-10", "2025-03-11", "gecə", [0, 1], 50.0)  # 2 gün — toxunulmur
+        removed: list = []
+        out = forensics._apply_short_spikes([long_, lo, hi], h, removed)
+        self.assertEqual([x["kwh"] for x in out], [50.0, 320.0])
+        self.assertEqual([(r["kind"], r["kwh"]) for r in removed], [("qisa_sicrayis", 300.0)])
+        self.assertIn("312", removed[0]["reasons"][0])
+
+    def test_tekrarlanan_birlesir(self) -> None:
+        h = _hourly()
+        sp = [_item("SPIKE", d, d, "axşam", [19, 20], k, nw=False) for d, k in
+              (("2025-03-07", 130.0), ("2025-03-14", 140.0), ("2025-03-21", 500.0))]
+        other = _item("SPIKE", "2025-03-25", "2025-03-25", "gecə", [2], 100.0, nw=False)  # başqa zolaq → hədd
+        removed: list = []
+        out = forensics._apply_short_spikes(sp + [other], h, removed)
+        self.assertEqual(len(out), 1)
+        r = out[0]
+        self.assertEqual((r["start"], r["end"]), (pd.Timestamp("2025-03-07"), pd.Timestamp("2025-03-21")))
+        self.assertAlmostEqual(r["kwh"], 770.0)  # Σ, hədddən asılı deyil (130 və 140 < 312 də daxil)
+        self.assertIn(forensics.REPEAT_SPIKE_CAUSE, r["cause"])
+        self.assertEqual([x["kwh"] for x in removed], [100.0])
+
+    def test_iki_sicrayis_birlesmir(self) -> None:
+        h = _hourly()
+        sp = [_item("SPIKE", d, d, "axşam", [19], 400.0) for d in ("2025-03-07", "2025-03-14")]
+        self.assertEqual(len(forensics._apply_short_spikes(sp, h, [])), 2)
+
+    def test_dataset_keyfiyyeti_setri(self) -> None:
+        rem = [{"kind": "qisa_sicrayis", "code": "SPIKE", "start": pd.Timestamp(d), "end": pd.Timestamp(d), "part": "axşam",
+                "kwh": 100.0, "reasons": ["hədd: orta gündəlik sərfiyyatın 25%-i = 312 kVt·s"]} for d in ("2025-03-07", "2025-03-14")]
+        res = [{"spec": {"ad": "X"}, "bundle": type("B", (), {"quality_removed": rem})()}]
+        rows = teslim.qoruyucu_rows(res)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][1:3], ["Qısa sıçrayışlar", precheck.INFO])
+        self.assertIn("qısa sıçrayışlar (hədddən aşağı): 2", rows[0][3])
+        self.assertEqual(teslim.qoruyucu_xeberdarliq(res), [])
 
 
 class TestQoruyucuA(unittest.TestCase):

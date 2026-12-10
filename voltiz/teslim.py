@@ -358,6 +358,12 @@ def method_rows(results: list[dict[str, Any]], cut: dict[str, Any], rep: dict[st
                      f"və kVt·s-i böyüyün {forensics.FRAG_RATIO:.0%}-indən azdırsa VƏ səbəb (tip), gün tipi eynidir, saat zolaqları kəsişir "
                      "(T32; fərqli səbəb → ayrı sətir), ayrıca sətir olmur: kVt·s böyük tapıntıya əlavə olunur "
                      "(cəm dəyişmir), «Analitik qeyd»də «əlaqəli: tip, kVt·s»; № yenidən ardıcıl"],
+        ["Ağlabatanlıq qoruyucuları (T32)", f"Data problemi — sətir çıxır (Tapıntılar, Qənaət), «Dataset keyfiyyəti»ndə rəqəmlə, run_log XƏBƏRDARLIQ: "
+                                            f"pəncərədə baza ≤ 0 saatlar ≥ {forensics.DP_BASE_LE0_FRAC:.0%}; və ya artıq > ümumi sərfiyyatın {forensics.DP_TOTAL_FRAC:.0%}-i; "
+                                            f"və ya hər hansı təqvim həftəsində artıq > həmin həftənin bazasının {forensics.DP_WEEK_FRAC:.0%}-i. "
+                                            f"Bir günlük sətir yalnız artıq ≥ orta gündəlik sərfiyyatın {forensics.SPIKE_DAY_FRAC:.0%}-i olduqda qalır "
+                                            f"(qalanı «qısa sıçrayışlar (hədddən aşağı)»); eyni gün tipi + saat zolağında ≥ {forensics.SPIKE_REPEAT_MIN} "
+                                            "bir günlük sıçrayış → bir «təkrarlanan qısa sıçrayış» sətri (dövr ilk–son, kVt·s cəm). UI və rəsmi cədvəl eyni siyahı"],
         ["Forma", "Tipdən sabit xəritə: " + "; ".join(f"{CODE_LABEL.get(k, k)} → {v}" for k, v in FORMA.items()) + f"; naməlum tip → {FORMA_DEFAULT}"],
         ["Qənaət vərəqi", "IPMVP geriyə test (voltiz/mv_esco.py, UI «Real nə qədər qənaət olar?» ilə eyni funksiya): aşağı = konservativ "
                           "(2× gec reaksiya, 70% effekt), yuxarı = baza (kataloq reaksiyası), mərkəz = orta. Ssenarisi olmayan tapıntı «—», CƏM-ə düşmür"],

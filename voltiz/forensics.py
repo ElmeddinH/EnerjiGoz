@@ -895,6 +895,65 @@ def _apply_data_problem(items: list[dict[str, Any]], hourly: pd.DataFrame, remov
     return out
 
 
+SPIKE_DAY_FRAC = 0.25      # Q3: ≤ 1 günlük sətir yalnız artıq ≥ orta gündəlik sərfiyyatın 25%-i olduqda qalır
+SPIKE_REPEAT_MIN = 3       # Q3: eyni gün tipi + saat zolağında ≥ 3 bir günlük sıçrayış → bir «təkrarlanan qısa sıçrayış» sətri
+REPEAT_SPIKE_CAUSE = "Təkrarlanan qısa sıçrayış"
+
+
+def _one_day(it: dict[str, Any]) -> bool:
+    return pd.Timestamp(it["end"]).normalize() <= pd.Timestamp(it["start"]).normalize()
+
+
+def _apply_short_spikes(items: list[dict[str, Any]], hourly: pd.DataFrame, removed: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """T32 Q3: müddəti ≤ 1 gün olan sətirlər. Eyni gün tipi (wd_in/nw_in) + saat zolağı (günün hissəsi) üzrə ≥ 3 sətir →
+    bir «təkrarlanan qısa sıçrayış» sətri (dövr ilk–son, kVt·s cəm, saatlar birləşməsi; hədddən asılı deyil). Qalan bir günlük
+    sətir yalnız artıq ≥ 25% × orta gündəlik sərfiyyat olduqda qalır, əks halda removed («qısa sıçrayışlar (hədddən aşağı)»)."""
+    if hourly.empty:
+        return items
+    n_days = max(int(hourly["date"].nunique()), 1)
+    thr = SPIKE_DAY_FRAC * float(hourly["kwh"].sum()) / n_days
+    groups: dict[tuple, list[int]] = {}
+    for k, it in enumerate(items):
+        if _one_day(it):
+            groups.setdefault((bool(it["wd_in"]), bool(it["nw_in"]), str(it["part"])), []).append(k)
+    merged_into: dict[int, int] = {}
+    new_items: dict[int, dict[str, Any]] = {}
+    for key, idx in groups.items():
+        if len(idx) < SPIKE_REPEAT_MIN:
+            continue
+        grp = sorted((items[k] for k in idx), key=lambda x: x["start"])
+        kwh = float(sum(float(x["kwh"]) for x in grp))
+        days = ", ".join(f"{pd.Timestamp(x['start']):%d.%m}" for x in grp)
+        codes = sorted({str(x["code"]) for x in grp})
+        rel = []
+        for x in grp:
+            rel += [r for r in x.get("related", []) if not r.get("overlap_hours")]
+        first = idx[0] if items[idx[0]]["start"] == grp[0]["start"] else min(idx, key=lambda k: items[k]["start"])
+        new_items[first] = {
+            **grp[0], "code": codes[0] if len(codes) == 1 else "SPIKE",
+            "start": grp[0]["start"], "end": grp[-1]["end"], "alarm": grp[0].get("alarm", grp[0]["start"]),
+            "hours": sorted({int(h) for x in grp for h in (x.get("hours") or range(24))}),
+            "kwh": kwh, "mean_kw": float(np.mean([float(x.get("mean_kw", 0.0)) for x in grp])),
+            "cause": f"{REPEAT_SPIKE_CAUSE}: {len(grp)} gün ({days})",
+            "evidence": f"{REPEAT_SPIKE_CAUSE} — {len(grp)} bir günlük sıçrayış eyni gün tipi və saat zolağında ({key[2]}): {days}; "
+                        f"Σ {_fmt_az(kwh)} kVt·s (sətirlərin cəmi)",
+            "confidence": "orta", "related": rel,
+        }
+        for k in idx:
+            merged_into[k] = first
+    out = []
+    for k, it in enumerate(items):
+        if k in merged_into:
+            if merged_into[k] == k:
+                out.append(new_items[k])
+            continue
+        if _one_day(it) and float(it["kwh"]) < thr:
+            removed.append(_removed_entry(it, "qisa_sicrayis", [f"hədd: orta gündəlik sərfiyyatın {SPIKE_DAY_FRAC:.0%}-i = {_fmt_az(thr)} kVt·s"]))
+            continue
+        out.append(it)
+    return out
+
+
 # T24: alternativ tip — əminlik BİR qatda (əvvəl yalnız teslim eksportunda idi, T22-5 → UI «yüksək» ↔ Excel «aşağı»).
 # Tip mühərrikdə seçilir və dəyişmir. CONSTANT ↔ CYCLING: mühərrikin öz periodiklik ölçüsü (`_periodicity`, ACF) həddə
 # yaxındırsa əminlik «aşağı», sübuta «tip qəti deyil — alternativ: …» qeydi. UI, rəsmi cədvəl (Sübut) və Excel eyni
@@ -1302,6 +1361,8 @@ def build_bundle(filtered: list[dict[str, Any]], hourly: pd.DataFrame, aux: dict
     filtered = _merge_fragments(filtered, hourly)  # T27: böyüyün saatları içində kiçik fraqment → B-yə, Σ dəyişmir
     removed: list[dict[str, Any]] = []
     filtered = _apply_data_problem(filtered, hourly, removed)  # T32 Q1: data problemi → tapıntı deyil
+    filtered = _apply_short_spikes(filtered, hourly, removed)  # T32 Q3: bir günlük sıçrayışlar (hədd / təkrarlanan)
+    filtered = _apply_data_problem(filtered, hourly, removed)  # Q1 birləşmiş «təkrarlanan» sətirlərə də
     if not filtered:  # hamısı çıxdı — «anomaliya yoxdur» bundle-ı, çıxarılanlar Dataset keyfiyyəti üçün saxlanır
         empty = build_bundle([], hourly, aux, bds)
         empty.quality_removed = removed

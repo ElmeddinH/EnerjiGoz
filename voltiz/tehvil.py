@@ -16,6 +16,8 @@ import openpyxl
 
 ROOT = Path(__file__).resolve().parent.parent
 TEHVIL_XLSX = ROOT / "enerjigoz_v3" / "netice" / "Tapintilar_cedveli_KhanVision.xlsx"
+# demo-11: EnerjiGöz v3 mühərrikinin rəsmi cədvəli (panel = chatbot = ixrac, 25 / 183 298); yoxdursa təhvil faylı
+V3_XLSX = ROOT / "data" / "v3" / "Tapintilar_cedveli_v3.xlsx"
 TARIF_AZN = 0.125  # AZN/kVt·saat — rəsmi cədvəldə və slaydlarda istifadə olunan tarif
 COLS = ["№", "Başlanğıc tarixi", "Son tarix", "Günün hissəsi", "Artıq istehlak, kVt·saat", "Ehtimal olunan səbəb", "Sübut (qısa)"]
 KWH = "Artıq istehlak, kVt·saat"
@@ -27,7 +29,7 @@ LOG = logging.getLogger("voltiz.tehvil")
 
 def load(path: Path | None = None) -> dict[str, Any]:
     """Excel → JSON. Fayl yoxdursa {mövcud: False}."""
-    p = Path(path) if path else TEHVIL_XLSX
+    p = Path(path) if path else (V3_XLSX if V3_XLSX.is_file() else TEHVIL_XLSX)
     if not p.is_file():
         return {"mövcud": False, "fayl": p.name, "sətirlər": [], "say": 0, "cəm_kvts": 0}
     wb = openpyxl.load_workbook(p, data_only=True, read_only=True)

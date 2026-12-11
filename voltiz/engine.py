@@ -35,7 +35,7 @@ from .engine_eg import findings as eg_findings
 from .ingest import BuildingDataset
 
 _LOG = logging.getLogger("voltiz")
-ENGINES = ("enerjigoz", "voltiz")
+ENGINES = ("enerjigoz3", "enerjigoz", "voltiz")
 DEFAULT_ENGINE = "enerjigoz"
 EG_CACHE_FORMAT = 1
 _ROOT = Path(__file__).resolve().parent.parent
@@ -55,7 +55,93 @@ def engine_name(override: str | None = None) -> str:
 
 
 def engine_info() -> dict[str, Any]:
-    return {"active": engine_name(), "choices": list(ENGINES), "enerjigoz_source_commit": SOURCE_COMMIT[:7]}
+    return {"active": engine_name(), "choices": list(ENGINES), "enerjigoz_source_commit": SOURCE_COMMIT[:7],
+            "v3": {"auto_for": V3_FILE_MARK, "enabled": v3_enabled()}}
+
+
+# demo-11: EnerjiGöz v3 mühərriki (voltiz/engine_v3/ — İlkinin 11.12 paketi, dəyişdirilmədən kopya).
+# Defolt: yalnız münsiflərin v3 dataseti üçün (fayl adında V3_FILE_MARK); A/B binaları köhnə mühərriklə qalır.
+# VOLTIZ_ENGINE=enerjigoz3 — bütün binalar v3; VOLTIZ_ENGINE=enerjigoz | voltiz — v3 heç yerdə (geri qaytarma); VOLTIZ_V3=0 — eyni.
+V3_FILE_MARK = "ENERGY_AI_HACKATHON_v3"
+V3_CACHE_FORMAT = 1
+_V3_COLS = ("ts", "date", "h", "kwh", "temp", "occ", "work")
+
+
+def v3_enabled() -> bool:
+    env = os.environ.get("VOLTIZ_ENGINE", "").strip().lower()
+    return env not in ("enerjigoz", "voltiz") and os.environ.get("VOLTIZ_V3", "1").strip() != "0"
+
+
+def use_v3(bds: BuildingDataset, override: str | None = None) -> bool:
+    name = (override or os.environ.get("VOLTIZ_ENGINE", "")).strip().lower()
+    if name == "enerjigoz3":
+        return True
+    if name in ("enerjigoz", "voltiz") or not v3_enabled():
+        return False
+    return V3_FILE_MARK.lower() in (getattr(bds, "source_filename", "") or "").lower()
+
+
+def _v3_code_hash() -> str:
+    h = hashlib.sha256()
+    for f in sorted((Path(__file__).resolve().parent / "engine_v3").glob("*.py")):
+        h.update(f.name.encode())
+        h.update(f.read_bytes())
+    return h.hexdigest()
+
+
+def _v3_rows(bds: BuildingDataset) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """v3 körpüsünün sətirləri (VOLTIZ eg_rows formatı) + qənaət ssenariləri; diskdə keşlənir (v3_<açar>.json)."""
+    from .engine_v3 import voltiz_bridge
+    df = bds.df[list(_V3_COLS)].copy()
+    key = None
+    if vb.model_cache_enabled():
+        h = hashlib.sha256()
+        h.update(f"v3|{V3_CACHE_FORMAT}|{bds.building_name}|".encode())
+        h.update(_v3_code_hash().encode())
+        h.update(pd.util.hash_pandas_object(df, index=False).values.tobytes())
+        key = h.hexdigest()[:24]
+        fp = EG_CACHE_DIR / f"v3_{key}.json"
+        if fp.exists():
+            try:
+                d = json.loads(fp.read_text(encoding="utf-8"))
+                rows = d["rows"]
+                for r in rows:
+                    for k in ("start", "end", "alarm"):
+                        r[k] = pd.Timestamp(r[k])
+                return rows, d["summary"]
+            except Exception as exc:
+                _LOG.warning("engine: v3 keşi oxunmadı (%s)", exc)
+    rows, res = voltiz_bridge.rows(df, bds.building_name)
+    summary = []
+    try:
+        for rec in res.summary.to_dict("records"):
+            summary.append({k: (v.item() if hasattr(v, "item") else v) for k, v in rec.items()})
+    except Exception as exc:
+        _LOG.warning("engine: v3 qənaət ssenariləri oxunmadı (%s)", exc)
+    if key:
+        try:
+            EG_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            out = [{**r, **{k: pd.Timestamp(r[k]).isoformat() for k in ("start", "end", "alarm")}} for r in rows]
+            tmp = EG_CACHE_DIR / f"v3_{key}.tmp"
+            tmp.write_text(json.dumps({"rows": out, "summary": summary}, ensure_ascii=False, default=str), encoding="utf-8")
+            tmp.replace(EG_CACHE_DIR / f"v3_{key}.json")
+        except Exception as exc:
+            _LOG.warning("engine: v3 keşi yazılmadı (%s)", exc)
+    return rows, summary
+
+
+def run_forensics_v3(bds: BuildingDataset, model: vb.BaselineModel) -> forensics.ForensicsBundle:
+    """EnerjiGöz v3: sətirlər olduğu kimi (tarix, hissə, kVt·s, səbəb, sübut) — Voltİz düzəliş qatları (raw) və T35 işləmir."""
+    hourly, aux = forensics.prepare_hourly(bds, model)
+    rows, summary = _v3_rows(bds)
+    for r in rows:
+        if r["code"] not in forensics.FAULT_CATALOG:
+            raise KeyError(f"EnerjiGöz v3 kodu Voltİz kataloqunda yoxdur: {r['code']}")
+    bundle = forensics.build_bundle([dict(r) for r in rows], hourly, aux, bds, raw=True)
+    bundle.engine = "enerjigoz3"
+    bundle.engine_cut = None
+    bundle.engine_summary = summary
+    return bundle
 
 
 # --- paralel grid axtarışı -------------------------------------------------------------------------

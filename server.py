@@ -321,6 +321,12 @@ async def api_dashboard(request: Request) -> JSONResponse:
     tot_waste = sum(f.waste_kwh for f in bundle.findings)
     base_scen = next(s for s in mv_data["scenarios"] if s["key"] == "baza")
     cons_scen = next(s for s in mv_data["scenarios"] if s["key"] == "konservativ")
+    v3s = {s.get("scenario"): s for s in (getattr(bundle, "engine_summary", None) or [])}
+    if "baza" in v3s and "konservativ" in v3s:  # demo-11: EnerjiGöz v3 — qənaət kartı mühərrikin geriyə testindən
+        cons_scen = {**cons_scen, "kwh": round(float(v3s["konservativ"]["total_kwh"]), 1),
+                     "total_azn": round(float(v3s["konservativ"]["azn"]), 1)}
+        base_scen = {**base_scen, "kwh": round(float(v3s["baza"]["total_kwh"]), 1),
+                     "total_azn": round(float(v3s["baza"]["azn"]), 1)}
 
     payload: dict[str, Any] = {
         "ws_id": ws_id,

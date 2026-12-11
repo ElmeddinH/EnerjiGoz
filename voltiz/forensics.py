@@ -257,11 +257,25 @@ class ForensicsBundle:
     engine_cut: dict[str, Any] | None = None
     # T32: ağlabatanlıq qoruyucularının çıxardığı sətirlər (Q1 data problemi, Q3 qısa sıçrayış) — Dataset keyfiyyəti vərəqi
     quality_removed: list[dict[str, Any]] = field(default_factory=list)
+    # demo-11: EnerjiGöz v3 qənaət ssenariləri (scenario, total_kwh, azn, t_co2) — yalnız engine == "enerjigoz3"
+    engine_summary: list[dict[str, Any]] | None = None
 
     def official_dataframe(self) -> pd.DataFrame:
         """Təşkilatçının 7 sütunlu formatı; ≤ OFFICIAL_MAX_ROWS sətir (run_forensics də məhdudlaşdırır — burada qoruyucu)."""
         rows = []
+        v3 = self.engine == "enerjigoz3"  # demo-11: v3 sətirləri olduğu kimi — kVt·s yuvarlaqlaşdırılmır, səbəb mühərrikin mətni
         for f in self.findings[:OFFICIAL_MAX_ROWS]:
+            if v3:
+                rows.append({
+                    "№": f.no,
+                    "Başlanğıc tarixi": f.start.strftime("%Y-%m-%d"),
+                    "Son tarix": f.end.strftime("%Y-%m-%d"),
+                    "Günün hissəsi": f.part,
+                    "Artıq istehlak, kVt·saat": int(round(f.waste_kwh)),
+                    "Ehtimal olunan səbəb": f.cause_text.removesuffix(" (fərziyyə)"),
+                    "Sübut (qısa)": f.evidence_text,
+                })
+                continue
             rows.append({
                 "№": f.no,
                 "Başlanğıc tarixi": f.start.strftime("%Y-%m-%d"),
@@ -1130,7 +1144,9 @@ def run_forensics(bds: BuildingDataset, model: BaselineModel, engine: str | None
     """Aşkarlama mühərriki (T11): VOLTIZ_ENGINE=enerjigoz (defolt) | voltiz. Hər ikisi eyni ForensicsBundle sxemini verir;
     qrafiklər, M&V və 3D Voltİz baza modeli ilə hesablanır."""
     from . import engine as _engine
-    if _engine.engine_name(engine) == "enerjigoz":
+    if _engine.use_v3(bds, engine):  # demo-11: münsif v3 dataseti → EnerjiGöz v3 mühərriki
+        return _engine.run_forensics_v3(bds, model)
+    if _engine.engine_name(engine) in ("enerjigoz", "enerjigoz3"):
         return _engine.run_forensics_eg(bds, model)
     return _run_forensics_voltiz(bds, model)
 
@@ -1464,7 +1480,8 @@ def _run_forensics_voltiz(bds: BuildingDataset, model: BaselineModel) -> Forensi
     return bundle
 
 
-def build_bundle(filtered: list[dict[str, Any]], hourly: pd.DataFrame, aux: dict[str, Any], bds: BuildingDataset) -> ForensicsBundle:
+def build_bundle(filtered: list[dict[str, Any]], hourly: pd.DataFrame, aux: dict[str, Any], bds: BuildingDataset,
+                 raw: bool = False) -> ForensicsBundle:
     """Namizəd siyahısı (sıralanmış, ≤25) → FindingRecord-lar + hökm. Namizəddə istəyə bağlı açarlar:
     cause (hazır səbəb mətni, kataloq başlığı əvəzinə), checklist."""
     cooling_drift, offhour_acf = aux["cooling_drift"], aux["offhour_acf"]
@@ -1481,18 +1498,20 @@ def build_bundle(filtered: list[dict[str, Any]], hourly: pd.DataFrame, aux: dict
             weekend_stats=wk_stats,
         )
 
-    filtered = _dedup_overlap_hours([dict(x) for x in filtered], hourly)  # T21 BUG-2: hər saat bir dəfə
-    filtered = _apply_signature_rules(filtered, hourly)  # T23: imzasız spesifik tip → UNEXPLAINED
-    filtered = _merge_fragments(filtered, hourly)  # T27: böyüyün saatları içində kiçik fraqment → B-yə, Σ dəyişmir
     removed: list[dict[str, Any]] = []
-    filtered = _apply_data_problem(filtered, hourly, removed)  # T32 Q1: data problemi → tapıntı deyil
-    filtered = _apply_short_spikes(filtered, hourly, removed)  # T32 Q3: bir günlük sıçrayışlar (hədd / təkrarlanan)
-    filtered = _apply_data_problem(filtered, hourly, removed)  # Q1 birləşmiş «təkrarlanan» sətirlərə də
+    if not raw:  # demo-11: raw=True (EnerjiGöz v3) — sətirlər mühərrikdən olduğu kimi, düzəliş qatları işləmir
+        filtered = _dedup_overlap_hours([dict(x) for x in filtered], hourly)  # T21 BUG-2: hər saat bir dəfə
+        filtered = _apply_signature_rules(filtered, hourly)  # T23: imzasız spesifik tip → UNEXPLAINED
+        filtered = _merge_fragments(filtered, hourly)  # T27: böyüyün saatları içində kiçik fraqment → B-yə, Σ dəyişmir
+        filtered = _apply_data_problem(filtered, hourly, removed)  # T32 Q1: data problemi → tapıntı deyil
+        filtered = _apply_short_spikes(filtered, hourly, removed)  # T32 Q3: bir günlük sıçrayışlar (hədd / təkrarlanan)
+        filtered = _apply_data_problem(filtered, hourly, removed)  # Q1 birləşmiş «təkrarlanan» sətirlərə də
     if not filtered:  # hamısı çıxdı — «anomaliya yoxdur» bundle-ı, çıxarılanlar Dataset keyfiyyəti üçün saxlanır
         empty = build_bundle([], hourly, aux, bds)
         empty.quality_removed = removed
         return empty
-    filtered = _apply_alternative_type(filtered, hourly)  # T24: qonşu tip yaxın → əminlik «aşağı» (bir qat)
+    if not raw:
+        filtered = _apply_alternative_type(filtered, hourly)  # T24: qonşu tip yaxın → əminlik «aşağı» (bir qat)
     records: list[FindingRecord] = []
     rooms_total = max(bds.floors * bds.rooms_per_floor, 1)
     for idx, item in enumerate(filtered, start=1):

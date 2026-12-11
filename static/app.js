@@ -3042,6 +3042,10 @@
     const lbl = acts.map((a) => `№${a.no} · ${codeShort(a.code)}`);
     const post = acts.map((a) => (a.post_daily_kwh === null || a.post_daily_kwh === undefined ? null : a.post_daily_kwh));
     // Sətrin sonunda iri mətn: "əvvəl → sonra kVt·s/gün · −N%" (hamısı API-dən) və altında status
+    // demo-11: çox sətir (v3: 25) — hündürlük sətir sayı ilə artır, sağdakı mətn bir sətirdə (üst-üstə düşməsin)
+    const compact = acts.length > 8;
+    const plotH = Math.max(330, 80 + acts.length * (compact ? 30 : 44));
+    el.style.height = plotH + "px";
     const endText = acts.map((a, i) => {
       if (a.status === "davam edir") return "<b>tədbir hələ görülməyib</b>";
       if (post[i] === null || !a.pre_daily_kwh) return "<b>ölçmə gözlənilir</b>";
@@ -3052,6 +3056,9 @@
       // (API: noise_band_kwh) "normal həddə" ayrıca nişandır, faizi əvəz etmir
       const inNoise = a.noise_band_kwh > 0 && post[i] <= a.noise_band_kwh;
       const dropTxt = `−${drop.toFixed(0)}%`;
+      if (compact) {
+        return `<b>${fmtNum(a.pre_daily_kwh, 0)} → ${fmtNum(after, 0)}</b> · <b>${dropTxt}</b>${inNoise ? " ✓" : ""}${a.status === "təsdiqləndi" ? " · tədbirlə təsdiq" : ""}`;
+      }
       return `<b>${fmtNum(a.pre_daily_kwh, 0)} → ${fmtNum(after, 0)}</b> kVt·s/gün · <b>${dropTxt}</b><br><span style="font-size:11px;color:#6F8275">${inNoise ? '<span style="color:#2E7D4F;font-weight:700">✓ normal həddə</span> · ' : ""}${esc(st)}</span>`;
     });
     window.Plotly.react(
@@ -3081,12 +3088,13 @@
         font: BASE_FONT,
         separators: ". ",
         barmode: "group",
-        margin: { l: 10, r: 230, t: 6, b: 40 },
+        height: plotH,
+        margin: { l: 10, r: compact ? 200 : 230, t: 6, b: compact ? 90 : 40 },
         annotations: lbl.map((y, i) => ({
           xref: "paper", x: 1.01, xanchor: "left", y, yref: "y", text: endText[i], showarrow: false, align: "left",
-          font: { size: 14, color: acts[i].status === "davam edir" ? "#6F8275" : "#2E7D4F" },
+          font: { size: compact ? 12 : 14, color: acts[i].status === "davam edir" ? "#6F8275" : "#2E7D4F" },
         })),
-        legend: { orientation: "h", y: -0.2, x: 0, traceorder: "normal" },
+        legend: { orientation: "h", y: compact ? -64 / (plotH - 96) : -0.2, x: 0, traceorder: "normal" },
         xaxis: { title: "Gündəlik artıq sərfiyyat, kVt·s/gün", gridcolor: "#EDF2EA", rangemode: "tozero" },
         yaxis: { automargin: true },
         paper_bgcolor: "#FFFFFF",
